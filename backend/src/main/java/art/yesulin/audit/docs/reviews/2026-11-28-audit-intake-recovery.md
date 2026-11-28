@@ -28,10 +28,10 @@ MySQL 8.4와 LocalStack S3 통합 테스트 4건을 실행했다. 1,450바이트
 
 | 문제 ID | 신규/기존 | 심각도·유형·유입 | 발견 경로 | 최초 확인(분 단위) / 최초 PR | 수정 검증(분 단위) | 문제 | 조치·상태 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-28-audit-intake-recovery-F01 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:33:00+09:00 / PENDING | 2026-11-28T23:39:00+09:00 | 느린 S3가 공용 스케줄러를 점유 | FIXED · 전용 실행기·ShedLock 및 2분 제한. 후속 건을 남기는 테스트 |
-| 2026-11-28-audit-intake-recovery-F02 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:33:00+09:00 / PENDING | 2026-11-28T23:39:00+09:00 | 체크섬 불일치가 미업로드와 같은 무기한 점검으로 남음 | FIXED · HTTP 계약을 유지하고 jobId 경고·자동 점검 중단. 잘못된 SHA 테스트 |
-| 2026-11-28-audit-intake-recovery-F03 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:34:00+09:00 / PENDING | 2026-11-28T23:39:00+09:00 | 레거시 SHA가 확정되는 사이 소유 작업도 404 | FIXED · 원본 속성과 확정 상태를 재검사. 분리된 객체로 콜백 경쟁 검증 |
-| 2026-11-28-audit-intake-recovery-F04 | 신규 | P3·TEST·INTRODUCED | POST_FIX_CHECK | 2026-11-28T23:38:00+09:00 / PENDING | 2026-11-28T23:39:00+09:00 | 저장소 제한시간이 바뀌자 기존 403 테스트의 요청 일치가 깨짐 | FIXED · 키·버킷·체크섬 모드에 맞춰 403 주입. 기존 전송 계약 테스트 재통과 |
+| 2026-11-28-audit-intake-recovery-F01 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:33:00+09:00 / #650 | 2026-11-28T23:39:00+09:00 | 느린 S3가 공용 스케줄러를 점유 | FIXED · 전용 실행기·ShedLock 및 2분 제한. 후속 건을 남기는 테스트 |
+| 2026-11-28-audit-intake-recovery-F02 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:33:00+09:00 / #650 | 2026-11-28T23:39:00+09:00 | 체크섬 불일치가 미업로드와 같은 무기한 점검으로 남음 | FIXED · HTTP 계약을 유지하고 jobId 경고·자동 점검 중단. 잘못된 SHA 테스트 |
+| 2026-11-28-audit-intake-recovery-F03 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:34:00+09:00 / #650 | 2026-11-28T23:39:00+09:00 | 레거시 SHA가 확정되는 사이 소유 작업도 404 | FIXED · 원본 속성과 확정 상태를 재검사. 분리된 객체로 콜백 경쟁 검증 |
+| 2026-11-28-audit-intake-recovery-F04 | 신규 | P3·TEST·INTRODUCED | POST_FIX_CHECK | 2026-11-28T23:38:00+09:00 / #650 | 2026-11-28T23:39:00+09:00 | 저장소 제한시간이 바뀌자 기존 403 테스트의 요청 일치가 깨짐 | FIXED · 키·버킷·체크섬 모드에 맞춰 403 주입. 기존 전송 계약 테스트 재통과 |
 
 ### 상태 이력
 
