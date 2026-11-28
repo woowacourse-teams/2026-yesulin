@@ -52,6 +52,8 @@ public class PdfExtractionJob {
 
     private Instant uploadedAt;
 
+    private Instant nextOriginalCheckAt;
+
     @Column(length = 36, updatable = false)
     private String reviewId;
 
@@ -94,6 +96,7 @@ public class PdfExtractionJob {
         this.createdAt = Objects.requireNonNull(now);
         this.uploadExpiresAt = Objects.requireNonNull(expiresAt);
         this.reviewId = reviewId == null ? null : UUID.fromString(reviewId).toString();
+        scheduleOriginalCheck(now);
         this.status = PdfExtractionStatus.UPLOADING;
         this.purpose = PdfExtractionPurpose.PDF_REVIEW;
         this.ownerType = PdfExtractionOwnerType.PRODUCER;
@@ -162,17 +165,25 @@ public class PdfExtractionJob {
         sourceSha256 = sha256;
     }
 
-    public void renewUploadWindow(Instant expiresAt) {
+    public void renewUploadWindow(Instant now, Instant expiresAt) {
         if (uploadedAt != null || isFinished() || isDeleted()) {
             throw new IllegalStateException("Only an unconfirmed upload can renew its upload window");
         }
         uploadExpiresAt = Objects.requireNonNull(expiresAt);
+        scheduleOriginalCheck(now);
+    }
+
+    private void scheduleOriginalCheck(Instant now) {
+        if (reviewId != null) {
+            nextOriginalCheckAt = now.plusSeconds(30);
+        }
     }
 
     public void confirmUpload(Instant now) {
         if (uploadedAt != null) {
             return;
         }
+        nextOriginalCheckAt = null;
         uploadedAt = now;
         status = PdfExtractionStatus.QUEUED;
     }
@@ -185,6 +196,7 @@ public class PdfExtractionJob {
         if (uploadedAt == null) {
             uploadedAt = Objects.requireNonNull(now);
         }
+        nextOriginalCheckAt = null;
         if (finishedAt == null) {
             finishedAt = now;
         }
@@ -209,6 +221,7 @@ public class PdfExtractionJob {
     public void markDeleted(Instant now) {
         if (deletedAt == null) {
             deletedAt = Objects.requireNonNull(now);
+            nextOriginalCheckAt = null;
         }
     }
 

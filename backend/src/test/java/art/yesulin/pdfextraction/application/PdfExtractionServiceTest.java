@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,7 @@ import art.yesulin.pdfextraction.domain.ai.PdfAiJobRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +41,7 @@ class PdfExtractionServiceTest {
     private final Map<String, PdfExtractionJob> jobs = new HashMap<>();
     private final Map<String, PdfExtractionPayload> storedPayloads = new HashMap<>();
     private final FakePdfExtractionStorage storage = new FakePdfExtractionStorage();
+    private final List<Object> events = new ArrayList<>();
     private PdfExtractionJobRepository repository;
     private PdfExtractionPayloadRepository payloads;
     private PdfExtractionService service;
@@ -119,6 +122,7 @@ class PdfExtractionServiceTest {
         service.complete(1L, id);
         assertEquals(1, storage.verifications());
         verify(payloads, never()).findById(anyString());
+        assertEquals(List.of(new PdfExtractionUploadedEvent(id)), events);
     }
 
     @Test
@@ -129,6 +133,33 @@ class PdfExtractionServiceTest {
         assertEquals("COMPLETED", view.status());
         assertEquals(NOW.plusSeconds(30), view.uploadedAt());
         assertEquals(0, storage.verifications());
+    }
+
+    @Test
+    void callbackThatWinsWhileStorageIsReadKeepsFinalStatusAndSuppressesSecondEvent() {
+        String id = service.prepare(1L, "a.pdf", 100).jobId();
+        when(repository.findOwnedForUpdate(anyString(), anyLong(), any())).thenAnswer(call -> {
+            PdfExtractionJob current = spy(jobs.get(id));
+            current.identifySourceSha256("a".repeat(64));
+            current.receiveResult("COMPLETED", NOW);
+            return Optional.of(current);
+        });
+        assertEquals("COMPLETED", service.complete(1L, id).status());
+        assertEquals(1, storage.verifications());
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void originalDeletedWhileStorageIsReadCannotBeConfirmed() {
+        String id = service.prepare(1L, "a.pdf", 100).jobId();
+        when(repository.findOwnedForUpdate(anyString(), anyLong(), any())).thenAnswer(call -> {
+            PdfExtractionJob current = jobs.get(id);
+            current.markDeleted(NOW);
+            return Optional.of(current);
+        });
+        assertThrows(BusinessException.class, () -> service.complete(1L, id));
+        assertNull(jobs.get(id).getUploadedAt());
+        assertEquals(List.of(), events);
     }
 
     @Test
@@ -223,6 +254,6 @@ class PdfExtractionServiceTest {
 
     private PdfExtractionService serviceAt(Clock clock) {
         return new PdfExtractionService(repository, payloads, storage, MAPPER, clock,
-                aiJobs, event -> {});
+                aiJobs, new ReviewUploadReceipt(repository, events::add, clock));
     }
 }

@@ -35,6 +35,7 @@ import art.yesulin.pdfextraction.application.FakePdfExtractionStorage;
 import art.yesulin.pdfextraction.application.PdfExtractionResultParser;
 import art.yesulin.pdfextraction.application.PdfExtractionResultReceiver;
 import art.yesulin.pdfextraction.application.PdfExtractionService;
+import art.yesulin.pdfextraction.application.ReviewUploadReceipt;
 import art.yesulin.pdfextraction.application.ai.PdfAiProperties;
 import art.yesulin.pdfextraction.application.ai.PdfAiQueueService;
 import art.yesulin.pdfextraction.application.ai.PdfAiRoutingService;
@@ -87,7 +88,7 @@ class ProfileImportServiceTest {
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenAnswer(call -> now.get());
         extraction = new PdfExtractionService(repository, payloads, storage, MAPPER, clock,
-                mock(PdfAiJobRepository.class), event -> {});
+                mock(PdfAiJobRepository.class), new ReviewUploadReceipt(repository, event -> {}, clock));
         when(aiJobs.save(any())).thenAnswer(call -> call.getArgument(0));
         PdfAiProperties properties = new PdfAiProperties(false, "gemini", "test-model", "unused", 1, 3,
                 Duration.ofMinutes(2), Duration.ofSeconds(10), "none");
