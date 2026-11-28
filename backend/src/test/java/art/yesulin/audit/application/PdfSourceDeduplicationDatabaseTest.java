@@ -22,6 +22,7 @@ import art.yesulin.pdfextraction.application.FakePdfExtractionStorage;
 import art.yesulin.pdfextraction.application.PdfExtractionResult;
 import art.yesulin.pdfextraction.application.PdfExtractionService;
 import art.yesulin.pdfextraction.application.PdfExtractionService.PreparedUpload;
+import art.yesulin.pdfextraction.application.ReviewUploadReceipt;
 import art.yesulin.pdfextraction.domain.PdfExtractionJob;
 import art.yesulin.pdfextraction.domain.PdfExtractionJobRepository;
 import art.yesulin.pdfextraction.domain.PdfExtractionPayload;
@@ -63,7 +64,7 @@ import tools.jackson.databind.json.JsonMapper;
         "yesulin.pdf-extraction.review-document-extensions=docx"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({AuditService.class, ReviewDocumentFormats.class, PdfExtractionService.class,
+@Import({AuditService.class, ReviewDocumentFormats.class, PdfExtractionService.class, ReviewUploadReceipt.class,
         PdfSourceDeduplicationDatabaseTest.Config.class, QueryDslConfiguration.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class PdfSourceDeduplicationDatabaseTest {

@@ -7,9 +7,31 @@ import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJob, String> {
+
+    @Query("""
+            select job from PdfExtractionJob job
+            where job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.PDF_REVIEW
+              and job.status = art.yesulin.pdfextraction.domain.PdfExtractionStatus.UPLOADING
+              and job.ownerType = art.yesulin.pdfextraction.domain.PdfExtractionOwnerType.PRODUCER
+              and job.uploadedAt is null and job.deletedAt is null and job.reviewId is not null
+              and job.nextOriginalCheckAt <= :now
+            order by job.nextOriginalCheckAt, job.id
+            """)
+    List<PdfExtractionJob> findDueReviewOriginals(Instant now, Pageable pageable);
+
+    @Transactional
+    @Modifying
+    @Query("""
+            update PdfExtractionJob job set job.nextOriginalCheckAt = :next
+            where job.id = :id and job.nextOriginalCheckAt = :observed
+              and job.uploadedAt is null and job.deletedAt is null
+            """)
+    void deferOriginalCheck(String id, Instant observed, Instant next);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PdfExtractionJob> findByReviewIdAndSourceSha256(String reviewId, String sourceSha256);
