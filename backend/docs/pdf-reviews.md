@@ -17,7 +17,7 @@ Active Producer 세션을 요구하고 쓰기는 CSRF, 응답은 `Cache-Control:
 | POST | `/api/v1/pdf-reviews` | `{title,roles:["배역명"]}` → 201 ReviewDetail |
 | GET | `/api/v1/pdf-reviews` | `{reviews:[{id,title,createdAt,roleCount,entryCount}]}` 최신순 |
 | GET | `/api/v1/pdf-reviews/{id}` | ReviewDetail |
-| GET | `/api/v1/pdf-reviews/{id}/progress` | `{total,uploading,waiting,completed,partial,failed,complete,pdf,ai}` |
+| GET | `/api/v1/pdf-reviews/{id}/progress` | `{total,uploading,waiting,completed,partial,failed,complete,pdf,ai,preview}` |
 | POST | `/api/v1/pdf-reviews/{id}/uploads` | `{originalFilename,size,sha256}` → 신규 201 / 기존 원본 재사용 200 PreparedUpload |
 | PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}` | `{memo,decision}` → 200 EntryView |
 | PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}/memo` | `{memo}`(필수 문자열、0~500자) → 200 EntryView. 판정·배역·제목 유지 |
@@ -25,7 +25,8 @@ Active Producer 세션을 요구하고 쓰기는 CSRF, 응답은 `Cache-Control:
 | PATCH | `/api/v1/pdf-reviews/{id}/role-assignments` | `{entryIds:[UUID],roleId:UUID 또는 null}` → 200 EntryView[] |
 
 - ReviewDetail은 `id,title,createdAt,roles:[{id,name}],entries:[EntryView],acceptedFileExtensions:[확장자]`이다. 허용 형식은 점 없는 소문자 배열이다. 배역은 입력 순서, 항목은 파일 이름순이다.
-- EntryView는 `id,jobId,originalFilename,title,applicantName,roleId,matchStatus,matchEvidence,memo,decision,processingStatus`이다.
+- EntryView는 `id,jobId,originalFilename,title,applicantName,roleId,matchStatus,matchEvidence,memo,decision,processingStatus,previewStatus`이다.
+  `previewStatus`는 `PENDING`(업로드 확인 또는 변환 대기), `READY`(심사용 PDF 열람 가능), `FAILED`(변환 실패)다. 원본 PDF는 업로드 확인 즉시, 다른 형식은 변환 완료 시 열람할 수 있다. 추출이나 AI가 실패해도 준비된 PDF를 열 수 있다.
   `applicantName`·`roleId`는 null일 수 있다.
 - `POST /uploads`는 `{jobId,fileKey,duplicate,upload:{url,method,expiresAt,headers} 또는 null}`을 돌려준다.
   sha256은 브라우저가 원본 바이트에서 계산한 소문자 64자리 SHA-256이며 필수다. 파일명·크기로 동일성을 판단하지 않는다.
@@ -69,6 +70,7 @@ dev 프로필은 `yesulin.pdf-ai.enabled=false`로 고정해 Bedrock AI 정리�
 {"total":300,"uploading":10,"waiting":100,"completed":180,"partial":5,"failed":5,"complete":false}
 ```
 
+- `preview`는 업로드가 확인된 원본을 대상으로 `pending`(변환 대기·진행), `ready`(PDF 열람 가능), `failed`(PDF 변환 실패)를 집계한다. 원본 PDF는 즉시 ready에 포함한다.
 - `total`: 업로드 URL을 발급하며 서버에 접수한 PDF 작업 수. 아직 브라우저에서 대기하는 미접수 파일은 포함하지 않는다.
 - `uploading`: 업로드 확인 전 작업. URL 만료 후 60초 유예가 지나면 실패로 집계한다.
 - `waiting`: 업로드 확인 후 콜백을 기다리거나, Spring AI 작업이 `PENDING/RUNNING`인 작업.

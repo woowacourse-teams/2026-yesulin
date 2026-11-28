@@ -7,6 +7,8 @@ PDF는 기존 추출기가 직접 받는다. 비PDF의 접수 완료를 DB에 �
 
 ## 기존 개발·운영 변환기를 서버 발행 큐에 연결하기
 
+Spring 배포 환경 파일에서 `YESULIN_DOCUMENT_CONVERSION_QUEUE_URL`에는 실제 대상 큐의 전체 URL을 적는다. 워커·권한 확인을 마친 환경만 `YESULIN_DOCUMENT_CONVERSION_RELAY_ENABLED=true`로 발행을 켠다. 기본값은 `false`다.
+
 메시지 본문에는 작업의 UUID와 명령 하나만 남긴다.
 
 ```json

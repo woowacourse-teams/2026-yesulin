@@ -1,5 +1,6 @@
 import { roleId, submissionId } from "../auditions/types";
 import type { PdfExtractionJob, PdfExtractionResult } from "../pdf-extractions/types";
+import { awaitingOriginal } from "./preview-readiness";
 import { displayAge } from "./profile-display";
 import { reviewEntryTitle, sameKey, applicantProcessingLabels, type ReviewDetail, type ReviewEntry } from "./types";
 import type { Applicant } from "./screening-types";
@@ -37,7 +38,7 @@ export function screeningApplicant(review: ReviewDetail, entry: ReviewEntry, job
     review: saved, reviewHistory: { 1: saved, 2: null, 3: null, 4: null, 5: null }, mismatchReasons: [],
     sourceDocument: { filename: entry.originalFilename, title, ageText, heightText: profile?.height.value ?? undefined,
       processing: entry.processingStatus === "UPLOADING" || entry.processingStatus === "EXTRACTING" || entry.processingStatus === "ENRICHING",
-      uploading: entry.processingStatus === "UPLOADING",
+      uploading: awaitingOriginal(entry), previewStatus: entry.previewStatus,
       educationText: profile?.education.value ?? undefined,
       preparation: entry.processingStatus ? applicantProcessingLabels[entry.processingStatus] : !job || entry.matchStatus === "WAITING" ? "정보 읽는 중" : info?.status === "COMPLETED" ? "정보 추출됨" : "원본 확인 필요",
       careers: (profile?.careers ?? []).map(c => ({ text: c.evidence, title: [c.title, c.venue].filter(Boolean).join(" / "),

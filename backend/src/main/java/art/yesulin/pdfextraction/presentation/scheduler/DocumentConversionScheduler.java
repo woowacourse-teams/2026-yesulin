@@ -1,14 +1,17 @@
 package art.yesulin.pdfextraction.presentation.scheduler;
 
 import art.yesulin.pdfextraction.application.DocumentConversionRelay;
+import art.yesulin.pdfextraction.presentation.event.DocumentConversionRequestedListener.OutboxReady;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 @Component
 @Profile("!test")
@@ -18,6 +21,20 @@ public class DocumentConversionScheduler {
 
     private final DocumentConversionRelay relay;
     private final ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+
+    private final AtomicBoolean wakeScheduled = new AtomicBoolean();
+
+    @TransactionalEventListener
+    public void afterCommit(OutboxReady ignored) {
+        if (wakeScheduled.compareAndSet(false, true)) {
+            scheduler.execute(this::dispatch);
+        }
+    }
+
+    private void dispatch() {
+        wakeScheduled.set(false);
+        relay.publishDue();
+    }
 
     @PostConstruct
     public void start() {

@@ -12,6 +12,7 @@ import art.yesulin.pdfextraction.domain.PdfExtractionJob;
 import art.yesulin.pdfextraction.domain.PdfExtractionJobRepository;
 import art.yesulin.pdfextraction.infrastructure.DocumentConversionQueueConfiguration;
 import art.yesulin.pdfextraction.presentation.event.DocumentConversionRequestedListener;
+import art.yesulin.pdfextraction.presentation.event.DocumentConversionRequestedListener.OutboxReady;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
@@ -19,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +41,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
@@ -84,6 +87,9 @@ class DocumentConversionOutboxContainerTest {
 
     @Autowired
     private ApplicationEventPublisher events;
+
+    @Autowired
+    private WakeupProbe wakeups;
 
     @Autowired
     private TransactionTemplate tx;
@@ -155,6 +161,24 @@ class DocumentConversionOutboxContainerTest {
         assertThat(sqs.receiveMessage(r -> r.queueUrl(queueUrl)).messages()).isEmpty();
         relay(sender, NOW).publishDue();
         assertBody(receive(), document);
+    }
+
+    @Test
+    void wakesRelayOnlyAfterDocumentUploadCommits() {
+        int before = wakeups.count.get();
+        String document = job("docx");
+        tx.executeWithoutResult(status -> {
+            confirmAndNotify(document);
+            status.setRollbackOnly();
+        });
+        String pdf = job("pdf");
+        tx.executeWithoutResult(status -> confirmAndNotify(pdf));
+        assertThat(wakeups.count.get()).isEqualTo(before);
+        tx.executeWithoutResult(status -> {
+            confirmAndNotify(document);
+            assertThat(wakeups.count.get()).isEqualTo(before);
+        });
+        assertThat(wakeups.count.get()).isEqualTo(before + 1);
     }
 
     @Test
@@ -337,8 +361,23 @@ class DocumentConversionOutboxContainerTest {
         events.publishEvent(new PdfExtractionUploadedEvent(id));
     }
 
+    static class WakeupProbe {
+
+        private final AtomicInteger count = new AtomicInteger();
+
+        @TransactionalEventListener
+        public void observe(OutboxReady event) {
+            count.incrementAndGet();
+        }
+    }
+
     @TestConfiguration
     static class ClockConfig {
+
+        @Bean
+        WakeupProbe wakeupProbe() {
+            return new WakeupProbe();
+        }
 
         @Bean
         Clock clock() {

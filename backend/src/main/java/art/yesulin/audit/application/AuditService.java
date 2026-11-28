@@ -13,6 +13,7 @@ import art.yesulin.audit.domain.AuditRepository;
 import art.yesulin.global.exception.BusinessException;
 import art.yesulin.pdfextraction.application.PdfExtractionService;
 import art.yesulin.pdfextraction.application.PdfExtractionService.PreparedUpload;
+import art.yesulin.pdfextraction.domain.DocumentPreviewStatus;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -58,8 +59,8 @@ public class AuditService {
     @Transactional(readOnly = true)
     public AuditDetail find(long ownerId, String reviewId) {
         Audit review = findOwned(ownerId, reviewId);
-        return AuditDetail.of(review, entries.findByReviewIdOrderByOriginalFilenameAscIdAsc(reviewId),
-                documentFormats.extensions());
+        List<AuditApplicant> applicants = entries.findByReviewIdOrderByOriginalFilenameAscIdAsc(reviewId);
+        return AuditDetail.of(review, applicantViews(ownerId, reviewId, applicants), documentFormats.extensions());
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -84,7 +85,7 @@ public class AuditService {
         AuditApplicant entry = entries.findInReviewForUpdate(entryId, reviewId)
                 .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
         entry.review(memo, decision);
-        return AuditApplicantView.of(entry);
+        return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -93,7 +94,7 @@ public class AuditService {
         AuditApplicant entry = entries.findInReviewForUpdate(entryId, reviewId)
                 .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
         entry.updateMemo(memo);
-        return AuditApplicantView.of(entry);
+        return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -102,7 +103,7 @@ public class AuditService {
         AuditApplicant entry = entries.findInReviewForUpdate(entryId, reviewId)
                 .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
         entry.rename(title);
-        return AuditApplicantView.of(entry);
+        return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -115,12 +116,20 @@ public class AuditService {
             throw new BusinessException(art.yesulin.audit.domain.AuditErrorCode.INVALID_PDF_REVIEW,
                     "이 심사의 지원자와 배역을 선택해 주세요.");
         }
-        return entryIds.stream().sorted().map(id -> {
+        List<AuditApplicant> assigned = entryIds.stream().sorted().map(id -> {
             AuditApplicant entry = entries.findInReviewForUpdate(id, reviewId)
                     .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
             entry.assignRole(roleId);
-            return AuditApplicantView.of(entry);
+            return entry;
         }).toList();
+        return applicantViews(ownerId, reviewId, assigned);
+    }
+
+    private List<AuditApplicantView> applicantViews(long ownerId, String reviewId, List<AuditApplicant> applicants) {
+        List<String> ids = applicants.stream().map(AuditApplicant::getJobId).toList();
+        Map<String, DocumentPreviewStatus> statuses = extraction.previewStatuses(ownerId, reviewId, ids);
+        return applicants.stream().map(entry -> AuditApplicantView.of(entry,
+                statuses.getOrDefault(entry.getJobId(), DocumentPreviewStatus.PENDING))).toList();
     }
 
     private Audit findOwned(long ownerId, String reviewId) {

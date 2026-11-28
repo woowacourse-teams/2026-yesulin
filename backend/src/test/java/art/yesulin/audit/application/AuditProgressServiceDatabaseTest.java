@@ -103,6 +103,27 @@ class AuditProgressServiceDatabaseTest {
     }
 
     @Test
+    void previewCountsConfirmedOriginalsEvenWhileExtractionIsPendingOrFailed() {
+        job(review.getId(), NOW.plusSeconds(60));
+        job(review.getId(), NOW.plusSeconds(60)).receiveResult("FAILED", NOW);
+        final PdfExtractionJob converting = document("first.docx");
+        document("second.hwp").receiveResult("FAILED", NOW);
+        document("third.pptx").acceptPreview("a".repeat(64), NOW);
+        assertEquals(new AuditProgress.PreviewStages(1, 2, 1), service.find(owner, review.getId()).preview());
+
+        converting.acceptPreview("b".repeat(64), NOW);
+        converting.receiveResult("FAILED", NOW);
+        assertEquals(new AuditProgress.PreviewStages(0, 3, 1), service.find(owner, review.getId()).preview());
+    }
+
+    private PdfExtractionJob document(String filename) {
+        PdfExtractionJob job = jobs.save(new PdfExtractionJob(owner, filename, 100, NOW, NOW.plusSeconds(60),
+                review.getId()));
+        job.confirmUpload(NOW);
+        return job;
+    }
+
+    @Test
     void uploadGraceBoundaryRemainsUploadingAndExpiredUploadCountsAsFinishedFailure() {
         job(review.getId(), NOW.minusSeconds(60));
         assertEquals(new AuditProgress(1, 1, 0, 0, 0, 0), withoutStages(service.find(owner, review.getId())));

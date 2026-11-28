@@ -13,7 +13,7 @@ import { isUnauthorized } from "@/features/pdf-reviews/api";
 import { acceptsDocument, LEGACY_EXTENSIONS } from "@/features/pdf-reviews/upload-selection";
 import { LoadingStatus } from "./loading-status";
 
-type Props = { readonly reviewId: string; readonly jobId: string; readonly filename: string; readonly onUnauthorized: () => void; readonly frame?: PdfFrameState; readonly downloadSlot?: HTMLElement | null };
+type Props = { readonly reviewId: string; readonly jobId: string; readonly filename: string; readonly previewStatus?: PdfExtractionJob["previewStatus"]; readonly onUnauthorized: () => void; readonly frame?: PdfFrameState; readonly downloadSlot?: HTMLElement | null };
 export const SOURCE_WAIT_MS = 1500;
 export const SOURCE_WAIT_LIMIT = 40;
 
@@ -45,7 +45,7 @@ function unavailableCopy(job: PdfExtractionJob) {
   return "지원서 미리보기가 아직 준비되지 않았습니다.";
 }
 
-export function ReviewOriginalDocument({ reviewId, jobId, filename, onUnauthorized, frame, downloadSlot }: Props) {
+export function ReviewOriginalDocument({ reviewId, jobId, filename, previewStatus, onUnauthorized, frame, downloadSlot }: Props) {
   const [reload, setReload] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const activeLookup = useRef<AbortController | null>(null);
@@ -89,7 +89,7 @@ export function ReviewOriginalDocument({ reviewId, jobId, filename, onUnauthoriz
     }
     void lookup();
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [reviewId, jobId, filename, reload]);
+  }, [reviewId, jobId, filename, previewStatus, reload]);
   let current: Snapshot | undefined;
   if (snapshot?.jobId === jobId) current = snapshot;
   const job = current?.job;

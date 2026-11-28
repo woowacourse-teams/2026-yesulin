@@ -29,6 +29,8 @@ function ApplicantCard({ applicant }: { readonly applicant: Applicant }) {
           className="block min-h-0! max-w-full cursor-pointer text-left after:absolute after:inset-0 after:rounded-card focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-brand">
           <span className="line-clamp-2 break-all whitespace-pre-wrap" title={label.title}>{label.title}</span>
         </button></h2>
+        {!label.uploading && applicant.sourceDocument?.previewStatus === "PENDING" && <p className="mt-1.5 text-xs text-muted-strong">PDF 준비 중</p>}
+        {!label.uploading && applicant.sourceDocument?.previewStatus === "FAILED" && <p className="mt-1.5 text-xs text-fail">PDF 변환 실패</p>}
         <ApplicantMeta role={label.role} uploading={label.uploading} />
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1.5">

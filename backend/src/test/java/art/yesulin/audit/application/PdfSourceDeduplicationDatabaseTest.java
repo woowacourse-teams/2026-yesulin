@@ -23,6 +23,7 @@ import art.yesulin.pdfextraction.application.PdfExtractionResult;
 import art.yesulin.pdfextraction.application.PdfExtractionService;
 import art.yesulin.pdfextraction.application.PdfExtractionService.PreparedUpload;
 import art.yesulin.pdfextraction.application.ReviewUploadReceipt;
+import art.yesulin.pdfextraction.domain.DocumentPreviewStatus;
 import art.yesulin.pdfextraction.domain.PdfExtractionJob;
 import art.yesulin.pdfextraction.domain.PdfExtractionJobRepository;
 import art.yesulin.pdfextraction.domain.PdfExtractionPayload;
@@ -126,6 +127,41 @@ class PdfSourceDeduplicationDatabaseTest {
         assertEquals(originalFilename, jobs.findById(first.jobId()).orElseThrow().getOriginalFilename());
         assertEquals("유지할 심사 메모", detail.entries().getFirst().memo());
         assertEquals(AuditDecision.HOLD, detail.entries().getFirst().decision());
+    }
+
+    @Test
+    void listAndMutationExposeTheSamePreviewReadinessBeforeAndAfterUpload() {
+        long ownerId = owner();
+        String reviewId = review(ownerId);
+        PreparedUpload upload = service.prepareUpload(ownerId, reviewId, "profile.pdf", 100, SHA);
+        AuditApplicantView entry = service.find(ownerId, reviewId).entries().getFirst();
+        assertEquals(DocumentPreviewStatus.PENDING, entry.previewStatus());
+
+        PdfExtractionJob job = jobs.findById(upload.jobId()).orElseThrow();
+        job.confirmUpload(NOW);
+        jobs.saveAndFlush(job);
+        assertEquals(DocumentPreviewStatus.READY, service.find(ownerId, reviewId).entries().getFirst().previewStatus());
+        assertEquals(DocumentPreviewStatus.READY, service.updateMemo(ownerId, reviewId, entry.id(), "메모")
+                .previewStatus());
+        assertEquals(DocumentPreviewStatus.READY, service.assignRoles(ownerId, reviewId, List.of(entry.id()), null)
+                .getFirst().previewStatus());
+    }
+
+    @Test
+    void documentPreviewBecomesReadyIndependentlyOfExtraction() {
+        long ownerId = owner();
+        String reviewId = review(ownerId);
+        String jobId = service.prepareUpload(ownerId, reviewId, "first.docx", 100, SHA).jobId();
+        PdfExtractionJob job = jobs.findById(jobId).orElseThrow();
+        job.confirmUpload(NOW);
+        jobs.saveAndFlush(job);
+        assertEquals(DocumentPreviewStatus.PENDING,
+                service.find(ownerId, reviewId).entries().getFirst().previewStatus());
+
+        job.acceptPreview("b".repeat(64), NOW);
+        job.receiveResult("FAILED", NOW);
+        jobs.saveAndFlush(job);
+        assertEquals(DocumentPreviewStatus.READY, service.find(ownerId, reviewId).entries().getFirst().previewStatus());
     }
 
     @Test
