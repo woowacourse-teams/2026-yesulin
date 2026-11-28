@@ -24,3 +24,5 @@ D1–D5 로컬 코드·수집식 검증 PASS 5, FAIL 0, UNVERIFIED 0, N/A 0. 별
 | --- | --- | --- | --- | --- | --- |
 | E01 | 2026-11-29-review-recovery-debug-F01 | CONFIRMED | 2026-11-29T05:47:51+09:00 | PENDING | P2/CODE/INTRODUCED, INDEPENDENT_REVIEW. 경고 로그 한 줄이 136자로 Checkstyle의 120자 제한을 위반했다. |
 | E02 | 2026-11-29-review-recovery-debug-F01 | FIXED | 2026-11-29T05:47:51+09:00 | PENDING | 로그 인자를 다음 줄로 옮기고 checkstyleMain 및 checkstyleTest 재통과. |
+
+2026-11-29 평가 기록을 [PR #655](https://github.com/woowacourse-teams/2026-yesulin/pull/655)에 최초 게시했다. E01·E02의 최초 기록 PR은 #655다.
