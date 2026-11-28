@@ -19,3 +19,5 @@ Q1–Q4 필수 PASS 4, FAIL 0, UNVERIFIED 0, N/A 0. CloudFormation 정적 검사
 | --- | --- | --- | --- | --- | --- |
 | E01 | 2026-11-29-pdf-retry-timing-F01 | CONFIRMED | 2026-11-29T06:38:55+09:00 이전 (정확한 분·초 미기록) | PENDING | P2/DOC/EXISTING. 수동으로 만든 기존 큐도 새 스택으로 배포하는 것으로 읽혀 다른 큐·매핑을 생성할 수 있었다. |
 | E02 | 2026-11-29-pdf-retry-timing-F01 | FIXED | 2026-11-29T06:38:55+09:00 | PENDING | 수동 큐는 기존 원본 큐 속성을 변경하고 기존 DLQ ARN·매핑을 확인하도록 수정했다. 독립 재검토 통과. |
+
+E01·E02를 [PR #657](https://github.com/woowacourse-teams/2026-yesulin/pull/657)에 최초 게시했다.
