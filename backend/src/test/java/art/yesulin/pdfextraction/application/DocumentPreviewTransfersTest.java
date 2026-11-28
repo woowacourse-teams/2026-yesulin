@@ -2,6 +2,7 @@ package art.yesulin.pdfextraction.application;
 
 import static art.yesulin.pdfextraction.application.DocumentPreviewTransfers.Operation.INPUT_VERIFY;
 import static art.yesulin.pdfextraction.application.DocumentPreviewTransfers.Operation.INPUT_WRITE;
+import static art.yesulin.pdfextraction.application.DocumentPreviewTransfers.Operation.PREVIEW_FIND;
 import static art.yesulin.pdfextraction.application.DocumentPreviewTransfers.Operation.PREVIEW_READ;
 import static art.yesulin.pdfextraction.application.DocumentPreviewTransfers.Operation.PREVIEW_RECOVER;
 import static art.yesulin.pdfextraction.application.DocumentPreviewTransfers.Operation.PREVIEW_WRITE;
@@ -48,7 +49,10 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ChecksumMode;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 class DocumentPreviewTransfersTest {
@@ -192,6 +196,59 @@ class DocumentPreviewTransfersTest {
         when(jobs.findForUpdate(job.getId())).thenReturn(Optional.of(PdfExtractionFixtures.job(1)));
         assertEquals(INVALID_PDF_EXTRACTION_RESULT,
                 assertThrows(BusinessException.class, () -> prepare(SOURCE, null, null)).getErrorCode());
+    }
+
+    @Test
+    void resolvesOnlyConfirmedNonPdfJobsAndReplaysReadyForInputPublication() {
+        when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
+        assertEquals(PDF_UPLOAD_NOT_READY, assertThrows(BusinessException.class, () -> transfers.resolve(id))
+                .getErrorCode());
+        job.confirmUpload(NOW);
+        var source = new DocumentPreviewTransfers.Source(original, ETAG, 100);
+        assertEquals(source, transfers.resolve(id).orElseThrow());
+        job.acceptPreview(PDF_SHA, NOW);
+        assertEquals(source, transfers.resolve(id).orElseThrow());
+        files.put(original, file(job.getFileMetadata().getContentType(), 100, PDF_SHA));
+        assertEquals(INVALID_PDF_EXTRACTION_RESULT, assertThrows(BusinessException.class, () -> transfers.resolve(id))
+                .getErrorCode());
+    }
+
+    @Test
+    void completedExtractionAcknowledgesCommandWithoutFetchingOriginal() {
+        when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
+        job.acceptPreview(PDF_SHA, NOW);
+        job.receiveResult("COMPLETED", NOW);
+        assertTrue(transfers.resolve(id).isEmpty());
+        verifyNoInteractions(s3);
+    }
+
+    @Test
+    void stagedPreviewProbeChecksOnlyTheExactKeyAndPropagatesAccessFailures() {
+        when(s3.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(call -> {
+            ListObjectsV2Request query = call.getArgument(0);
+            assertEquals(preview, query.prefix());
+            assertEquals(1, query.maxKeys());
+            return ListObjectsV2Response.builder().contents(files.keySet().stream().filter(k -> k.startsWith(preview))
+                    .sorted().limit(1).map(k -> S3Object.builder().key(k).build()).toList()).build();
+        });
+        files.put(preview + ".extra", file("application/pdf", 200, PDF_SHA));
+        assertTrue(prepare(PREVIEW_FIND, null, null).isEmpty());
+        files.put(preview, file("application/pdf", 200, PDF_SHA));
+        assertEquals(PDF_SHA, prepare(PREVIEW_FIND, null, null).orElseThrow().sha256());
+        org.mockito.Mockito.doThrow(S3Exception.builder().statusCode(403).build()).when(s3)
+                .listObjectsV2(any(ListObjectsV2Request.class));
+        assertThrows(S3Exception.class, () -> prepare(PREVIEW_FIND, null, null));
+    }
+
+    @Test
+    void terminalFailedCommandIsAcknowledgedWithoutS3AndDeletedJobIsNotDisclosed() {
+        when(jobs.findById(job.getId())).thenReturn(Optional.of(job));
+        job.receiveResult("FAILED", NOW);
+        assertTrue(transfers.resolve(id).isEmpty());
+        job.markDeleted(NOW);
+        assertEquals(PDF_EXTRACTION_NOT_FOUND, assertThrows(BusinessException.class, () -> transfers.resolve(id))
+                .getErrorCode());
+        verifyNoInteractions(s3);
     }
 
     private Optional<Transfer> prepare(Operation operation, Long size, String sha256) {

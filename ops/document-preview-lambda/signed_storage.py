@@ -54,8 +54,13 @@ class Transfers:
         self.opener = request.build_opener(NoRedirect())
 
     def grant(self, claim, operation, **metadata):
-        body = json.dumps({**claim, 'operation': operation, **metadata}).encode()
-        req = request.Request(self.endpoint, body, headers={
+        return self.post(self.endpoint, {**claim, 'operation': operation, **metadata}, operation)
+
+    def lookup(self, job_id):
+        return self.post(self.endpoint + '/jobs', {'jobId': job_id}, 'LOOKUP')
+
+    def post(self, endpoint, payload, operation):
+        req = request.Request(endpoint, json.dumps(payload).encode(), headers={
             'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
         try:
             with self.opener.open(req, timeout=7) as response:
@@ -70,7 +75,7 @@ class Transfers:
 
     @staticmethod
     def read_grant(response, operation):
-        if response.status == 204 and operation in ('PREVIEW_READ', 'INPUT_VERIFY'):
+        if response.status == 204 and operation in ('LOOKUP', 'PREVIEW_FIND', 'INPUT_VERIFY'):
             return None
         if response.status != 200 or operation == 'INPUT_VERIFY':
             raise RuntimeError('UNEXPECTED_TRANSFER_STATUS')
@@ -151,7 +156,7 @@ class JobStorage:
         headers['content-length'] = str(grant['size'])
 
     def has_preview(self, key):
-        self.staged = self.transfers.grant(self.claim, 'PREVIEW_READ')
+        self.staged = self.transfers.grant(self.claim, 'PREVIEW_FIND')
         return self.staged is not None
 
     def get(self, key, version=None):

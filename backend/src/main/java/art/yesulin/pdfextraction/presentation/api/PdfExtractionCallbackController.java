@@ -27,6 +27,15 @@ public class PdfExtractionCallbackController {
 
     private final DocumentPreviewTransfers transfers;
 
+    @PostMapping("/preview-transfers/jobs")
+    public ResponseEntity<DocumentPreviewTransfers.Source> resolveJob(
+            @Valid @RequestBody DocumentPreviewTransfers.JobRequest request
+    ) {
+        return transfers.resolve(request.jobId()).map(source -> ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore()).body(source)).orElseGet(() ->
+                ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build());
+    }
+
     @PostMapping("/preview-transfers")
     public ResponseEntity<Transfer> prepareTransfer(@Valid @RequestBody DocumentPreviewTransfers.Request request) {
         return transfers.prepare(request).map(transfer -> ResponseEntity.ok().cacheControl(CacheControl.noStore())

@@ -33,10 +33,11 @@ public class PdfExtractionCallbackSecurityConfiguration {
     ) throws Exception {
         String secret = transferSecret.equals(callbackSecret) ? "" : transferSecret;
         var post = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, TRANSFER_PATH);
-        http.securityMatcher(TRANSFER_PATH)
-                .authorizeHttpRequests(authorize -> authorize.requestMatchers(post)
+        var resolve = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, TRANSFER_PATH + "/jobs");
+        http.securityMatcher(TRANSFER_PATH, TRANSFER_PATH + "/jobs")
+                .authorizeHttpRequests(authorize -> authorize.requestMatchers(post, resolve)
                         .hasRole(PdfExtractionCallbackBearerFilter.WORKER_ROLE).anyRequest().denyAll())
-                .csrf(csrf -> csrf.ignoringRequestMatchers(post))
+                .csrf(csrf -> csrf.ignoringRequestMatchers(post, resolve))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.disable())
                 .anonymous(anonymous -> anonymous.disable())
