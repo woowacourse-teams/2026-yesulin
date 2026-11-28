@@ -115,7 +115,10 @@ DEV와 PROD를 서버, DB, 설정까지 나누고 CloudWatch 알람 9개가 장�
 첫 롤백은 같은 날 나간 컬럼 삭제 마이그레이션 때문에 실패했어요.
 그 뒤로 DB 변경은 넓히고, 옮기고, 다음 배포에서 지우는 순서로 나누고, 컬럼 삭제가 섞인 PR은 CI가 막도록 했어요.
 
-[검증 기록](./design/zero-downtime-deployment-record.md)
+11월 16일에는 평소 2대를 띄워 두는 대신, 배포할 때만 새 서버를 띄워 트래픽을 넘기는 Blue/Green으로 바꿨어요.
+DEV 전환 중 공고 목록 요청 5,401건, 운영 전환과 1대 축소 중 헬스·목록 요청 2,230건이 모두 성공했어요.
+
+[검증 기록](./design/zero-downtime-deployment-record.md) · [Blue/Green 전환 기록](./design/prod-blue-green-record.md)
 
 </details>
 
@@ -149,7 +152,7 @@ DEV와 PROD를 서버, DB, 설정까지 나누고 CloudWatch 알람 9개가 장�
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/architecture-dark.svg">
-  <img src="docs/images/readme/architecture-light.svg" alt="예술IN 아키텍처: 사용자, Next.js(Vercel), AWS의 ALB와 Spring Boot 2대, MySQL, S3, Lambda, CloudWatch, 그리고 GitHub, CodeBuild, CodeDeploy 배포" width="100%">
+  <img src="docs/images/readme/architecture-light.svg" alt="예술IN 아키텍처: 사용자, Next.js(Vercel), AWS의 ALB와 Spring Boot(평소 1대, Blue/Green 배포), MySQL, S3, Lambda, CloudWatch, 그리고 GitHub, CodeBuild, CodeDeploy 배포" width="100%">
 </picture>
 
 ## 기술 스택

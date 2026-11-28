@@ -130,6 +130,9 @@ PR CI의 `deploy/scripts/check_flyway_contract_changes.sh`는 새 마이그레�
 
 ### PROD Blue/Green 배포와 DEV 인플레이스 배포
 
+PROD는 2026-10-21부터 앱 2대를 한 대씩 교체하는 In-place `OneAtATime`으로 무중단 배포했고, 2026-11-16에 평소 1대와
+EC2 Blue/Green으로 바꿨다. 전환 경위와 검증은 [Blue/Green 전환 기록](../../../design/prod-blue-green-record.md)에 있다.
+
 아래 설정은 **2026-11-19 01:5x KST까지의 콘솔 확인·인계 기록 기준**이다. 시각의 `x`는 분 단위 원기록이
 없다는 뜻이다. 배포마다 바뀌는 ASG 이름·인스턴스 ID는 고정 설정으로 사용하지 않고 CodeDeploy 배포 그룹에서 확인한다.
 

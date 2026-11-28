@@ -9,6 +9,9 @@
 
 > **2026-10-21 적용 완료.** PROD는 앱 2대, 배포 구성 `OneAtATime`으로 운영한다. 측정 결과와 캡처는
 > [검증 기록](zero-downtime-deployment-record.md)에 있다. 아래 "현재 상태"의 로드 밸런서 연동 "꺼짐"은 잘못 본 것이고 실제로는 켜져 있었다.
+>
+> **2026-11-16 이후 PROD는 이 방식을 쓰지 않는다.** 평소 1대와 CodeDeploy Blue/Green으로 바꿨다.
+> 이 문서의 두 대·`OneAtATime`은 10-21 ~ 11-16 구성이다. 전환 경위는 [Blue/Green 전환 기록](prod-blue-green-record.md)에 있다.
 
 - **요구사항**
   1. PROD에 배포하는 동안 외부에서 요청을 계속 보내, 실패한 요청 수와 끊긴 시간을 기록한다.
