@@ -31,7 +31,7 @@ public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJ
             where job.id = :id and job.nextOriginalCheckAt = :observed
               and job.uploadedAt is null and job.deletedAt is null
             """)
-    void deferOriginalCheck(String id, Instant observed, Instant next);
+    int deferOriginalCheck(String id, Instant observed, Instant next);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PdfExtractionJob> findByReviewIdAndSourceSha256(String reviewId, String sourceSha256);

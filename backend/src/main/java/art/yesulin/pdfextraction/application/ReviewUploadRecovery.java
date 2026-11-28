@@ -38,9 +38,11 @@ public class ReviewUploadRecovery {
     private void recover(PdfExtractionJob candidate) {
         try {
             uploads.complete(candidate.getOwnerId(), candidate.getId());
+            log.debug("PDF_FLOW stage=UPLOAD_RECOVERY_CONFIRMED jobId={}", candidate.getId());
         } catch (ReviewOriginalMismatch mismatch) {
-            jobs.deferOriginalCheck(candidate.getId(), candidate.getNextOriginalCheckAt(), null);
-            log.warn("지원서 원본 불일치로 자동 접수 중지 jobId={}", candidate.getId());
+            if (jobs.deferOriginalCheck(candidate.getId(), candidate.getNextOriginalCheckAt(), null) > 0) {
+                log.warn("PDF_FLOW stage=UPLOAD_RECOVERY_STOPPED jobId={} reason=ORIGINAL_MISMATCH", candidate.getId());
+            }
         } catch (RuntimeException failure) {
             retryLater(candidate, failure);
         }
@@ -48,9 +50,14 @@ public class ReviewUploadRecovery {
 
     private void retryLater(PdfExtractionJob job, RuntimeException failure) {
         Instant now = clock.instant();
-        jobs.deferOriginalCheck(job.getId(), job.getNextOriginalCheckAt(), now.plus(delay(job, now)));
+        Instant next = now.plus(delay(job, now));
+        if (jobs.deferOriginalCheck(job.getId(), job.getNextOriginalCheckAt(), next) == 0) {
+            return;
+        }
+        log.debug("PDF_FLOW stage=UPLOAD_RECOVERY_DEFERRED jobId={} nextCheckAt={}", job.getId(), next);
         if (!(failure instanceof BusinessException expected && expected.getErrorCode() == PDF_UPLOAD_NOT_READY)) {
-            log.warn("지원서 원본 접수 재확인 예정 jobId={} reason={}", job.getId(), failure.getClass().getSimpleName());
+            log.warn("PDF_FLOW stage=UPLOAD_RECOVERY_CHECK_FAILED jobId={} reason={}",
+                    job.getId(), failure.getClass().getSimpleName());
         }
     }
 

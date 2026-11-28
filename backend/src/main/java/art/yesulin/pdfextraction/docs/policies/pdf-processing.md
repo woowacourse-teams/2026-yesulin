@@ -59,7 +59,9 @@
 - 기록은 항상 켜져 있다. 전달하려면 서버 속성 `yesulin.pdf-extraction.conversion-relay-enabled=true`와 해당 환경의 `conversion-queue-url`을 지정한다. 소비자·권한을 먼저 준비하고, 기존 S3 원본 이벤트는 큐에서 처리된 시험 업로드를 확인한 뒤 해제한다. 자세한 인프라 순서는 [변환기 운영 문서](../../../../../../../../../ops/document-preview-lambda/README.md)를 따른다.
 - 전용 스레드는 1초 간격으로 발행 기한이 된 행을 최대 32건 조회한다. 한 행을 30초 동안 선점한 뒤 DB 트랜잭션 밖에서 전송한다. SQS 성공 응답을 받은 소유자만 `sent_at`을 기록한다. 전송 오류·응답 유실·프로세스 종료 시 선점 기한이 지나면 다시 발행한다. 큐가 이미 수신했다면 동일한 작업 ID가 두 번 올 수 있다.
 - 전환 이전 원본을 복구하기 위해 30초마다 형식별로 아직 추출 완료 전인 작업을 ID순으로 32건씩 살핀다. 이미 접수됐지만 변환이 대기 중이거나 미리보기만 확정된 비PDF 작업에 누락된 아웃박스 행을 채운다. 마지막 ID를 넘으면 재순회하므로 이전 버전 서버가 늦게 확정한 행도 대상이다.
-- 서버 발행 장애는 SQS의 가장 오래된 메시지 지표에 잡히지 않는다. 서버 로그의 `Document conversion send unconfirmed`와 아래의 가장 오래된 미발행 시각을 함께 확인한다. 인덱스 `idx_document_conversion_unsent`로 첫 행만 읽는다. 릴레이가 꺼진 전환 준비 기간에는 미발행 행이 쌓일 수 있다.
+- dev CloudWatch 로그 그룹 `/yesulin/dev/backend`에서 `PDF_FLOW`와 `jobId`로 심사 지원서 한 건을 추적한다. 최초 접수 커밋은 `REVIEW_UPLOAD_COMMITTED`, 스케줄러가 접수 상태를 확인하면 `UPLOAD_RECOVERY_CONFIRMED`다. 브라우저가 동시에 먼저 접수를 확정해도 스케줄러는 확인에 성공할 수 있다. 다음 점검 예약은 `UPLOAD_RECOVERY_DEFERRED`의 UTC 시각, 원본 불일치로 자동 점검을 중단한 건은 `UPLOAD_RECOVERY_STOPPED`로 확인한다.
+- `CONVERSION_QUEUE_ACCEPTED`는 서버가 SQS의 전송 성공 응답을 받은 단계이고, `CONVERSION_JOB_LOOKUP`은 변환기가 서버에 해당 작업을 조회한 시점이다. 같은 작업 ID가 여러 번 찍힐 수 있다.
+- 서버 발행 장애는 SQS의 가장 오래된 메시지 지표에 잡히지 않는다. 서버 로그의 `CONVERSION_SEND_UNCONFIRMED`와 아래의 가장 오래된 미발행 시각을 함께 확인한다. 인덱스 `idx_document_conversion_unsent`로 첫 행만 읽는다. 릴레이가 꺼진 전환 준비 기간에는 미발행 행이 쌓일 수 있다.
 
 ```sql
 SELECT job_id, created_at, next_attempt_at

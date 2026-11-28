@@ -23,10 +23,12 @@ import jakarta.validation.constraints.Size;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "yesulin.pdf-extraction", name = "enabled", havingValue = "true")
@@ -53,6 +55,7 @@ public class DocumentPreviewTransfers {
     }
 
     public Optional<Source> resolve(UUID id) {
+        log.debug("PDF_FLOW stage=CONVERSION_JOB_LOOKUP jobId={}", id);
         PdfExtractionJob job = activeReviewDocument(jobs.findById(id.toString()));
         if (job.isFinished()) {
             return Optional.empty();
