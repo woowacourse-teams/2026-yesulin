@@ -77,7 +77,8 @@ class PdfActorProfileFlowTest {
             queued.put(ai.getJobId(), ai);
             return ai;
         });
-        extraction = new PdfExtractionService(jobs, payloads, storage, MAPPER, clock, aiJobs, event -> {});
+        extraction = new PdfExtractionService(jobs, payloads, storage, MAPPER, clock, aiJobs,
+                new ReviewUploadReceipt(jobs, event -> {}, clock));
         PdfActorProfileCompletionService completion = new PdfActorProfileCompletionService(jobs, extraction, clock);
         ApplicationEventPublisher events = event -> {
             if (event instanceof PdfAiCompletedEvent completed) {

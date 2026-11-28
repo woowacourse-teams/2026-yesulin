@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -132,8 +133,7 @@ class DocumentPreviewTransfersTest {
     @Test
     void pendingPreviewIsImmutableAndOnlyConfirmedPreviewCanReachExtractor() {
         assertTrue(prepare(PREVIEW_READ, null, null).isEmpty());
-        verify(s3, never()).headObject(HeadObjectRequest.builder().bucket("test-preview-bucket")
-                .key(preview).checksumMode(ChecksumMode.ENABLED).build());
+        verify(s3, never()).headObject(previewHead());
         assertThrows(BusinessException.class,
                 () -> prepare(PREVIEW_WRITE, PdfExtractionJob.MAX_FILE_BYTES + 1, PDF_SHA));
         Transfer grant = prepare(PREVIEW_WRITE, 210L, PDF_SHA).orElseThrow();
@@ -155,9 +155,7 @@ class DocumentPreviewTransfersTest {
         files.put(preview, file("application/octet-stream", 210, PDF_SHA));
         assertEquals(INVALID_PDF_EXTRACTION_RESULT,
                 assertThrows(BusinessException.class, () -> prepare(PREVIEW_RECOVER, null, null)).getErrorCode());
-        HeadObjectRequest head = HeadObjectRequest.builder().bucket("test-preview-bucket").key(preview)
-                .checksumMode(ChecksumMode.ENABLED).build();
-        org.mockito.Mockito.doThrow(S3Exception.builder().statusCode(403).build()).when(s3).headObject(head);
+        org.mockito.Mockito.doThrow(S3Exception.builder().statusCode(403).build()).when(s3).headObject(previewHead());
         assertTrue(prepare(PREVIEW_READ, null, null).isEmpty());
         assertThrows(S3Exception.class, () -> prepare(PREVIEW_RECOVER, null, null));
     }
@@ -253,6 +251,11 @@ class DocumentPreviewTransfersTest {
 
     private Optional<Transfer> prepare(Operation operation, Long size, String sha256) {
         return transfers.prepare(new Request(id, original, ETAG, operation, size, sha256));
+    }
+
+    private HeadObjectRequest previewHead() {
+        return argThat(request -> "test-preview-bucket".equals(request.bucket())
+                && preview.equals(request.key()) && request.checksumMode() == ChecksumMode.ENABLED);
     }
 
     private HeadObjectResponse file(String type, long size, String sha256) {
