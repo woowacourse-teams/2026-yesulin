@@ -86,11 +86,12 @@ UNKNOWN은 자동 재전송하지 않는다. FAILED 중 code=RETRIED는 후속 �
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/title`은 Active Producer가 자기 지원서의 표시 제목만 수정한다. `{title}`과 EntryView 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/memo`는 메모만 자동 저장하며 현재 판정·제목·배역을 유지한다. `{memo}`(빈 문자열 허용, 필수, 최대500자)와 소유권/오류 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `GET /api/v1/pdf-reviews/{reviewId}/progress`는 본인 심사의 DB 작업 상태만 집계한
-`{total,uploading,waiting,completed,partial,failed,complete,pdf,ai}`를 반환한다. PDF·S3·모델은 조회하지 않는다.
+`{total,uploading,waiting,completed,partial,failed,complete,pdf,ai,preview}`를 반환한다. PDF·S3·모델은 조회하지 않는다.
 `pdf`는 `{uploading,queued,completed,partial,failed}`, `ai`는 `{notQueued,pending,running,completed,failed,skipped}` 건수다.
 `complete`는 처리 종료 여부이며 실패가 없다는 뜻은 아니다. 상세 집계 규칙은 같은 PDF 심사 API 문서를 따른다.
 심사 생성 요청의 `roles`는 빈 배열도 받는다(최대 50개, 중복 불가, 이름 100자 이하). 빈 배열은 배역 구분이 없는 자유 배역 심사이며,
 이때 규칙·AI 모두 일치하는 배역을 찾지 못해 지원서는 `matchStatus=NEEDS_CHECK`, `roleId=null`이 된다.
+심사 상세와 항목 변경 응답의 `previewStatus` 및 진행률의 `preview` 집계는 심사용 PDF를 열 수 있는지 나타낸다. [지원서 심사 API](pdf-reviews.md)를 따른다.
 지원서 항목의 `processingStatus`(`UPLOADING`,`EXTRACTING`,`ENRICHING`,`READY`,`NEEDS_REVIEW`,`FAILED`)는 파일 처리 단계이며
 판정·배역 일치와 독립이다.
 AI 보정은 `YESULIN_PDF_AI_ENABLED=true`일 때 Spring의 DB 작업자가 수행하며 OCR은 포함하지 않는다.

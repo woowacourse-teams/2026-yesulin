@@ -4,6 +4,7 @@ import static art.yesulin.pdfextraction.domain.PdfExtractionErrorCode.INVALID_PD
 import static art.yesulin.pdfextraction.domain.PdfExtractionErrorCode.PDF_EXTRACTION_NOT_FOUND;
 
 import art.yesulin.global.exception.BusinessException;
+import art.yesulin.pdfextraction.domain.DocumentPreviewStatus;
 import art.yesulin.pdfextraction.domain.PdfExtractionJob;
 import art.yesulin.pdfextraction.domain.PdfExtractionJobRepository;
 import art.yesulin.pdfextraction.domain.PdfExtractionPayloadRepository;
@@ -15,6 +16,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -86,6 +89,15 @@ public class PdfExtractionService {
             job = receipts.confirmVerified(job);
         }
         return PdfExtractionView.of(job, pendingStatus(job), storage, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, DocumentPreviewStatus> previewStatuses(long ownerId, String reviewId, List<String> jobIds) {
+        if (jobIds.isEmpty()) {
+            return Map.of();
+        }
+        return repository.findByOwnerIdAndReviewIdAndIdIn(ownerId, reviewId, jobIds).stream()
+                .collect(Collectors.toMap(PdfExtractionJob::getId, PdfExtractionJob::previewStatus));
     }
 
     @Transactional(readOnly = true)

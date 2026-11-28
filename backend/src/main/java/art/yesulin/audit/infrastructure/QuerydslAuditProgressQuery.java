@@ -8,6 +8,7 @@ import static art.yesulin.pdfextraction.domain.PdfExtractionStatus.UPLOADING;
 
 import art.yesulin.audit.application.AuditProgress;
 import art.yesulin.audit.application.AuditProgressQuery;
+import art.yesulin.pdfextraction.domain.PdfSourceFileType;
 import art.yesulin.pdfextraction.domain.QPdfExtractionJob;
 import art.yesulin.pdfextraction.domain.ai.PdfAiStatus;
 import art.yesulin.pdfextraction.domain.ai.QPdfAiJob;
@@ -38,6 +39,9 @@ public class QuerydslAuditProgressQuery implements AuditProgressQuery {
         BooleanExpression aiWaiting = AI_JOB.status.in(PdfAiStatus.PENDING, PdfAiStatus.RUNNING).coalesce(false)
                 .and(JOB.status.in(COMPLETED, PARTIAL));
         BooleanExpression uploading = JOB.status.eq(UPLOADING).and(expired.not());
+        BooleanExpression confirmed = JOB.uploadedAt.isNotNull();
+        BooleanExpression ready = JOB.fileMetadata.type.eq(PdfSourceFileType.PDF).or(JOB.previewSha256.isNotNull());
+        BooleanExpression needsPreview = confirmed.and(ready.not());
         return query.select(Projections.constructor(AuditProgressCounts.class, JOB.id.count(),
                         count(uploading), count(JOB.status.eq(QUEUED).or(aiWaiting)),
                         count(JOB.status.eq(COMPLETED).and(aiWaiting.not())),
@@ -49,7 +53,9 @@ public class QuerydslAuditProgressQuery implements AuditProgressQuery {
                         count(AI_JOB.status.eq(PdfAiStatus.RUNNING)),
                         count(AI_JOB.status.eq(PdfAiStatus.COMPLETED)),
                         count(AI_JOB.status.eq(PdfAiStatus.FAILED)),
-                        count(AI_JOB.status.eq(PdfAiStatus.SKIPPED))))
+                        count(AI_JOB.status.eq(PdfAiStatus.SKIPPED)),
+                        count(needsPreview.and(JOB.status.ne(FAILED))), count(confirmed.and(ready)),
+                        count(needsPreview.and(JOB.status.eq(FAILED)))))
                 .from(JOB)
                 .leftJoin(AI_JOB).on(AI_JOB.jobId.eq(JOB.id))
                 .where(JOB.ownerId.eq(ownerId), JOB.reviewId.eq(reviewId))

@@ -3,20 +3,21 @@ import { fetchPdfReviewProgress, isUnauthorized } from "./api";
 import { sameKey, type ReviewKey, type ReviewProgress } from "./types";
 
 const INTERVAL_MS = 3_000;
+const RECOVERY_INTERVAL_MS = 30_000;
 type Options = {
   readonly reviewId: ReviewKey | null;
   readonly uploading: boolean;
+  readonly unconfirmed?: boolean;
   readonly refreshKey: string;
   readonly onChanged: () => Promise<boolean>;
   readonly onUnauthorized: () => void;
 };
 
 /** A lightweight, serial poll. No PDF, S3 or model requests; terminal results stop the timer. */
-export function useReviewProgress({ reviewId, uploading, refreshKey, onChanged, onUnauthorized }: Options) {
+export function useReviewProgress({ reviewId, uploading, unconfirmed = false, refreshKey, onChanged, onUnauthorized }: Options) {
   const [result, setResult] = useState<{ reviewId: ReviewKey; progress: ReviewProgress } | null>(null);
   const [failure, setFailure] = useState<{ reviewId: ReviewKey; message: string } | null>(null);
   const callbacks = useRef({ onChanged, onUnauthorized });
-  const last = useRef<{ reviewId: ReviewKey; signature: string } | null>(null);
   const checkNow = useRef<() => void>(() => {});
   useEffect(() => { callbacks.current = { onChanged, onUnauthorized }; });
   useEffect(() => {
@@ -26,8 +27,10 @@ export function useReviewProgress({ reviewId, uploading, refreshKey, onChanged, 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running = false;
     let stopped = false;
+    let interval = INTERVAL_MS;
+    let lastSignature: string | undefined;
     let unauthorized = false;
-    const schedule = () => { if (!controller.signal.aborted && !stopped) timer = setTimeout(() => void check(), INTERVAL_MS); };
+    const schedule = () => { if (!controller.signal.aborted && !stopped) timer = setTimeout(() => void check(), interval); };
     async function check() {
       clearTimeout(timer);
       if (controller.signal.aborted || stopped || running || document.hidden) return;
@@ -38,13 +41,16 @@ export function useReviewProgress({ reviewId, uploading, refreshKey, onChanged, 
         setResult({ reviewId: id, progress });
         setFailure(null);
         const signature = JSON.stringify(progress);
-        if (!sameKey(last.current?.reviewId, id) || last.current?.signature !== signature) {
+        if (lastSignature !== signature) {
           // Mark a snapshot handled only after DB sync succeeds; failed sync retries on the next check.
           if (!await callbacks.current.onChanged()) throw new Error("처리 결과 목록을 갱신하지 못했습니다. 다시 확인하고 있습니다.");
           if (controller.signal.aborted) return;
-          last.current = { reviewId: id, signature };
+          lastSignature = signature;
         }
-        stopped = progress.complete && !uploading;
+        const waitingForReceipt = unconfirmed && !uploading && !progress.uploading && !progress.preview?.pending;
+        interval = INTERVAL_MS;
+        if (waitingForReceipt) interval = RECOVERY_INTERVAL_MS;
+        stopped = !unconfirmed && progress.complete && !progress.preview?.pending && !uploading;
       } catch (cause) {
         if (controller.signal.aborted) return;
         setFailure({ reviewId: id, message: cause instanceof Error ? cause.message : "처리 진행률을 확인하지 못했습니다." });
@@ -67,7 +73,7 @@ export function useReviewProgress({ reviewId, uploading, refreshKey, onChanged, 
       controller.abort(); clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible);
       if (checkNow.current === recheck) checkNow.current = () => {};
     };
-  }, [reviewId, uploading, refreshKey]);
+  }, [reviewId, uploading, unconfirmed, refreshKey]);
 
   return {
     progress: sameKey(result?.reviewId, reviewId) ? result!.progress : null,

@@ -19,7 +19,7 @@ public interface DocumentConversionOutbox extends Repository<DocumentConversionD
               AND j.file_type <> 'PDF' AND j.status = 'QUEUED'
             ON DUPLICATE KEY UPDATE job_id = :jobId
             """)
-    void enqueue(String jobId, Instant now);
+    int enqueue(String jobId, Instant now);
 
     @Query(nativeQuery = true, value = """
             SELECT job_id FROM document_conversion_outbox WHERE next_attempt_at <= :now

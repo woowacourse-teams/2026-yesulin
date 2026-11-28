@@ -17,13 +17,17 @@ public record AuditProgressCounts(
         long aiRunning,
         long aiCompleted,
         long aiFailed,
-        long aiSkipped
+        long aiSkipped,
+        long previewPending,
+        long previewReady,
+        long previewFailed
 ) {
 
     public AuditProgress toProgress() {
         return new AuditProgress(total, uploading, waiting, completed, partial, failed,
                 uploading == 0 && waiting == 0,
                 new AuditProgress.PdfStages(uploading, queued, pdfCompleted, pdfPartial, failed),
-                new AuditProgress.AiStages(aiNotQueued, aiPending, aiRunning, aiCompleted, aiFailed, aiSkipped));
+                new AuditProgress.AiStages(aiNotQueued, aiPending, aiRunning, aiCompleted, aiFailed, aiSkipped),
+                new AuditProgress.PreviewStages(previewPending, previewReady, previewFailed));
     }
 }

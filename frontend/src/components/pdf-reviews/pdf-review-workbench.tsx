@@ -6,6 +6,7 @@ import { ModalShell } from "@/components/auditions/modal-shell";
 import { PrimaryButton, SecondaryButton } from "@/components/ui/controls";
 import { reviewEntryTitle, entryFilterKey, matchesDecision, matchesFilter, sameKey, type DecisionFilter, type EntryFilter, type ReviewDetail, type ReviewEntry, type ReviewKey } from "@/features/pdf-reviews/types";
 import { useReviewExitGuard } from "@/features/pdf-reviews/use-review-exit-guard";
+import { awaitingOriginal, countConversions, isPreviewReady } from "@/features/pdf-reviews/preview-readiness";
 import { useReviewProgress } from "@/features/pdf-reviews/use-review-progress";
 import { usePdfReviews } from "@/features/pdf-reviews/use-pdf-reviews";
 import { useReviewUploads } from "@/features/pdf-reviews/use-review-uploads";
@@ -101,9 +102,11 @@ export function PdfReviewWorkbench({ local = false }: { readonly local?: boolean
     window.addEventListener("beforeunload", handler); return () => window.removeEventListener("beforeunload", handler);
   }, [uploads.rows.length]);
   const uploading = uploads.busy && String(uploads.messageReviewId) === String(review?.id);
-  const originalUploading = review?.entries.some(entry => entry.processingStatus === "UPLOADING") ?? false;
+  const originalUploading = review?.entries.some(awaitingOriginal) ?? false;
+  const conversion = countConversions(review?.entries ?? []);
+  const tracking = uploading || originalUploading || conversion.pending > 0;
   const { error: progressError, recheck: recheckProgress } = useReviewProgress({
-    reviewId: authorized && !home && (uploading || originalUploading) ? review?.id ?? null : null, uploading,
+    reviewId: authorized && !expired && !home && tracking ? review?.id ?? null : null, uploading, unconfirmed: originalUploading,
     refreshKey: `${detailRefresh}:${review?.entries.length ?? 0}`, onChanged: sync, onUnauthorized: markExpired,
   });
   const preparing = decision === "PENDING" && !expired && !progressError && !reviews.detailError && (uploading || originalUploading);
@@ -168,7 +171,7 @@ export function PdfReviewWorkbench({ local = false }: { readonly local?: boolean
           {selectionError && <p role="alert" className="text-sm text-fail">{selectionError}</p>}
           {reviews.detailError && <p role="alert" className="text-fail">{reviews.detailError}</p>}
         </div>
-        <ReviewProcessingProgress key={review.id} inline={contactsOpen} progress={null} uploading={uploading} uploadMessage={uploadMessage} uploadError={String(uploads.messageReviewId) === String(review.id) ? uploads.validationError : ""} error={progressError || reviews.detailError} onRetry={manualRefresh}
+        <ReviewProcessingProgress key={review.id} inline={contactsOpen} conversion={conversion} uploading={uploading} uploadMessage={uploadMessage} uploadError={String(uploads.messageReviewId) === String(review.id) ? uploads.validationError : ""} error={progressError || reviews.detailError} onRetry={manualRefresh}
           notices={uploads.notices.filter(item => String(item.reviewId) === String(review.id))} rows={uploads.rows}
           uploadBusy={uploads.busy} disabled={expired} onRemove={uploads.remove} onClearUploaded={() => uploads.clearUploaded(review.id)} onRetryUpload={row => void uploads.retry(row)} />
         <div className="px-4 md:px-6 xl:px-8">
@@ -226,7 +229,7 @@ function roleFilters(roles: ReviewDetail["roles"]): { value: EntryFilter; label:
 
 function findFocusedEntry(entries: readonly ReviewEntry[], id: string | null) {
   if (id === null) return;
-  return entries.find(entry => sameKey(entry.id, id)) ?? entries[0];
+  return entries.find(entry => sameKey(entry.id, id)) ?? entries.find(isPreviewReady);
 }
 
 type BreadcrumbProps = {
