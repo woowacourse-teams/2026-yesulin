@@ -28,10 +28,10 @@ MySQL·LocalStack 통합 테스트 5건에서 접수 롤백, 큐 수락 직후 �
 
 | 문제 ID | 신규/기존 | 심각도·유형·유입 | 발견 경로 | 최초 확인(분 단위) / 최초 PR | 수정 검증(분 단위) | 문제 | 조치·상태 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-28-audit-conversion-outbox-F01 | 신규 | P2·FLOW·EXISTING | PRECHECK | 2026-11-28T23:31:00+09:00 / PENDING | 2026-11-28T23:38:00+09:00 | 렌더러 강제 종료가 문서 오류로 확정됨 | FIXED · 제한·신호·엔진 오류 재전달, 확정된 문서 정책 오류만 종료 |
-| 2026-11-28-audit-conversion-outbox-F02 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:35:00+09:00 / PENDING | 2026-11-28T23:43:00+09:00 | 큐 수락 후 보관기간이 지난 단건 복구 절차 누락 | FIXED · 현재 SENT 시각·작업 상태·미리보기 해시까지 일치하는 건만 재예약 |
-| 2026-11-28-audit-conversion-outbox-F03 | 신규 | P1·FLOW·EXISTING | INDEPENDENT_REVIEW | 2026-11-28T23:36:00+09:00 / PENDING | 2026-11-28T23:38:00+09:00 | 저장된 미리보기가 있는데 재변환 실패가 FAILED로 확정됨 | FIXED · 작업의 정확한 미리보기 키를 확인해 기존 파일로 READY 복구. 같은 장애에서 렌더 2회→1회 |
-| 2026-11-28-audit-conversion-outbox-F04 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:36:00+09:00 / PENDING | 2026-11-28T23:43:00+09:00 | 이관 중 이미 추출까지 끝난 파일을 다시 읽음 | FIXED · 확인된 종료 작업 조회는 204, READY 후 입력 게시 대기는 재개 |
+| 2026-11-28-audit-conversion-outbox-F01 | 신규 | P2·FLOW·EXISTING | PRECHECK | 2026-11-28T23:31:00+09:00 / #651 | 2026-11-28T23:38:00+09:00 | 렌더러 강제 종료가 문서 오류로 확정됨 | FIXED · 제한·신호·엔진 오류 재전달, 확정된 문서 정책 오류만 종료 |
+| 2026-11-28-audit-conversion-outbox-F02 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:35:00+09:00 / #651 | 2026-11-28T23:43:00+09:00 | 큐 수락 후 보관기간이 지난 단건 복구 절차 누락 | FIXED · 현재 SENT 시각·작업 상태·미리보기 해시까지 일치하는 건만 재예약 |
+| 2026-11-28-audit-conversion-outbox-F03 | 신규 | P1·FLOW·EXISTING | INDEPENDENT_REVIEW | 2026-11-28T23:36:00+09:00 / #651 | 2026-11-28T23:38:00+09:00 | 저장된 미리보기가 있는데 재변환 실패가 FAILED로 확정됨 | FIXED · 작업의 정확한 미리보기 키를 확인해 기존 파일로 READY 복구. 같은 장애에서 렌더 2회→1회 |
+| 2026-11-28-audit-conversion-outbox-F04 | 신규 | P2·FLOW·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-28T23:36:00+09:00 / #651 | 2026-11-28T23:43:00+09:00 | 이관 중 이미 추출까지 끝난 파일을 다시 읽음 | FIXED · 확인된 종료 작업 조회는 204, READY 후 입력 게시 대기는 재개 |
 
 ### 상태 이력
 
