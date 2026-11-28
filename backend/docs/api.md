@@ -142,7 +142,10 @@ PUT 완료가 Lambda 완료를 뜻하지 않는다. completion은 업로드만 �
 인증 실패는 본문 없는 `401`이며 secret과 본문은 기록하지 않는다. 로컬 프로필의 값은 가짜 토큰이다.
 
 운영 변환 워커는 `POST /internal/v1/pdf-extractions/preview-transfers`로 파일 한 건의 전송 주소를 발급받는다.
-이 경로는 별도 보안 체인을 사용하며 해당 POST만 CSRF 예외다. 전용 Bearer인 `YESULIN_PREVIEW_TRANSFER_SECRET`이
+SQS 명령을 받은 워커는 먼저 `POST /internal/v1/pdf-extractions/preview-transfers/jobs`에 `{jobId}`를 보낸다.
+접수된 비PDF이면 검증한 `{originalFileKey, sourceETag, size}`를 받고 아래 전송 API를 사용한다.
+READY 재전송도 남은 입력 게시를 이어갈 수 있다. 변환 실패 또는 추출까지 종료된 작업은 204, 삭제·미존재는 404다.
+이 두 경로는 별도 보안 체인을 사용하며 해당 POST만 CSRF 예외다. 전용 Bearer인 `YESULIN_PREVIEW_TRANSFER_SECRET`이
 미설정, 32자 미만, 공백 포함 또는 완료 콜백 secret과 같으면 발급을 거부한다. 서명 주소 유효 시간은 5분이다.
 요청은 `{jobId, originalFileKey, sourceETag, operation, size?, sha256?}`다. 매번 DB의 심사 원본 경로·크기·SHA-256 및
 S3 HEAD의 크기·형식·체크섬·ETag를 확인한다. 삭제·미존재는 `404 PDF_EXTRACTION_NOT_FOUND`다.
@@ -151,6 +154,7 @@ S3 HEAD의 크기·형식·체크섬·ETag를 확인한다. 삭제·미존재는
 | --- | --- |
 | SOURCE | 원본에 대한 If-Match GET |
 | PREVIEW_READ | READY이면 확정된 변환 PDF의 If-Match GET. 아직 확정 전이면 S3 미리보기를 조회하지 않고 204 |
+| PREVIEW_FIND | 확정 전에도 해당 작업의 미리보기 키를 정확히 조회한다. 실제 부재만 204, 존재하면 검증 후 If-Match GET. 조회 권한·일시 오류는 재시도한다. |
 | PREVIEW_RECOVER | 미리보기 조건부 PUT이 412일 때 이미 저장된 PDF의 형식·크기·체크섬을 확인하고 If-Match GET |
 | PREVIEW_WRITE | PENDING 상태에서 조건부 PDF PUT. READY 재전송은 확정 해시·크기가 같아야 한다 |
 | INPUT_WRITE | READY의 DB·S3 변환본과 같은 해시·크기의 추출 입력에 조건부 PUT |

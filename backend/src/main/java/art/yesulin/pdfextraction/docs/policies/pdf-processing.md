@@ -51,3 +51,38 @@
 배포 전 SHA 없는 미완료 원본의 중복 전환 경계, callback 최종 유실 복구, 영구 실패 수동 재처리,
 25MiB 이상 PDF의 대체 처리, 300건 처리량·자원 측정은 별도로 결정·구현한다. 파일을 받는 상한과 모든 PDF를
 성공적으로 해석할 수 있다는 약속을 혼동하지 않는다.
+
+## 비PDF 변환 요청 전달
+
+- 심사 원본 확인과 `document_conversion_outbox` 행의 삽입은 같은 트랜잭션이다. 전용 테이블의 기본키는 작업 ID다. 삭제된 작업과 일반 PDF, 배우 프로필에는 행을 만들지 않는다. 변환용 전송 토큰·접근 주소·지원자 정보는 메시지에 넣지 않는다.
+- 기록은 항상 켜져 있다. 전달하려면 서버 속성 `yesulin.pdf-extraction.conversion-relay-enabled=true`와 해당 환경의 `conversion-queue-url`을 지정한다. 소비자·권한을 먼저 준비하고, 기존 S3 원본 이벤트는 큐에서 처리된 시험 업로드를 확인한 뒤 해제한다. 자세한 인프라 순서는 [변환기 운영 문서](../../../../../../../../../ops/document-preview-lambda/README.md)를 따른다.
+- 전용 스레드는 1초 간격으로 발행 기한이 된 행을 최대 32건 조회한다. 한 행을 30초 동안 선점한 뒤 DB 트랜잭션 밖에서 전송한다. SQS 성공 응답을 받은 소유자만 `sent_at`을 기록한다. 전송 오류·응답 유실·프로세스 종료 시 선점 기한이 지나면 다시 발행한다. 큐가 이미 수신했다면 동일한 작업 ID가 두 번 올 수 있다.
+- 전환 이전 원본을 복구하기 위해 30초마다 형식별로 아직 추출 완료 전인 작업을 ID순으로 32건씩 살핀다. 이미 접수됐지만 변환이 대기 중이거나 미리보기만 확정된 비PDF 작업에 누락된 아웃박스 행을 채운다. 마지막 ID를 넘으면 재순회하므로 이전 버전 서버가 늦게 확정한 행도 대상이다.
+- 서버 발행 장애는 SQS의 가장 오래된 메시지 지표에 잡히지 않는다. 서버 로그의 `Document conversion send unconfirmed`와 아래의 가장 오래된 미발행 시각을 함께 확인한다. 인덱스 `idx_document_conversion_unsent`로 첫 행만 읽는다. 릴레이가 꺼진 전환 준비 기간에는 미발행 행이 쌓일 수 있다.
+
+```sql
+SELECT job_id, created_at, next_attempt_at
+FROM document_conversion_outbox
+WHERE sent_at IS NULL
+ORDER BY created_at
+LIMIT 1;
+```
+
+표준 큐의 보관 기간은 4일, DLQ의 보관 기간은 14일이다. `sent_at`은 SQS 수락 시각이다. 장기 대기 시 해당 작업 ID의 로그·실행과 큐의 적체·처리 중 메시지·DLQ를 확인한다. DLQ에 남아 있으면 원인을 해결한 뒤 redrive한다. 큐 집계만으로 특정 메시지의 유실을 단정할 수 없다.
+
+보관 기한이 지나 재전달할 메시지가 없고 S3 원본이 보존된 경우, 담당자가 [한 건 재발행 SQL](../../../../../../../../scripts/rearm_document_conversion.sql)을 실행할 수 있다. `QUEUED` 상태에서 미리보기가 대기 중이면 원본 식별값을 확인한다. 이미 미리보기가 준비됐다면 S3의 미리보기 SHA-256이 DB와 일치하고 해당 환경의 실제 키 접두사 아래 `private/pdf-extractions/inputs/{reviewId}/{jobId}/source.pdf`가 **없는 것**까지 확인한다. 접근 거부·타임아웃은 존재 여부 미확인이다. 입력이 있으면 기존 추출 처리 기록을 확인한다.
+
+저장소 루트에서 시작한 MySQL 세션에서 다음 변수를 **매번 모두** 지정하고 실행한다. 시각은 같은 DB 세션에서 읽은 마이크로초까지, 미리보기 해시는 조회한 값 그대로 지정한다. SQL은 시각·해시·상태를 다시 비교한다. 0행이면 상태를 다시 조회하고 1행이면 릴레이의 재발행을 확인한다.
+
+```sql
+SET @verified_job_id = '<확인한 작업 UUID>';
+SELECT o.sent_at, j.review_id, j.file_key, j.status, j.preview_sha256
+FROM document_conversion_outbox o JOIN pdf_extraction_jobs j ON j.id = o.job_id
+WHERE o.job_id = @verified_job_id;
+
+SET @observed_sent_at = '<조회한 sent_at>',
+    @observed_preview_sha256 = NULL,
+    @verified_input_missing = 0;
+-- READY이면 위의 마지막 두 값을 조회한 64자리 SHA-256과 입력 부재 확인값 1로 지정한다.
+SOURCE backend/scripts/rearm_document_conversion.sql
+```

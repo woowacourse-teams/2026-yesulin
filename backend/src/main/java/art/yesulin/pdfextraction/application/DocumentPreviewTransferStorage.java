@@ -21,6 +21,8 @@ public interface DocumentPreviewTransferStorage {
 
     String canonicalOriginalKey(PdfExtractionJob job);
 
+    boolean containsPreview(PdfExtractionJob job);
+
     Optional<ObjectInfo> inspect(PdfExtractionJob job, File file);
 
     Transfer read(PdfExtractionJob job, File file, ObjectInfo info);

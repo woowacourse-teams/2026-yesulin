@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Deliver server-confirmed preview jobs to the existing document conversion Lambda.
+Parameters:
+  WorkerFunction:
+    Type: String
+    Description: Name or ARN of the existing conversion function in this Region.
+  WorkerRoleName:
+    Type: String
+    Description: IAM role name used by WorkerFunction.
+  PublisherRoleName:
+    Type: String
+    Description: IAM role name used by the Spring outbox publisher.
+  StorageRoleName:
+    Type: String
+    Description: IAM role used by Spring to access private S3 objects for transfers.
+  Bucket:
+    Type: String
+    Description: Existing S3 bucket containing this environment's review previews.
+    AllowedPattern: '[a-z0-9][a-z0-9.-]+'
+  StorageRoot:
+    Type: String
+    Description: Physical environment prefix ending in private/pdf-extractions/.
+    AllowedPattern: '([a-zA-Z0-9_-]+/)*private/pdf-extractions/'
+  AlarmTopicArn:
+    Type: String
+    Description: Existing same-Region SNS topic subscribed by the service operator.
+    AllowedPattern: 'arn:[^:]+:sns:[^:]+:[0-9]{12}:.+'
+Resources:
+  DeadLetters:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+  Commands:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 345600
+      VisibilityTimeout: 1080
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetters.Arn
+        maxReceiveCount: 5
+  PublishCommands:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-send'
+      Roles: [!Ref PublisherRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sqs:SendMessage
+            Resource: !GetAtt Commands.Arn
+  FindStagedPreview:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-find-preview'
+      Roles: [!Ref StorageRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${Bucket}'
+            Condition:
+              StringLike: {s3:prefix: !Sub '${StorageRoot}previews/*/*/preview.pdf'}
+              NumericEquals: {s3:max-keys: 1}
+  ConsumeCommands:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-receive'
+      Roles: [!Ref WorkerRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes]
+            Resource: !GetAtt Commands.Arn
+  CommandEvents:
+    Type: AWS::Lambda::EventSourceMapping
+    DependsOn: ConsumeCommands
+    Properties:
+      FunctionName: !Ref WorkerFunction
+      EventSourceArn: !GetAtt Commands.Arn
+      BatchSize: 1
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      ScalingConfig: {MaximumConcurrency: 2}
+  DeadLettersWaiting:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions: [{Name: QueueName, Value: !GetAtt DeadLetters.QueueName}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+  CommandsDelayed:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions: [{Name: QueueName, Value: !GetAtt Commands.QueueName}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 600
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlarmTopicArn]
+Outputs:
+  QueueUrl: {Value: !Ref Commands}
+  QueueArn: {Value: !GetAtt Commands.Arn}
+  DeadLetterQueueArn: {Value: !GetAtt DeadLetters.Arn}

@@ -41,6 +41,11 @@ public class PdfExtractionStorageService implements PdfExtractionStorage, Docume
     }
 
     @Override
+    public boolean containsPreview(PdfExtractionJob job) {
+        return objects.containsExactKey(previewKey(job));
+    }
+
+    @Override
     public Optional<ObjectInfo> inspect(PdfExtractionJob job, File file) {
         return objects.inspectWithChecksum(transferKey(job, file)).map(meta -> new ObjectInfo(meta.contentType(),
                 meta.size(), meta.base64Sha256() == null ? null
