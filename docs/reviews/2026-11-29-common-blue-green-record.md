@@ -31,11 +31,11 @@
 
 | 문제 ID | 신규/기존 | 심각도·유형·유입 | 발견 경로 | 최초 확정(+09:00) / 최초 기록 PR | 해결 시각(+09:00) | 문제·근거 | 조치·상태·수정 후 검증 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-29-common-blue-green-record-F02 | 신규 확정(기존 문서) | P2·DOC·EXISTING | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / PENDING | 2026-11-29T06:18:00+09:00 | README 아키텍처 alt와 그림이 "앱 서버 2대", CodeDeploy "한 대씩 교체"로 남아 현재 PROD가 2대로 읽힘 | FIXED. alt·두 SVG의 묶음 라벨·서버 설명·CodeDeploy 설명을 평소 1대·Blue/Green으로 수정, 미리보기 렌더링 확인 |
-| 2026-11-29-common-blue-green-record-F03 | 신규 확정(기존 문서) | P3·DOC·EXISTING | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / PENDING | 2026-11-29T06:15:00+09:00 | cost.md가 11-18에 2대→small 1대로 바뀐 것처럼 읽힘. 실제로는 11-16에 1대로 축소 | FIXED. 상단 변경 이력과 PROD 앱 행에 11-16 Blue/Green 전환·1대 축소 추가. 4주 관측 표의 "PROD 앱 2대"는 관측 기간 대부분의 구성이라 유지 |
-| 2026-11-29-common-blue-green-record-F06 | 신규 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / PENDING | 2026-11-29T06:15:00+09:00 | 진행표 시각 일부가 시작 시각이 아닌 확인 시각이고, 헬스 2,290건이 Blue 복귀 구간까지 포함 | FIXED. 열 이름을 "확인 시각"으로 바꾸고 2,290건을 13:43 복귀 행으로 이동 |
-| 2026-11-29-common-blue-green-record-F07 | 신규 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / PENDING | 2026-11-29T06:15:00+09:00 | 문서만 바꾼 main 병합을 11-19로 적음. #615 병합은 11-18 23:55, 중지는 11-19 01:04 | FIXED. 날짜·시각과 #615 표기 |
-| 2026-11-29-common-blue-green-record-F08 | 신규 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / PENDING | 2026-11-29T06:15:00+09:00 | README의 5,401건(목록만)과 2,230건(헬스+목록, 축소 구간 포함)이 같은 "요청"으로 나란히 쓰임 | FIXED. 요청 종류와 구간을 밝힘 |
+| 2026-11-29-common-blue-green-record-F02 | 신규 확정(기존 문서) | P2·DOC·EXISTING | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / #656 | 2026-11-29T06:18:00+09:00 | README 아키텍처 alt와 그림이 "앱 서버 2대", CodeDeploy "한 대씩 교체"로 남아 현재 PROD가 2대로 읽힘 | FIXED. alt·두 SVG의 묶음 라벨·서버 설명·CodeDeploy 설명을 평소 1대·Blue/Green으로 수정, 미리보기 렌더링 확인 |
+| 2026-11-29-common-blue-green-record-F03 | 신규 확정(기존 문서) | P3·DOC·EXISTING | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / #656 | 2026-11-29T06:15:00+09:00 | cost.md가 11-18에 2대→small 1대로 바뀐 것처럼 읽힘. 실제로는 11-16에 1대로 축소 | FIXED. 상단 변경 이력과 PROD 앱 행에 11-16 Blue/Green 전환·1대 축소 추가. 4주 관측 표의 "PROD 앱 2대"는 관측 기간 대부분의 구성이라 유지 |
+| 2026-11-29-common-blue-green-record-F06 | 신규 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / #656 | 2026-11-29T06:15:00+09:00 | 진행표 시각 일부가 시작 시각이 아닌 확인 시각이고, 헬스 2,290건이 Blue 복귀 구간까지 포함 | FIXED. 열 이름을 "확인 시각"으로 바꾸고 2,290건을 13:43 복귀 행으로 이동 |
+| 2026-11-29-common-blue-green-record-F07 | 신규 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / #656 | 2026-11-29T06:15:00+09:00 | 문서만 바꾼 main 병합을 11-19로 적음. #615 병합은 11-18 23:55, 중지는 11-19 01:04 | FIXED. 날짜·시각과 #615 표기 |
+| 2026-11-29-common-blue-green-record-F08 | 신규 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-11-29T06:05:00+09:00 / #656 | 2026-11-29T06:15:00+09:00 | README의 5,401건(목록만)과 2,230건(헬스+목록, 축소 구간 포함)이 같은 "요청"으로 나란히 쓰임 | FIXED. 요청 종류와 구간을 밝힘 |
 
 오탐(REJECTED):
 
