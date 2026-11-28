@@ -42,10 +42,11 @@ public class DocumentConversionRelay {
         try {
             queue.send(jobId);
         } catch (RuntimeException failure) {
-            log.warn("Document conversion send unconfirmed jobId={} cause={}",
+            log.warn("PDF_FLOW stage=CONVERSION_SEND_UNCONFIRMED jobId={} cause={}",
                     jobId, failure.getClass().getSimpleName());
             return false;
         }
+        log.debug("PDF_FLOW stage=CONVERSION_QUEUE_ACCEPTED jobId={}", jobId);
         outbox.acknowledge(jobId, token, clock.instant());
         return true;
     }

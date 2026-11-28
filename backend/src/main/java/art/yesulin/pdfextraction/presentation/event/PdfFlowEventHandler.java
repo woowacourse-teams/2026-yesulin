@@ -1,6 +1,7 @@
 package art.yesulin.pdfextraction.presentation.event;
 
 import art.yesulin.pdfextraction.application.PdfExtractionCompletedEvent;
+import art.yesulin.pdfextraction.application.PdfExtractionUploadedEvent;
 import art.yesulin.pdfextraction.application.ai.PdfAiClaimedEvent;
 import art.yesulin.pdfextraction.application.ai.PdfAiQueuedEvent;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,11 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Slf4j
 @ConditionalOnProperty(prefix = "yesulin.pdf-extraction", name = "enabled", havingValue = "true")
 public class PdfFlowEventHandler {
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void uploaded(PdfExtractionUploadedEvent event) {
+        log.debug("PDF_FLOW stage=REVIEW_UPLOAD_COMMITTED jobId={}", event.jobId());
+    }
 
     @Order(0)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
