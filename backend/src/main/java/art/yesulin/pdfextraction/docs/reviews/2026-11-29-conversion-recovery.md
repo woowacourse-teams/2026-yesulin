@@ -28,3 +28,5 @@
 | E10 | F05 | FIXED | 2026-11-29T13:43+09:00 | 자동 재발행 1회 후 재점검과 경고로 제한했다. 두 번 점검해도 재발행은 한 번임을 검증했다. |
 
 최초 기록 PR은 PENDING. PASS 6 / FAIL 0 / UNVERIFIED 1 / N/A 0. 신규 발견 5 / 해결 5 / 미해결 0. P0 0 / P1 3 / P2 2 / P3 0. PRECHECK 2 / INDEPENDENT_REVIEW 3 / POST_FIX_CHECK 0 / EXTERNAL 0. 오탐 0.
+
+E01–E10의 최초 기록 PR은 [#658](https://github.com/woowacourse-teams/2026-yesulin/pull/658)이다.
