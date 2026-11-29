@@ -45,6 +45,35 @@ describe("심사 처리 진행률 폴링", () => {
     expect(fetchPdfReviewProgress).toHaveBeenCalledTimes(2);
   });
 
+  it("추출이 끝나도 변환 중인 지원서가 있으면 계속 확인하고, 변환 상태만 바뀌어도 목록을 갱신한다", async () => {
+    vi.mocked(fetchPdfReviewProgress)
+      .mockResolvedValueOnce({ ...finished, preview: { pending: 1, ready: 5, failed: 1 } })
+      .mockResolvedValue({ ...finished, preview: { pending: 0, ready: 6, failed: 1 } });
+    await render(); await tick(); await tick(30_000);
+    expect(onChanged).toHaveBeenCalledTimes(2);
+    expect(fetchPdfReviewProgress).toHaveBeenCalledTimes(2);
+  });
+  it("업로드 만료 뒤 원본이 복구되면 저빈도 조회로 감지하고 탭을 재진입하지 않아도 반영한다", async () => {
+    options = { ...options, unconfirmed: true };
+    const expired = { ...finished, preview: { pending: 0, ready: 5, failed: 1 } };
+    const recovered = { ...finished, preview: { pending: 0, ready: 6, failed: 1 } };
+    vi.mocked(fetchPdfReviewProgress).mockResolvedValueOnce(expired).mockResolvedValue(recovered);
+    await render(); await tick(29_999);
+    expect(fetchPdfReviewProgress).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(result.progress?.preview?.ready).toBe(6);
+    expect(onChanged).toHaveBeenCalledTimes(2);
+    options = { ...options, unconfirmed: false, reviewId: null };
+    await render(); await tick(60_000);
+    expect(fetchPdfReviewProgress).toHaveBeenCalledTimes(2);
+  });
+  it("진행 조회가 다시 활성화되면 같은 집계라도 목록을 한 번 동기화한다", async () => {
+    vi.mocked(fetchPdfReviewProgress).mockResolvedValue(finished);
+    await render();
+    options = { ...options, reviewId: null }; await render();
+    options = { ...options, reviewId: "review-a" }; await render();
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
   it("집계가 같으면 전체 지원자 목록을 반복 조회하지 않는다", async () => {
     await render(); await tick(9_000);
     expect(fetchPdfReviewProgress).toHaveBeenCalledTimes(4);

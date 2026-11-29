@@ -4,6 +4,7 @@ import static art.yesulin.pdfextraction.domain.PdfExtractionErrorCode.INVALID_PD
 import static art.yesulin.pdfextraction.domain.PdfExtractionErrorCode.PDF_EXTRACTION_NOT_FOUND;
 
 import art.yesulin.global.exception.BusinessException;
+import art.yesulin.pdfextraction.domain.DocumentPreviewStatus;
 import art.yesulin.pdfextraction.domain.PdfExtractionJob;
 import art.yesulin.pdfextraction.domain.PdfExtractionJobRepository;
 import art.yesulin.pdfextraction.domain.PdfExtractionPayloadRepository;
@@ -15,9 +16,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -39,7 +41,7 @@ public class PdfExtractionService {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final PdfAiJobRepository aiJobs;
-    private final ApplicationEventPublisher events;
+    private final ReviewUploadReceipt receipts;
 
     @Transactional
     public PreparedUpload prepare(long ownerId, String filename, long size) {
@@ -70,7 +72,7 @@ public class PdfExtractionService {
             if (existing.getUploadedAt() != null || existing.isFinished()) {
                 return new PreparedUpload(existing.getId(), storage.sourceFileKey(existing), null, true);
             }
-            existing.renewUploadWindow(now.plus(UPLOAD_WINDOW));
+            existing.renewUploadWindow(now, now.plus(UPLOAD_WINDOW));
             return new PreparedUpload(existing.getId(), storage.sourceFileKey(existing),
                     storage.prepare(existing), true);
         }
@@ -79,15 +81,23 @@ public class PdfExtractionService {
         return new PreparedUpload(candidate.getId(), storage.sourceFileKey(candidate), storage.prepare(candidate));
     }
 
-    @Transactional
     public PdfExtractionView complete(long ownerId, String id) {
-        PdfExtractionJob job = repository.findOwnedForUpdate(id, ownerId, REVIEW).orElseThrow(this::notFound);
+        PdfExtractionJob job = repository.findByIdAndOwnerIdAndPurpose(id, ownerId, REVIEW)
+                .filter(item -> !item.isDeleted()).orElseThrow(this::notFound);
         if (job.getUploadedAt() == null) {
             storage.verifySource(job);
-            job.confirmUpload(clock.instant());
-            events.publishEvent(new PdfExtractionUploadedEvent(job.getId()));
+            job = receipts.confirmVerified(job);
         }
         return PdfExtractionView.of(job, pendingStatus(job), storage, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, DocumentPreviewStatus> previewStatuses(long ownerId, String reviewId, List<String> jobIds) {
+        if (jobIds.isEmpty()) {
+            return Map.of();
+        }
+        return repository.findByOwnerIdAndReviewIdAndIdIn(ownerId, reviewId, jobIds).stream()
+                .collect(Collectors.toMap(PdfExtractionJob::getId, PdfExtractionJob::previewStatus));
     }
 
     @Transactional(readOnly = true)

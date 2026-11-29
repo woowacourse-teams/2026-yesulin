@@ -6,7 +6,7 @@ import os
 import re
 import tempfile
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib import error, parse, request
 
@@ -19,6 +19,7 @@ from signed_storage import DeletedJob, JobStorage, NoRedirect, Transfers
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 JOB_KEY = re.compile(rf"({UUID})/({UUID})/source\.(docx|pptx|hwpx|hwp)")
+RENDER_LIMIT_SECONDS = 70
 
 
 class Callback:
@@ -66,6 +67,9 @@ class Routes:
             raise ValueError("UNEXPECTED_EVENT")
         obj = record["s3"]["object"]
         key = parse.unquote_plus(obj["key"])
+        return self.original_job(key, obj.get("eTag"), obj.get("size"), obj.get("versionId"))
+
+    def original_job(self, key, etag, size, version=None):
         if not key.startswith(self.original):
             raise ValueError("UNEXPECTED_ORIGINAL_KEY")
         match = JOB_KEY.fullmatch(key[len(self.original):])
@@ -73,8 +77,8 @@ class Routes:
             raise ValueError("UNEXPECTED_ORIGINAL_KEY")
         review, job_id, extension = match.groups()
         scope = f"{review}/{job_id}/"
-        return Job(job_id, extension, key, obj.get("versionId"), self.preview + scope + "preview.pdf",
-                   self.extraction + scope + "source.pdf", obj.get("eTag"), obj.get("size"))
+        return Job(job_id, extension, key, version, self.preview + scope + "preview.pdf",
+                   self.extraction + scope + "source.pdf", etag, size)
 
 
 @dataclass(frozen=True)
@@ -88,9 +92,11 @@ class Job:
     etag: str | None = None
     size: int | None = None
 
+    generation: int = 0
+
     def payload(self, original_sha, status, preview_sha=None):
         return {"jobId": self.job_id, "originalFileKey": self.original, "originalSha256": original_sha,
-                "status": status, "previewSha256": preview_sha}
+                "status": status, "previewSha256": preview_sha, **({"generation": self.generation} if self.generation else {})}
 
 
 def stored_checksum(response):
@@ -151,14 +157,24 @@ def download(response, path):
     return digest.hexdigest()
 
 
+def store_candidate(job, storage, convert, original, timeout_seconds):
+    candidate = convert(original, timeout_seconds)
+    with candidate.open("rb") as pdf:
+        digest = hashlib.file_digest(pdf, "sha256").hexdigest()
+    if storage.put_once(job.preview, candidate, digest):
+        return candidate, digest
+
+
 def staged_preview(job, directory, storage, convert, original, timeout_seconds):
-    local = directory / "staged.pdf"
     if not storage.has_preview(job.preview):
-        candidate = convert(original, timeout_seconds)
-        with candidate.open("rb") as pdf:
-            digest = hashlib.file_digest(pdf, "sha256").hexdigest()
-        if storage.put_once(job.preview, candidate, digest):
-            return candidate, digest
+        try:
+            candidate = store_candidate(job, storage, convert, original, timeout_seconds)
+            if candidate:
+                return candidate
+        except InvalidDocument:
+            if not storage.has_preview(job.preview):
+                raise
+    local = directory / "staged.pdf"
     response = storage.get(job.preview)
     with closing(response["Body"]):
         digest = download(response, local)
@@ -174,7 +190,7 @@ def process(job, storage, notify, remaining_ms, convert=render):
             original_sha = stored_checksum(response)
             try:
                 download(response, original)
-                budget = min(70, (remaining_ms() - 20_000) // 1000)
+                budget = min(RENDER_LIMIT_SECONDS, (remaining_ms() - 20_000) // 1000)
                 if budget < 1:
                     raise RuntimeError("INSUFFICIENT_INVOCATION_TIME")
                 pdf, digest = staged_preview(job, directory, storage, convert, original, budget)
@@ -183,6 +199,7 @@ def process(job, storage, notify, remaining_ms, convert=render):
                 return
         if notify(job.payload(original_sha, "READY", digest)):
             storage.publish(job.extraction, pdf, digest)
+            return True
 
 
 def process_record(record, routes, storage, notify, remaining_ms):
@@ -195,15 +212,53 @@ def process_record(record, routes, storage, notify, remaining_ms):
         return
 
 
-def consume(event, routes, storage, notify, remaining_ms):
+def convert_command(command, routes, storage, notify, remaining_ms):
+    generation = command.get("generation", 0)
+    if (set(command) - {"generation"} != {"operation", "jobId"} or command["operation"] != "CONVERT"
+            or type(generation) is not int or not 0 <= generation <= 2_147_483_647
+            or not isinstance(command["jobId"], str) or not re.fullmatch(UUID, command["jobId"])):
+        raise ValueError("INVALID_CONVERSION_COMMAND")
+    if not isinstance(storage, Transfers):
+        raise RuntimeError("CONVERSION_COMMAND_REQUIRES_TRANSFERS")
+    try:
+        metadata = storage.lookup(command["jobId"], generation)
+        if metadata is None:
+            return
+        etag = metadata["sourceETag"]
+        if etag.startswith('"') and etag.endswith('"'):
+            etag = etag[1:-1]
+        job = routes.original_job(metadata["originalFileKey"], etag, metadata["size"])
+        if command["jobId"] != job.job_id:
+            raise ValueError("CONVERSION_JOB_MISMATCH")
+        job = replace(job, generation=generation)
+        try:
+            published = process(job, JobStorage(storage, job), notify, remaining_ms)
+        except DeletedJob:
+            return
+        except Exception:
+            if metadata.get("trackingVersion") == 1:
+                storage.signal(job, "INTERRUPTED")
+            raise
+        if published and metadata.get("trackingVersion") == 1:
+            storage.signal(job, "INPUT_PUBLISHED")
+    except DeletedJob:
+        return
+
+
+def consume(event, routes, storage, notify, remaining_ms, *, commands_only=False):
     failures = []
     for message in event["Records"]:
         try:
             if message.get("eventSource") != "aws:sqs":
                 raise ValueError("UNEXPECTED_MESSAGE")
             body = json.loads(message["body"])
+            if commands_only:
+                convert_command(body, routes, storage, notify, remaining_ms)
+                continue
             if body.get("Event") == "s3:TestEvent":
                 continue
+            if not body.get("Records"):
+                raise ValueError("MISSING_S3_RECORDS")
             for record in body["Records"]:
                 process_record(record, routes, storage, notify, remaining_ms)
         except Exception as exc:
@@ -235,11 +290,13 @@ def handler(event, context):
 
 
 def direct_handler(event, context):
-    """Lambda retries the entire asynchronous S3 invocation when processing raises."""
+    """Allow the existing ZIP function to consume SQS while direct S3 notifications drain."""
     if event.get("Event") == "s3:TestEvent":
         return
     if not event.get("Records"):
         raise ValueError("MISSING_S3_RECORDS")
+    if event["Records"][0].get("eventSource") == "aws:sqs":
+        return consume(event, *services(), context.get_remaining_time_in_millis, commands_only=True)
     routes, storage, notify = services()
     for record in event["Records"]:
         process_record(record, routes, storage, notify, context.get_remaining_time_in_millis)

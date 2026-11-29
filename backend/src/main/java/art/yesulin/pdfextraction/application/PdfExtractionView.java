@@ -17,6 +17,7 @@ public record PdfExtractionView(
         String sourceUrl,
         String originalUrl,
         DocumentPreviewStatus previewStatus,
+        int conversionGeneration,
         PdfExtractionResult result
 ) {
 
@@ -38,6 +39,6 @@ public record PdfExtractionView(
         return new PdfExtractionView(job.getId(), job.getOriginalFilename(), job.getFileMetadata().getExtension(),
                 job.getSize(), job.getCreatedAt(),
                 job.getUploadedAt(), status, storage.sourceFileKey(job), storage.resultFileKey(job),
-                previewUrl, originalUrl, job.previewStatus(), result);
+                previewUrl, originalUrl, job.previewStatus(), job.getConversionGeneration(), result);
     }
 }

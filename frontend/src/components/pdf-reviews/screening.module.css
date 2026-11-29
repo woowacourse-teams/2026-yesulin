@@ -241,5 +241,7 @@
 }
 @media(max-width:700px) {
   .photoActions { position:sticky; bottom:max(8px,env(safe-area-inset-bottom)); z-index:20; padding:10px 0 8px; border:1px solid var(--line); border-radius:16px; background:var(--white); box-shadow:0 4px 20px #1117220a; }
-  .root:has([data-review-actions]) [data-pdf-processing-toast] { bottom:calc(124px + env(safe-area-inset-bottom)); }
+}
+@media(max-width:767px) {
+  .root:has([data-review-actions]) [data-pdf-processing-toast] { bottom:calc(84px + env(safe-area-inset-bottom)); }
 }

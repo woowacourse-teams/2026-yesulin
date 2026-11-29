@@ -67,6 +67,21 @@ class DocumentPreviewTransferSecurityTest {
     }
 
     @Test
+    void jobLookupRequiresTheTransferSecret() throws Exception {
+        MockMvc mvc = start(TRANSFER);
+        String path = TRANSFERS + "/jobs";
+        String job = "{\"jobId\":\"11111111-1111-4111-8111-111111111111\"}";
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(job))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + CALLBACK)
+                        .contentType(MediaType.APPLICATION_JSON).content(job))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + TRANSFER)
+                        .contentType(MediaType.APPLICATION_JSON).content(job))
+                .andExpect(status().isNoContent()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    }
+
+    @Test
     void unsetTransferSecretFailsClosed() throws Exception {
         assertRejectedWhenConfigured("");
     }

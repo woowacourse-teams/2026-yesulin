@@ -139,7 +139,11 @@ def validate_input(path):
             raise InvalidDocument("INVALID_COMPRESSED_CONTENT") from error
     except InvalidDocument:
         raise
-    except (LookupError, OSError, ValueError, ElementTree.ParseError) as error:
+    except OSError as error:
+        if error.errno is not None:
+            raise
+        raise InvalidDocument("INVALID_DOCUMENT") from error
+    except (LookupError, ValueError, ElementTree.ParseError) as error:
         raise InvalidDocument("INVALID_DOCUMENT") from error
 
 
@@ -167,11 +171,13 @@ def run_tool(command, workdir, timeout_seconds, *, capture=False):
             process.communicate()
             if ZIP_TOOLS.is_dir() and command[0] == "soffice" and not (workdir / ".review-office-ready").is_file():
                 raise RuntimeError("ENGINE_PREPARATION_TIMED_OUT") from None
-            raise InvalidDocument("RENDER_TIMED_OUT") from None
+            raise RuntimeError("RENDER_TIMED_OUT") from None
         if ZIP_TOOLS.is_dir() and process.returncode == os.EX_TEMPFAIL:
             raise RuntimeError("ENGINE_UNAVAILABLE")
+        if process.returncode in (-signal.SIGKILL, -signal.SIGTERM, 128 + signal.SIGKILL, 128 + signal.SIGTERM):
+            raise RuntimeError("RENDERER_INTERRUPTED")
         if process.returncode:
-            raise InvalidDocument("RENDER_FAILED")
+            raise RuntimeError("RENDER_FAILED")
         return stdout
 
 
@@ -204,11 +210,15 @@ def render(source, timeout_seconds):
             binary, fonts = str(ZIP_TOOLS / "ahwp"), str(ZIP_TOOLS / "fonts")
         command = [binary, "convert", str(source), "--font-dir", fonts, "-o", str(output)]
         run_tool(command, workdir, timeout_seconds)
-    if not output.is_file() or not 1 <= output.stat().st_size <= MAX_FILE:
+    if not output.is_file() or output.stat().st_size == 0:
+        raise RuntimeError("RENDER_OUTPUT_MISSING")
+    if output.stat().st_size > MAX_FILE:
         raise InvalidDocument("INVALID_PREVIEW_SIZE")
     # pdfinfo can include user-provided metadata. Read only the Pages line, never log stdout.
     info = run_tool(["pdfinfo", str(output)], workdir, 6, capture=True)
     count = re.search(rb"^Pages:\s+(\d+)\s*$", info, flags=re.MULTILINE)
-    if not count or not 1 <= int(count.group(1)) <= MAX_PAGES:
+    if not count:
+        raise RuntimeError("RENDER_OUTPUT_UNREADABLE")
+    if not 1 <= int(count.group(1)) <= MAX_PAGES:
         raise InvalidDocument("INVALID_PAGE_COUNT")
     return output

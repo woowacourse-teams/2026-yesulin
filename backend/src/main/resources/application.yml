@@ -114,6 +114,8 @@ yesulin:
       max-open-duration: ${YESULIN_PDF_AI_CIRCUIT_MAX_OPEN_DURATION:PT5M}
   pdf-extraction:
     preview-transfer-secret: ${YESULIN_PREVIEW_TRANSFER_SECRET:}
+    conversion-relay-enabled: ${YESULIN_DOCUMENT_CONVERSION_RELAY_ENABLED:false}
+    conversion-queue-url: ${YESULIN_DOCUMENT_CONVERSION_QUEUE_URL:}
     review-document-extensions: ${YESULIN_REVIEW_DOCUMENT_EXTENSIONS:}
     enabled: ${YESULIN_PDF_EXTRACTION_ENABLED:false}
   community:

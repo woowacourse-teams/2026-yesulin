@@ -58,7 +58,7 @@ class PdfExtractionResultReceiverTest {
         payloads = mock(PdfExtractionPayloadRepository.class);
         when(repository.findForUpdate(anyString())).thenAnswer(call ->
                 Optional.ofNullable(jobs.get(call.getArgument(0))));
-        when(repository.findOwnedForUpdate(anyString(), anyLong(), any())).thenAnswer(call ->
+        when(repository.findByIdAndOwnerIdAndPurpose(anyString(), anyLong(), any())).thenAnswer(call ->
                 Optional.ofNullable(jobs.get(call.getArgument(0))));
         when(payloads.findById(anyString())).thenAnswer(call ->
                 Optional.ofNullable(storedPayloads.get(call.getArgument(0))));
@@ -296,9 +296,10 @@ class PdfExtractionResultReceiverTest {
     @Test
     void lateFrontendCompletionDoesNotOverwriteFinalStatus() {
         receiver.receive(command(job, storage, manifest(job, storage, "COMPLETED", "본문")));
-        PdfExtractionService service = new PdfExtractionService(repository, payloads, storage, MAPPER,
-                Clock.fixed(NOW.plusSeconds(60), ZoneOffset.UTC),
-                mock(art.yesulin.pdfextraction.domain.ai.PdfAiJobRepository.class), event -> {});
+        Clock clock = Clock.fixed(NOW.plusSeconds(60), ZoneOffset.UTC);
+        PdfExtractionService service = new PdfExtractionService(repository, payloads, storage, MAPPER, clock,
+                mock(art.yesulin.pdfextraction.domain.ai.PdfAiJobRepository.class),
+                new ReviewUploadReceipt(repository, event -> {}, clock));
 
         PdfExtractionView view = service.complete(7L, job.getId());
 

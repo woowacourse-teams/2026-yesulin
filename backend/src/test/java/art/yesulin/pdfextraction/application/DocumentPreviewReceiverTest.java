@@ -101,6 +101,17 @@ class DocumentPreviewReceiverTest {
         assertNull(job.getUploadedAt());
     }
 
+    @Test
+    void lateWorkerCannotFailNewAttempt() {
+        job.confirmUpload(NOW);
+        job.startConversion(NOW);
+        job.markConversionUnresolved();
+        job.retryConversion(0, NOW);
+        assertThrows(BusinessException.class, () -> receiver.receive(completion(DocumentPreviewStatus.FAILED, null)));
+        assertEquals(DocumentPreviewStatus.PENDING, job.previewStatus());
+        assertEquals(1, job.getConversionGeneration());
+    }
+
     private PdfExtractionView view() {
         return PdfExtractionView.of(job, job.getStatus().name(), storage, null);
     }

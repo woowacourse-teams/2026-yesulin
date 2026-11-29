@@ -76,23 +76,19 @@ public class S3PrivateObjects {
                 Map.copyOf(headers));
     }
 
-    public Optional<Metadata> inspect(String logicalKey) {
-        try {
-            HeadObjectResponse response = client.headObject(HeadObjectRequest.builder()
-                    .bucket(bucket).key(physicalKey(logicalKey)).build());
-            return Optional.of(new Metadata(response.contentType(), response.contentLength()));
-        } catch (S3Exception exception) {
-            if (exception.statusCode() == 404) {
-                return Optional.empty();
-            }
-            throw exception;
-        }
+    public Optional<VerifiedMetadata> inspect(String logicalKey) {
+        return head(logicalKey, null);
     }
 
     public Optional<VerifiedMetadata> inspectWithChecksum(String logicalKey) {
+        return head(logicalKey, ChecksumMode.ENABLED);
+    }
+
+    private Optional<VerifiedMetadata> head(String logicalKey, ChecksumMode checksum) {
         try {
             HeadObjectResponse response = client.headObject(HeadObjectRequest.builder()
-                    .bucket(bucket).key(physicalKey(logicalKey)).checksumMode(ChecksumMode.ENABLED).build());
+                    .bucket(bucket).key(physicalKey(logicalKey)).checksumMode(checksum)
+                    .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(10))).build());
             return Optional.of(new VerifiedMetadata(response.contentType(), response.contentLength(),
                     response.checksumSHA256(), response.eTag()));
         } catch (S3Exception exception) {
@@ -103,23 +99,29 @@ public class S3PrivateObjects {
         }
     }
 
-    public byte[] readPrefix(String logicalKey, int length) {
+    public byte[] readPrefix(String logicalKey, int length, String etag) {
         GetObjectRequest request = GetObjectRequest.builder().bucket(bucket).key(physicalKey(logicalKey))
-                .range("bytes=0-" + (length - 1)).build();
+                .range("bytes=0-" + (length - 1)).ifMatch(etag)
+                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(10))).build();
         return read(request, length, false);
     }
 
     public Optional<byte[]> readIfPresent(String logicalKey, int maxBytes) {
         String key = physicalKey(logicalKey);
-        ListObjectsV2Response listing = client.listObjectsV2(ListObjectsV2Request.builder()
-                .bucket(bucket).prefix(key).maxKeys(1)
-                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(30))).build());
-        if (listing.contents().stream().noneMatch(object -> object.key().equals(key))) {
+        if (!containsExactKey(logicalKey)) {
             return Optional.empty();
         }
         GetObjectRequest request = GetObjectRequest.builder().bucket(bucket).key(key)
                 .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(30))).build();
         return Optional.of(read(request, maxBytes, true));
+    }
+
+    public boolean containsExactKey(String logicalKey) {
+        String key = physicalKey(logicalKey);
+        ListObjectsV2Response listing = client.listObjectsV2(ListObjectsV2Request.builder()
+                .bucket(bucket).prefix(key).maxKeys(1)
+                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(10))).build());
+        return listing.contents().stream().anyMatch(object -> object.key().equals(key));
     }
 
     /**
@@ -263,6 +265,4 @@ public class S3PrivateObjects {
     public record VerifiedMetadata(String contentType, long size, String base64Sha256, String etag) {
     }
 
-    public record Metadata(String contentType, long size) {
-    }
 }

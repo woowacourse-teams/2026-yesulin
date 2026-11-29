@@ -1,4 +1,5 @@
 import base64
+import errno
 import hashlib
 import json
 import unittest
@@ -145,6 +146,13 @@ class WorkerChecks(unittest.TestCase):
             process(JOB, store, notify, lambda: 120000)
         self.assertEqual("FAILED", notify.call_args.args[0]["status"])
         self.assertFalse(store.published)
+
+    def test_input_inspection_filesystem_failure_is_retryable(self):
+        store, notify = Store(), Mock()
+        with patch("renderer.validate_package", side_effect=OSError(errno.EIO, "input read failed")):
+            with self.assertRaises(OSError):
+                process(JOB, store, notify, lambda: 120000)
+        notify.assert_not_called()
 
     def test_deleted_job_does_not_enter_extraction(self):
         store = Store()

@@ -54,8 +54,20 @@ class Transfers:
         self.opener = request.build_opener(NoRedirect())
 
     def grant(self, claim, operation, **metadata):
-        body = json.dumps({**claim, 'operation': operation, **metadata}).encode()
-        req = request.Request(self.endpoint, body, headers={
+        return self.post(self.endpoint, {**claim, 'operation': operation, **metadata}, operation)
+
+    def lookup(self, job_id, generation):
+        payload = {'jobId': job_id}
+        if generation:
+            payload['generation'] = generation
+        return self.post(self.endpoint + '/jobs', payload, 'LOOKUP')
+
+    def signal(self, job, signal):
+        self.post(self.endpoint + '/jobs', {'jobId': job.job_id, 'generation': job.generation,
+                                            'signal': signal}, 'SIGNAL')
+
+    def post(self, endpoint, payload, operation):
+        req = request.Request(endpoint, json.dumps(payload).encode(), headers={
             'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
         try:
             with self.opener.open(req, timeout=7) as response:
@@ -70,9 +82,9 @@ class Transfers:
 
     @staticmethod
     def read_grant(response, operation):
-        if response.status == 204 and operation in ('PREVIEW_READ', 'INPUT_VERIFY'):
+        if response.status == 204 and operation in ('LOOKUP', 'SIGNAL', 'PREVIEW_FIND', 'INPUT_VERIFY'):
             return None
-        if response.status != 200 or operation == 'INPUT_VERIFY':
+        if response.status != 200 or operation in ('SIGNAL', 'INPUT_VERIFY'):
             raise RuntimeError('UNEXPECTED_TRANSFER_STATUS')
         body = response.read(16385)
         if len(body) > 16384:
@@ -113,6 +125,8 @@ class JobStorage:
             raise ValueError('INVALID_SOURCE_EVENT_METADATA')
         self.transfers, self.job = transfers, job
         self.claim = {'jobId': job.job_id, 'originalFileKey': job.original, 'sourceETag': job.etag}
+        if job.generation:
+            self.claim['generation'] = job.generation
         self.staged = None
 
     def request(self, grant, key, method):
@@ -151,7 +165,7 @@ class JobStorage:
         headers['content-length'] = str(grant['size'])
 
     def has_preview(self, key):
-        self.staged = self.transfers.grant(self.claim, 'PREVIEW_READ')
+        self.staged = self.transfers.grant(self.claim, 'PREVIEW_FIND')
         return self.staged is not None
 
     def get(self, key, version=None):

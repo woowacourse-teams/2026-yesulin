@@ -7,13 +7,13 @@ import { PdfExpandableFrame, type PdfFrameContent, type PdfFrameState } from "@/
 import { PdfOriginalViewer } from "@/components/pdf-extractions/pdf-original-viewer";
 import { SecondaryButton } from "@/components/ui/controls";
 import { observeReviewDocumentPreview, trackReviewDocumentDownload } from "@/features/analytics/review-document";
-import { fetchPdfExtraction } from "@/features/pdf-extractions/api";
+import { fetchPdfExtraction, retryDocumentConversion } from "@/features/pdf-extractions/api";
 import type { PdfExtractionJob } from "@/features/pdf-extractions/types";
 import { isUnauthorized } from "@/features/pdf-reviews/api";
 import { acceptsDocument, LEGACY_EXTENSIONS } from "@/features/pdf-reviews/upload-selection";
 import { LoadingStatus } from "./loading-status";
 
-type Props = { readonly reviewId: string; readonly jobId: string; readonly filename: string; readonly onUnauthorized: () => void; readonly frame?: PdfFrameState; readonly downloadSlot?: HTMLElement | null };
+type Props = { readonly reviewId: string; readonly jobId: string; readonly filename: string; readonly previewStatus?: PdfExtractionJob["previewStatus"]; readonly onUnauthorized: () => void; readonly frame?: PdfFrameState; readonly downloadSlot?: HTMLElement | null };
 export const SOURCE_WAIT_MS = 1500;
 export const SOURCE_WAIT_LIMIT = 40;
 
@@ -35,6 +35,8 @@ function documentPending(job: PdfExtractionJob) {
 }
 
 function waitingCopy(job: PdfExtractionJob) {
+  if (job.previewStatus === "RUNNING") return "지원서를 PDF로 변환하는 중입니다…";
+  if (job.conversionGeneration !== undefined && job.previewStatus === "PENDING" && job.uploadedAt) return "지원서가 PDF 변환 순서를 기다리고 있습니다.";
   if (job.uploadedAt || job.originalUrl) return "지원서를 PDF로 변환하는 중입니다…";
   return "지원서 파일을 올리는 중입니다…";
 }
@@ -45,7 +47,7 @@ function unavailableCopy(job: PdfExtractionJob) {
   return "지원서 미리보기가 아직 준비되지 않았습니다.";
 }
 
-export function ReviewOriginalDocument({ reviewId, jobId, filename, onUnauthorized, frame, downloadSlot }: Props) {
+export function ReviewOriginalDocument({ reviewId, jobId, filename, previewStatus, onUnauthorized, frame, downloadSlot }: Props) {
   const [reload, setReload] = useState(0);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const activeLookup = useRef<AbortController | null>(null);
@@ -89,7 +91,7 @@ export function ReviewOriginalDocument({ reviewId, jobId, filename, onUnauthoriz
     }
     void lookup();
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [reviewId, jobId, filename, reload]);
+  }, [reviewId, jobId, filename, previewStatus, reload]);
   let current: Snapshot | undefined;
   if (snapshot?.jobId === jobId) current = snapshot;
   const job = current?.job;
@@ -101,6 +103,9 @@ export function ReviewOriginalDocument({ reviewId, jobId, filename, onUnauthoriz
   }
   const content: PdfFrameContent = (fit: PdfFit, expanded = false, onPagerChange) => {
     if (job && job.sourceUrl) return <PdfOriginalViewer key={`${current?.confirmedReload}:${job.sourceUrl}`} url={job.sourceUrl} filename={job.originalFilename} onRefresh={retry} fit={fit} zoomScope={String(expanded)} onPagerChange={onPagerChange} />;
+    if (job && (job.previewStatus === "DELAYED" || job.previewStatus === "RETRYABLE") && job.conversionGeneration !== undefined) {
+      return <ConversionRetry jobId={jobId} generation={job.conversionGeneration} delayed={job.previewStatus === "DELAYED"} onRetry={retry} onUnauthorized={onUnauthorized} />;
+    }
     if (job && documentPending(job) && !current?.timedOut) return <LoadingStatus>{waitingCopy(job)}</LoadingStatus>;
     if (job) return <DocumentNotice message={unavailableCopy(job)} retry={retry} />;
     if (current && current.error) return <DocumentNotice message={current.error} retry={retry} />;
@@ -123,6 +128,30 @@ export function ReviewOriginalDocument({ reviewId, jobId, filename, onUnauthoriz
     </div>}
     {viewer()}
   </>;
+}
+
+function ConversionRetry({ jobId, generation, delayed, onRetry, onUnauthorized }: {
+  jobId: string; generation: number; delayed: boolean; onRetry: () => void; onUnauthorized: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      await retryDocumentConversion(jobId, generation);
+      onRetry();
+    } catch (cause) {
+      if (isUnauthorized(cause)) onUnauthorized();
+      setError(cause instanceof Error ? cause.message : "다시 요청하지 못했습니다.");
+      onRetry();
+    } finally { setBusy(false); }
+  }
+  let message = "PDF 변환이 중단됐습니다. 올려둔 원본으로 다시 변환할 수 있습니다.";
+  if (delayed) message = "변환 순서가 늦어지고 있습니다. 기다리거나 올려둔 원본으로 다시 요청할 수 있습니다.";
+  return <div className="p-6"><p role="status" className="mb-3 text-sm">{message}</p>
+    <SecondaryButton disabled={busy} onClick={() => void submit()}>다시 변환</SecondaryButton>
+    {error && <p role="alert" className="mt-2 text-sm text-fail">{error}</p>}</div>;
 }
 
 function DocumentNotice({ message, retry }: { message: string; retry: () => void }) {
