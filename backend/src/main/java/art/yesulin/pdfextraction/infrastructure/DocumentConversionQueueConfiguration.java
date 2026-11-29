@@ -28,7 +28,13 @@ public class DocumentConversionQueueConfiguration {
         if (queueUrl.isBlank()) {
             throw new IllegalArgumentException("A queue URL is required for the document conversion relay");
         }
-        return jobId -> client.sendMessage(message -> message.queueUrl(queueUrl)
-                .messageBody(mapper.writeValueAsString(Map.of("jobId", jobId, "operation", "CONVERT"))));
+        return (jobId, generation) -> client.sendMessage(message -> message.queueUrl(queueUrl)
+                .messageBody(mapper.writeValueAsString(command(jobId, generation))));
+    }
+    private Map<String, Object> command(String jobId, int generation) {
+        if (generation == 0) {
+            return Map.of("jobId", jobId, "operation", "CONVERT");
+        }
+        return Map.of("jobId", jobId, "operation", "CONVERT", "generation", generation);
     }
 }

@@ -53,6 +53,11 @@ public class PdfExtractionJob {
     private Instant uploadedAt;
 
     private Instant nextOriginalCheckAt;
+    private int conversionGeneration;
+    private Instant conversionStartedAt;
+    private boolean conversionAttention;
+    private boolean inputRecoveryRequested;
+    private Instant nextConversionCheckAt;
 
     @Column(length = 36, updatable = false)
     private String reviewId;
@@ -123,16 +128,70 @@ public class PdfExtractionJob {
         if (requiresConversion() && status == PdfExtractionStatus.FAILED) {
             return DocumentPreviewStatus.FAILED;
         }
+        if (conversionAttention && conversionStartedAt == null) {
+            return DocumentPreviewStatus.DELAYED;
+        }
+        if (conversionAttention) {
+            return DocumentPreviewStatus.RETRYABLE;
+        }
+        if (conversionStartedAt != null) {
+            return DocumentPreviewStatus.RUNNING;
+        }
         return DocumentPreviewStatus.PENDING;
     }
 
+    public void startConversion(Instant now) {
+        if (previewSha256 == null && (conversionStartedAt == null || conversionAttention)) {
+            conversionStartedAt = now;
+            conversionAttention = false;
+            nextConversionCheckAt = now.plusSeconds(210);
+        }
+    }
+
+    public void conversionInterrupted(Instant now) {
+        if (conversionStartedAt != null && previewSha256 == null && !isFinished()) {
+            nextConversionCheckAt = now;
+        }
+    }
+
+    public void markConversionUnresolved() {
+        conversionAttention = true;
+        nextConversionCheckAt = null;
+    }
+
+    public boolean retryConversion(int expected, Instant now) {
+        if (expected != conversionGeneration || !conversionAttention || isFinished() || previewSha256 != null) {
+            return false;
+        }
+        conversionGeneration++;
+        conversionStartedAt = null;
+        conversionAttention = false;
+        nextConversionCheckAt = now.plusSeconds(900);
+        return true;
+    }
+
+    public void scheduleInputPublicationCheck(Instant now) {
+        nextConversionCheckAt = now.plusSeconds(300);
+    }
+
+    public void markInputRecoveryRequested(Instant now) {
+        inputRecoveryRequested = true;
+        nextConversionCheckAt = now.plusSeconds(900);
+    }
+
+    public void finishConversionChecks() {
+        nextConversionCheckAt = null;
+    }
+
     public void acceptPreview(String digest, Instant now) {
-        if (previewStatus() != DocumentPreviewStatus.PENDING || !requiresConversion()
+        if (isFinished() || previewSha256 != null || !requiresConversion()
                 || digest == null || !digest.matches("[0-9a-f]{64}")) {
             throw new BusinessException(INVALID_PDF, "변환 PDF의 체크섬 또는 작업 상태가 올바르지 않습니다.");
         }
         confirmUpload(now);
         previewSha256 = digest;
+        conversionAttention = false;
+        scheduleInputPublicationCheck(now);
     }
 
     public String extractionInputSha256() {
@@ -185,6 +244,9 @@ public class PdfExtractionJob {
         }
         nextOriginalCheckAt = null;
         uploadedAt = now;
+        if (requiresConversion()) {
+            nextConversionCheckAt = now.plusSeconds(900);
+        }
         status = PdfExtractionStatus.QUEUED;
     }
 
@@ -197,6 +259,7 @@ public class PdfExtractionJob {
             uploadedAt = Objects.requireNonNull(now);
         }
         nextOriginalCheckAt = null;
+        nextConversionCheckAt = null;
         if (finishedAt == null) {
             finishedAt = now;
         }
@@ -221,6 +284,7 @@ public class PdfExtractionJob {
     public void markDeleted(Instant now) {
         if (deletedAt == null) {
             deletedAt = Objects.requireNonNull(now);
+            nextConversionCheckAt = null;
             nextOriginalCheckAt = null;
         }
     }

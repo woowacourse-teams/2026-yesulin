@@ -15,7 +15,7 @@ export function countConversions(entries: readonly ReviewEntry[]) {
   const counts = { pending: 0, ready: 0, failed: 0 };
   for (const entry of entries) {
     if (awaitingOriginal(entry) || acceptsDocument(entry.originalFilename, LEGACY_EXTENSIONS)) continue;
-    if (entry.previewStatus === "PENDING") counts.pending++;
+    if (entry.previewStatus && entry.previewStatus !== "READY" && entry.previewStatus !== "FAILED") counts.pending++;
     if (entry.previewStatus === "READY") counts.ready++;
     if (entry.previewStatus === "FAILED") counts.failed++;
   }

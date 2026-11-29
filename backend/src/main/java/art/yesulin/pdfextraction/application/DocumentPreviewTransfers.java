@@ -19,7 +19,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ public class DocumentPreviewTransfers {
 
     private final PdfExtractionJobRepository jobs;
     private final DocumentPreviewTransferStorage storage;
+    private final Clock clock;
 
     public enum Operation {
         SOURCE, PREVIEW_READ, PREVIEW_FIND, PREVIEW_RECOVER, PREVIEW_WRITE, INPUT_WRITE, INPUT_VERIFY
@@ -44,33 +47,63 @@ public class DocumentPreviewTransfers {
     public record Request(
             @NotNull UUID jobId, @NotBlank @Size(max = 1024) String originalFileKey,
             @NotBlank @Size(max = 256) @JsonProperty("sourceETag") String sourceEtag, @NotNull Operation operation,
-            Long size, @Pattern(regexp = "[0-9a-f]{64}") String sha256
+            Long size, @Pattern(regexp = "[0-9a-f]{64}") String sha256,
+            @PositiveOrZero Integer generation
     ) {
+        public Request {
+            if (generation == null) {
+                generation = 0;
+            }
+        }
     }
 
-    public record JobRequest(@NotNull UUID jobId) {
+    public enum Signal { INTERRUPTED, INPUT_PUBLISHED }
+
+    public record JobRequest(@NotNull UUID jobId, @PositiveOrZero Integer generation,
+                             Signal signal) {
+        public JobRequest {
+            if (generation == null) {
+                generation = 0;
+            }
+        }
     }
 
-    public record Source(String originalFileKey, @JsonProperty("sourceETag") String sourceEtag, long size) {
+    public record Source(String originalFileKey, @JsonProperty("sourceETag") String sourceEtag, long size,
+                         int trackingVersion) {
     }
 
-    public Optional<Source> resolve(UUID id) {
+    @Transactional
+    public Optional<Source> resolve(JobRequest request) {
+        UUID id = request.jobId();
         log.debug("PDF_FLOW stage=CONVERSION_JOB_LOOKUP jobId={}", id);
-        PdfExtractionJob job = activeReviewDocument(jobs.findById(id.toString()));
-        if (job.isFinished()) {
+        PdfExtractionJob job = activeReviewDocument(jobs.findForUpdate(id.toString()));
+        if (job.isFinished() || request.generation() != job.getConversionGeneration()) {
             return Optional.empty();
         }
         if (job.getUploadedAt() == null) {
             throw notReady();
         }
+        if (request.signal() == Signal.INTERRUPTED) {
+            job.conversionInterrupted(clock.instant());
+            return Optional.empty();
+        }
+        if (request.signal() == Signal.INPUT_PUBLISHED) {
+            if (job.getPreviewSha256() == null || !inputPublished(job)) {
+                throw notReady();
+            }
+            job.finishConversionChecks();
+            return Optional.empty();
+        }
         ObjectInfo original = verifiedOriginal(job);
-        return Optional.of(new Source(job.getFileKey(), unquote(original.etag()), original.size()));
+        job.startConversion(clock.instant());
+        return Optional.of(new Source(job.getFileKey(), unquote(original.etag()), original.size(), 1));
     }
 
     @Transactional
     public Optional<Transfer> prepare(Request request) {
         PdfExtractionJob job = activeReviewDocument(jobs.findForUpdate(request.jobId().toString()));
-        if (!job.getFileKey().equals(request.originalFileKey())) {
+        if (job.getConversionGeneration() != request.generation()
+                || !job.getFileKey().equals(request.originalFileKey())) {
             throw mismatch();
         }
         ObjectInfo original = verifiedOriginal(job);
@@ -124,6 +157,26 @@ public class DocumentPreviewTransfers {
             throw mismatch();
         }
         return file;
+    }
+
+    boolean inputPublished(PdfExtractionJob job) {
+        Optional<ObjectInfo> input = storage.inspectInputForRecovery(job);
+        if (input.isEmpty()) {
+            return false;
+        }
+        ObjectInfo file = input.get();
+        if (!isValidPdf(file) || !file.sha256().equals(job.getPreviewSha256())) {
+            throw mismatch();
+        }
+        return true;
+    }
+
+    Optional<String> stagedDigest(PdfExtractionJob job) {
+        if (storage.containsPreview(job)) {
+            verifiedOriginal(job);
+            return Optional.of(preview(job).sha256());
+        }
+        return Optional.empty();
     }
 
     private Optional<Transfer> staged(PdfExtractionJob job) {

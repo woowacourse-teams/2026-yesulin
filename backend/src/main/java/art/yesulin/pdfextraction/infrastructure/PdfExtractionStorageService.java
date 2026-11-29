@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /** PDF application 전용 저장소 어댑터. 공통 객체 접근 컴포넌트를 PDF 경로 계약에 맞춰 조합한다. */
 @Service
@@ -50,6 +51,19 @@ public class PdfExtractionStorageService implements PdfExtractionStorage, Docume
         return objects.inspectWithChecksum(transferKey(job, file)).map(meta -> new ObjectInfo(meta.contentType(),
                 meta.size(), meta.base64Sha256() == null ? null
                         : HexFormat.of().formatHex(Base64.getDecoder().decode(meta.base64Sha256())), meta.etag()));
+    }
+
+    @Override
+    public Optional<ObjectInfo> inspectInputForRecovery(PdfExtractionJob job) {
+        try {
+            return inspect(job, File.INPUT);
+        } catch (S3Exception failure) {
+            if (failure.statusCode() == 403) {
+                // A missing input can give 403 without ListBucket. Conditional publication cannot overwrite it.
+                return Optional.empty();
+            }
+            throw failure;
+        }
     }
 
     @Override

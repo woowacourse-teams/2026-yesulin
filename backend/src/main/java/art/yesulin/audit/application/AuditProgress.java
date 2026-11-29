@@ -23,7 +23,11 @@ public record AuditProgress(
         this(total, uploading, waiting, completed, partial, failed, uploading == 0 && waiting == 0);
     }
 
-    public record PreviewStages(long pending, long ready, long failed) {
+    public record PreviewStages(long pending, long ready, long failed, long running, long attention) {
+
+        public PreviewStages(long pending, long ready, long failed) {
+            this(pending, ready, failed, 0, 0);
+        }
 
         static final PreviewStages EMPTY = new PreviewStages(0, 0, 0);
     }

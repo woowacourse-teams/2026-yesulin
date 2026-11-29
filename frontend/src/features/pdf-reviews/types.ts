@@ -1,3 +1,4 @@
+import type { DocumentPreviewStatus } from "@/features/pdf-extractions/types";
 export type ReviewKey = string | number;
 
 export type MatchStatus = "WAITING" | "MATCHED" | "NEEDS_CHECK";
@@ -30,7 +31,7 @@ export type ReviewEntry = {
   readonly matchEvidence: string | null;
   readonly memo: string | null;
   readonly decision: ReviewDecision;
-  readonly previewStatus?: "PENDING" | "READY" | "FAILED";
+  readonly previewStatus?: DocumentPreviewStatus;
   readonly processingStatus?: "UPLOADING" | "EXTRACTING" | "ENRICHING" | "READY" | "NEEDS_REVIEW" | "FAILED";
 };
 
@@ -62,7 +63,7 @@ export type ReviewProgress = {
   readonly failed: number;
   /** 실패·일부 완료도 처리 종료에 포함한다. 브라우저의 아직 미접수 파일은 포함하지 않는다. */
   readonly complete: boolean;
-  readonly preview?: { readonly pending: number; readonly ready: number; readonly failed: number };
+  readonly preview?: { readonly pending: number; readonly ready: number; readonly failed: number; readonly running?: number; readonly attention?: number };
   readonly pdf?: { readonly uploading: number; readonly queued: number; readonly completed: number; readonly partial: number; readonly failed: number };
   readonly ai?: { readonly notQueued: number; readonly pending: number; readonly running: number; readonly completed: number; readonly failed: number; readonly skipped: number };
 };

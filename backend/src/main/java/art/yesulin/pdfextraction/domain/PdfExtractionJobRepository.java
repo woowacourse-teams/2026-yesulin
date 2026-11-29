@@ -33,6 +33,25 @@ public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJ
             """)
     int deferOriginalCheck(String id, Instant observed, Instant next);
 
+    interface ConversionCheck {
+        String getId();
+        Instant getDueAt();
+    }
+
+    @Query("""
+            select j.id as id, j.nextConversionCheckAt as dueAt from PdfExtractionJob j
+            where j.nextConversionCheckAt <= :now order by j.nextConversionCheckAt, j.id limit 32
+            """)
+    List<ConversionCheck> dueConversions(Instant now);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update PdfExtractionJob j set j.nextConversionCheckAt = :next
+            where j.id = :id and j.nextConversionCheckAt = :observed
+            """)
+    int deferConversion(String id, Instant observed, Instant next);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PdfExtractionJob> findByReviewIdAndSourceSha256(String reviewId, String sourceSha256);
 

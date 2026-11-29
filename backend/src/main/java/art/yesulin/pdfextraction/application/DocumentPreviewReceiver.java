@@ -30,8 +30,11 @@ public class DocumentPreviewReceiver {
     public void receive(DocumentPreviewCompletion completion) {
         PdfExtractionJob job = jobs.findForUpdate(completion.jobId()).filter(item -> !item.isDeleted())
                 .orElseThrow(() -> new BusinessException(PDF_EXTRACTION_NOT_FOUND, "지원서를 찾을 수 없습니다."));
+        if (completion.generation() != job.getConversionGeneration()) {
+            throw new BusinessException(PDF_EXTRACTION_RESULT_CONFLICT, "이미 교체된 변환 시도입니다.");
+        }
         validate(job, completion);
-        if (job.previewStatus() != DocumentPreviewStatus.PENDING) {
+        if (job.previewStatus() == DocumentPreviewStatus.READY || job.isFinished()) {
             verifyReplay(job, completion);
             return;
         }

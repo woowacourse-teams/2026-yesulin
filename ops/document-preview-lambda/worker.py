@@ -6,7 +6,7 @@ import os
 import re
 import tempfile
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib import error, parse, request
 
@@ -92,9 +92,11 @@ class Job:
     etag: str | None = None
     size: int | None = None
 
+    generation: int = 0
+
     def payload(self, original_sha, status, preview_sha=None):
         return {"jobId": self.job_id, "originalFileKey": self.original, "originalSha256": original_sha,
-                "status": status, "previewSha256": preview_sha}
+                "status": status, "previewSha256": preview_sha, **({"generation": self.generation} if self.generation else {})}
 
 
 def stored_checksum(response):
@@ -197,6 +199,7 @@ def process(job, storage, notify, remaining_ms, convert=render):
                 return
         if notify(job.payload(original_sha, "READY", digest)):
             storage.publish(job.extraction, pdf, digest)
+            return True
 
 
 def process_record(record, routes, storage, notify, remaining_ms):
@@ -210,13 +213,15 @@ def process_record(record, routes, storage, notify, remaining_ms):
 
 
 def convert_command(command, routes, storage, notify, remaining_ms):
-    if (set(command) != {"operation", "jobId"} or command["operation"] != "CONVERT"
+    generation = command.get("generation", 0)
+    if (set(command) - {"generation"} != {"operation", "jobId"} or command["operation"] != "CONVERT"
+            or type(generation) is not int or not 0 <= generation <= 2_147_483_647
             or not isinstance(command["jobId"], str) or not re.fullmatch(UUID, command["jobId"])):
         raise ValueError("INVALID_CONVERSION_COMMAND")
     if not isinstance(storage, Transfers):
         raise RuntimeError("CONVERSION_COMMAND_REQUIRES_TRANSFERS")
     try:
-        metadata = storage.lookup(command["jobId"])
+        metadata = storage.lookup(command["jobId"], generation)
         if metadata is None:
             return
         etag = metadata["sourceETag"]
@@ -225,7 +230,17 @@ def convert_command(command, routes, storage, notify, remaining_ms):
         job = routes.original_job(metadata["originalFileKey"], etag, metadata["size"])
         if command["jobId"] != job.job_id:
             raise ValueError("CONVERSION_JOB_MISMATCH")
-        process(job, JobStorage(storage, job), notify, remaining_ms)
+        job = replace(job, generation=generation)
+        try:
+            published = process(job, JobStorage(storage, job), notify, remaining_ms)
+        except DeletedJob:
+            return
+        except Exception:
+            if metadata.get("trackingVersion") == 1:
+                storage.signal(job, "INTERRUPTED")
+            raise
+        if published and metadata.get("trackingVersion") == 1:
+            storage.signal(job, "INPUT_PUBLISHED")
     except DeletedJob:
         return
 

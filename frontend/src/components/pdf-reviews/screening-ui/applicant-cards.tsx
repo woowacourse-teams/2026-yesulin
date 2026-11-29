@@ -30,6 +30,9 @@ function ApplicantCard({ applicant }: { readonly applicant: Applicant }) {
           <span className="line-clamp-2 break-all whitespace-pre-wrap" title={label.title}>{label.title}</span>
         </button></h2>
         {!label.uploading && applicant.sourceDocument?.previewStatus === "PENDING" && <p className="mt-1.5 text-xs text-muted-strong">PDF 준비 중</p>}
+        {applicant.sourceDocument?.previewStatus === "RUNNING" && <p className="mt-1.5 text-xs text-muted-strong">PDF 변환 중</p>}
+        {applicant.sourceDocument?.previewStatus === "DELAYED" && <p className="mt-1.5 text-xs text-muted-strong">변환 대기 지연 · 다시 요청 가능</p>}
+        {applicant.sourceDocument?.previewStatus === "RETRYABLE" && <p className="mt-1.5 text-xs text-fail">변환 중단 · 다시 요청 가능</p>}
         {!label.uploading && applicant.sourceDocument?.previewStatus === "FAILED" && <p className="mt-1.5 text-xs text-fail">PDF 변환 실패</p>}
         <ApplicantMeta role={label.role} uploading={label.uploading} />
       </div>

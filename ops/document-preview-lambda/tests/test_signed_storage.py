@@ -46,7 +46,7 @@ class Exchange:
         self.failed = False
         self.race = False
         self.drop_callback = None
-        self.metadata = {'originalFileKey': ORIGINAL, 'size': len(SOURCE), 'sourceETag': '"' + ETAG + '"'}
+        self.metadata = {'originalFileKey': ORIGINAL, 'size': len(SOURCE), 'trackingVersion': 1, 'sourceETag': '"' + ETAG + '"'}
         self.grant_failure = None
         self.find_failure = None
         self.modify_grant = lambda grant: grant
@@ -56,6 +56,7 @@ class Exchange:
             assert req.get_header('Authorization') == 'Bearer ' + CALLBACK_TOKEN
             payload = json.loads(req.data)
             self.history.append(payload['status'])
+            self.callback_generation = payload.get('generation', 0)
             if self.drop_callback == 'before_commit':
                 raise ConnectionResetError()
             self.ready = payload['status'] == 'READY'
@@ -65,7 +66,13 @@ class Exchange:
             return Response(b'', 204)
         if req.full_url == CALLBACK.replace('/previews', '/preview-transfers/jobs'):
             assert req.get_header('Authorization') == 'Bearer ' + TRANSFER_TOKEN
-            assert json.loads(req.data) == {'jobId': JOB_ID}
+            payload = json.loads(req.data)
+            assert payload['jobId'] == JOB_ID
+            if payload.get('generation', 0) != getattr(self, 'generation', 0):
+                return Response(b'', 204)
+            if payload.get('signal'):
+                self.history.append(payload['signal'])
+                return Response(b'', 204)
             self.history.append('LOOKUP')
             if self.grant_failure:
                 status, data = self.grant_failure
@@ -161,10 +168,20 @@ class TransferChecks(unittest.TestCase):
                 exchange.drop_callback = None
                 self.assertEqual({'batchItemFailures': []}, self.invoke(COMMAND))
                 self.assertEqual({'batchItemFailures': []}, self.invoke(COMMAND))
-                self.assertEqual('INPUT_VERIFY', exchange.history[-1])
+                self.assertEqual(['INPUT_VERIFY', 'INPUT_PUBLISHED'], exchange.history[-2:])
                 self.assertEqual(SOURCE, exchange.objects[ORIGINAL])
                 self.assertEqual(preview, exchange.objects[JOB.preview])
                 self.assertEqual(preview, exchange.objects[JOB.extraction])
+
+    def test_retry_generation_reaches_callback_and_stale_commands_do_not_render(self):
+        self.exchange.generation = 1
+        self.assertEqual({'batchItemFailures': []}, self.invoke(COMMAND))
+        self.convert.assert_not_called()
+        command = {**COMMAND, 'body': json.dumps({'jobId': JOB_ID, 'operation': 'CONVERT', 'generation': 1})}
+        self.assertEqual({'batchItemFailures': []}, self.invoke(command))
+        self.assertEqual(1, self.exchange.callback_generation)
+        self.assertEqual('INPUT_PUBLISHED', self.exchange.history[-1])
+        self.convert.assert_called_once()
 
     def test_lookup_retries_unknown_or_unavailable_and_acknowledges_deleted(self):
         for fault in [(404, b'{}'), (401, b'{}'), (503, b'{}')]:
@@ -189,6 +206,7 @@ class TransferChecks(unittest.TestCase):
             launcher.chmod(0o755)
             self.convert.side_effect = lambda source, timeout: run_tool(['soffice'], source.parent, timeout)
             self.assertEqual({'batchItemFailures': [{'itemIdentifier': 'm1'}]}, self.invoke(COMMAND))
+        self.assertIn('INTERRUPTED', self.exchange.history)
         self.assertNotIn('FAILED', self.exchange.history)
         self.assertEqual({ORIGINAL: SOURCE}, self.exchange.objects)
         self.convert.side_effect = convert

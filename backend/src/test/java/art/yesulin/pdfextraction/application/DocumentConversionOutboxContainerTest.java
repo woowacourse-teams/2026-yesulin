@@ -1,6 +1,7 @@
 package art.yesulin.pdfextraction.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import art.yesulin.auth.domain.member.Member;
 import art.yesulin.auth.domain.member.MemberRepository;
@@ -20,6 +21,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterAll;
@@ -164,6 +169,38 @@ class DocumentConversionOutboxContainerTest {
     }
 
     @Test
+    void interruptedJobRetriesOnceAndPublishedCommandIdentifiesTheNewAttempt() throws Exception {
+        String id = job("docx");
+        tx.executeWithoutResult(status -> confirmAndNotify(id));
+        relay(sender, NOW).publishDue();
+        Message original = receive();
+        sqs.deleteMessage(r -> r.queueUrl(queueUrl).receiptHandle(original.receiptHandle()));
+        assertThat(jobs.dueConversions(NOW.plusSeconds(899))).isEmpty();
+        var waiting = jobs.dueConversions(NOW.plusSeconds(900)).getFirst();
+        DocumentPreviewTransfers transfers = org.mockito.Mockito.mock(DocumentPreviewTransfers.class);
+        DocumentConversionRecovery recovery = new DocumentConversionRecovery(jobs, outbox, transfers,
+                Clock.fixed(NOW.plusSeconds(901), ZoneOffset.UTC));
+        tx.executeWithoutResult(status -> recovery.check(id, waiting.getDueAt()));
+        assertThat(jobs.findById(id).orElseThrow().previewStatus().name()).isEqualTo("DELAYED");
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> recovery.retry(ownerId + 1, id, 0)))
+                .isInstanceOf(art.yesulin.global.exception.BusinessException.class);
+        var bothReady = new CyclicBarrier(2);
+        Callable<Integer> click = () -> {
+            bothReady.await(10, TimeUnit.SECONDS);
+            return tx.execute(status -> recovery.retry(ownerId, id, 0).generation());
+        };
+        try (var performers = Executors.newFixedThreadPool(2)) {
+            var first = performers.submit(click);
+            var second = performers.submit(click);
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+        relay(sender, NOW.plusSeconds(902)).publishDue();
+        assertThat(new JsonMapper().readTree(receive().body()).get("generation").asInt()).isEqualTo(1);
+        assertThat(sqs.receiveMessage(r -> r.queueUrl(queueUrl)).messages()).isEmpty();
+    }
+
+    @Test
     void wakesRelayOnlyAfterDocumentUploadCommits() {
         int before = wakeups.count.get();
         String document = job("docx");
@@ -185,8 +222,8 @@ class DocumentConversionOutboxContainerTest {
     void sendAcceptedButAckLostUsesSameJobAndLeaseExpiryAfterRestart() {
         String id = job("docx");
         tx.executeWithoutResult(status -> confirmAndNotify(id));
-        DocumentConversionQueue lostResponse = jobId -> {
-            sender.send(jobId);
+        DocumentConversionQueue lostResponse = (jobId, generation) -> {
+            sender.send(jobId, generation);
             throw new IllegalStateException("injected after SendMessage");
         };
         relay(lostResponse, NOW).publishDue();
