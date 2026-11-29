@@ -25,6 +25,13 @@ Parameters:
     Type: String
     Description: Existing same-Region SNS topic subscribed by the service operator.
     AllowedPattern: 'arn:[^:]+:sns:[^:]+:[0-9]{12}:.+'
+  RetryProfile:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+    Description: Use dev to shorten the queue retry cycle during recovery checks.
+Conditions:
+  UseDevRetrySettings: !Equals [!Ref RetryProfile, dev]
 Resources:
   DeadLetters:
     Type: AWS::SQS::Queue
@@ -40,10 +47,10 @@ Resources:
     Properties:
       SqsManagedSseEnabled: true
       MessageRetentionPeriod: 345600
-      VisibilityTimeout: 1080
+      VisibilityTimeout: !If [UseDevRetrySettings, 300, 1080]
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt DeadLetters.Arn
-        maxReceiveCount: 5
+        maxReceiveCount: !If [UseDevRetrySettings, 3, 5]
   PublishCommands:
     Type: AWS::IAM::Policy
     Properties:

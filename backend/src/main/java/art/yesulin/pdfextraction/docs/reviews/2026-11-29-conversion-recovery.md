@@ -30,3 +30,16 @@
 최초 기록 PR은 PENDING. PASS 6 / FAIL 0 / UNVERIFIED 1 / N/A 0. 신규 발견 5 / 해결 5 / 미해결 0. P0 0 / P1 3 / P2 2 / P3 0. PRECHECK 2 / INDEPENDENT_REVIEW 3 / POST_FIX_CHECK 0 / EXTERNAL 0. 오탐 0.
 
 E01–E10의 최초 기록 PR은 [#658](https://github.com/woowacourse-teams/2026-yesulin/pull/658)이다.
+
+## #657 큐 설정 이관
+
+작업 ID `2026-11-29-conversion-queue-fold`. 2026-11-29에 [#657의 최초 평가 기록](2026-11-29-pdf-retry-timing.md)과 큐 설정을 #658에 포함했다. 기존 문제의 최초 기록 PR은 #657이다.
+
+| 통합 평가 v1 | 확인한 결과 |
+| --- | --- |
+| I1 | 큐 템플릿과 최초 평가 기록을 #657 원본과 바이트 단위로 대조했다. |
+| I2 | 기본·prod의 리소스 8개가 기존과 같고, dev에서는 가시성 300초와 최대 수신 3회만 달라진다. 동시성 2와 기존 DLQ 참조를 확인했다. |
+| I3 | README에서 수동 큐 적용 절차, #658의 시도 번호와 새 워커 선배포 순서를 함께 확인했다. |
+| I4 | 서울 리전 CloudFormation 정적 검사와 변환기 테스트 35개가 통과했다. 독립 검토에서 미사용 파일·설정 및 문서 충돌을 점검했다. |
+
+독립 평가 1회. 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 0. 신규 발견 0 / 해결 0 / 미해결 0. P0–P3와 각 발견 경로, 오탐 모두 0. 신규 상태 사건 0. 검증 범위는 PR 통합이며, 기존 C7의 실제 dev 장애 실험은 별도다.
