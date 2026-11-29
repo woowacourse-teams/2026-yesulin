@@ -26,7 +26,7 @@ Active Producer 세션을 요구하고 쓰기는 CSRF, 응답은 `Cache-Control:
 
 - ReviewDetail은 `id,title,createdAt,roles:[{id,name}],entries:[EntryView],acceptedFileExtensions:[확장자]`이다. 허용 형식은 점 없는 소문자 배열이다. 배역은 입력 순서, 항목은 파일 이름순이다.
 - EntryView는 `id,jobId,originalFilename,title,applicantName,roleId,matchStatus,matchEvidence,memo,decision,processingStatus,previewStatus`이다.
-  `previewStatus`는 `PENDING`(업로드 확인 또는 변환 대기), `READY`(심사용 PDF 열람 가능), `FAILED`(변환 실패)다. 원본 PDF는 업로드 확인 즉시, 다른 형식은 변환 완료 시 열람할 수 있다. 추출이나 AI가 실패해도 준비된 PDF를 열 수 있다.
+  `previewStatus`는 `PENDING`(업로드 확인 또는 변환 대기), `RUNNING`(워커 시작 확인), `DELAYED`(장기 대기), `RETRYABLE`(변환 중단), `READY`(심사용 PDF 열람 가능), `FAILED`(변환 실패)다. 원본 PDF는 업로드 확인 즉시, 다른 형식은 변환 완료 시 열람할 수 있다. 진행률의 preview.pending에는 처리 대기 중인 비PDF가 포함되고, running과 attention은 각각 실행 중 또는 공연사가 재요청할 수 있는 부분 집합이다. 추출이나 AI가 실패해도 준비된 PDF를 열 수 있다.
   `applicantName`·`roleId`는 null일 수 있다.
 - `POST /uploads`는 `{jobId,fileKey,duplicate,upload:{url,method,expiresAt,headers} 또는 null}`을 돌려준다.
   sha256은 브라우저가 원본 바이트에서 계산한 소문자 64자리 SHA-256이며 필수다. 파일명·크기로 동일성을 판단하지 않는다.

@@ -55,7 +55,10 @@ public class QuerydslAuditProgressQuery implements AuditProgressQuery {
                         count(AI_JOB.status.eq(PdfAiStatus.FAILED)),
                         count(AI_JOB.status.eq(PdfAiStatus.SKIPPED)),
                         count(needsPreview.and(JOB.status.ne(FAILED))), count(confirmed.and(ready)),
-                        count(needsPreview.and(JOB.status.eq(FAILED)))))
+                        count(needsPreview.and(JOB.status.eq(FAILED))),
+                        count(needsPreview.and(JOB.status.eq(QUEUED)).and(JOB.conversionStartedAt.isNotNull())
+                                .and(JOB.conversionAttention.isFalse())),
+                        count(needsPreview.and(JOB.status.eq(QUEUED)).and(JOB.conversionAttention.isTrue()))))
                 .from(JOB)
                 .leftJoin(AI_JOB).on(AI_JOB.jobId.eq(JOB.id))
                 .where(JOB.ownerId.eq(ownerId), JOB.reviewId.eq(reviewId))

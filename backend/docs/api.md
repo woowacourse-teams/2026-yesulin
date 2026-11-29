@@ -108,13 +108,14 @@ PDF 처리·오류·재시도 경계는 [공용 PDF 흐름](../src/main/java/art
 | POST | `/api/v1/pdf-extractions/{jobId}/completion` | 빈 JSON → 202 job. 원본 크기·형식·파일 시그니처 확인. 이미 확인한 작업은 재사용 |
 | GET | `/api/v1/pdf-extractions` | 최근 본인 작업 최대 800개 `{jobs:[job]}`. DB 메타데이터만 반환 |
 | GET | `/api/v1/pdf-extractions/{jobId}?includeResult=false` | 기본 응답. 파일별 상태만 반환 |
+| POST | `/api/v1/pdf-extractions/{jobId}/conversion-retry` | 활성 공연사 소유 심사 건. `{generation}`을 보내면 202와 현재 `{generation,previewStatus}`를 반환한다. 동일 재요청은 같은 시도를 가리킨다. 시도할 수 없는 상태는 409, 소유권 불일치는 404다. |
 | GET | `/api/v1/pdf-extractions/{jobId}?includeDocument=true` | 원본과 미리보기의 임시 URL을 요청. 추출 결과·AI 정보·페이지 이미지를 읽지 않으며 `result`는 null |
 | GET | `/api/v1/pdf-extractions/{jobId}?includeResult=true` | 미리보기 PDF·원본 다운로드 임시 URL과 페이지별 텍스트·추출 이미지 URL을 포함한 job. 최종 상태일 때만 DB에 저장된 결과를 읽음 |
 | POST | `/internal/v1/pdf-extractions/completions` | Lambda 전용. 아래 "Lambda 결과 전달" 참고. 성공 시 200 `{jobId,status}` |
 
-job은 `jobId,originalFilename,extension,size,createdAt,uploadedAt,status,sourceFileKey,resultFileKey,sourceUrl,originalUrl,previewStatus,result`다.
+job은 `jobId,originalFilename,extension,size,createdAt,uploadedAt,status,sourceFileKey,resultFileKey,sourceUrl,originalUrl,previewStatus,conversionGeneration,result`다.
 `sourceFileKey`는 업로드된 원본의 물리 키다. `sourceUrl`은 준비된 PDF 미리보기, `originalUrl`은 확인된 원본의 첨부 다운로드 URL이다.
-extension은 접수 때 확인한 원본 형식(pdf, docx, pptx, hwp, hwpx)이다. 변환 진행 중이나 실패해도 원본을 받을 수 있다. `previewStatus`는 PENDING/READY/FAILED다.
+extension은 접수 때 확인한 원본 형식(pdf, docx, pptx, hwp, hwpx)이다. 변환 진행 중이나 실패해도 원본을 받을 수 있다. `previewStatus`는 PENDING/RUNNING/DELAYED/RETRYABLE/READY/FAILED다. DELAYED와 RETRYABLE에서 현재 conversionGeneration으로 재요청할 수 있다.
 목록·기본 조회의 `sourceUrl,originalUrl,result`는 null이다. `includeResult=true`이면 `includeDocument` 값에 관계없이 상세 결과를 요청한다. result는 `status,sourceSha256,errorCode,warnings,pages`와
 선택적 `applicantInfo`(이전 워커는 생략)이고,
 page는 `number,text,needsOcr,images`, image는 `fileKey,url,classification=UNCLASSIFIED`다.
@@ -143,12 +144,13 @@ PUT 완료가 Lambda 완료를 뜻하지 않는다. completion은 업로드만 �
 인증 실패는 본문 없는 `401`이며 secret과 본문은 기록하지 않는다. 로컬 프로필의 값은 가짜 토큰이다.
 
 운영 변환 워커는 `POST /internal/v1/pdf-extractions/preview-transfers`로 파일 한 건의 전송 주소를 발급받는다.
-SQS 명령을 받은 워커는 먼저 `POST /internal/v1/pdf-extractions/preview-transfers/jobs`에 `{jobId}`를 보낸다.
-접수된 비PDF이면 검증한 `{originalFileKey, sourceETag, size}`를 받고 아래 전송 API를 사용한다.
+SQS 명령을 받은 워커는 먼저 `POST /internal/v1/pdf-extractions/preview-transfers/jobs`에 `{jobId, generation?}`을 보낸다. 시도 번호를 생략하면 최초 시도인 0을 사용한다.
+접수된 비PDF이면 검증한 `{originalFileKey, sourceETag, size, trackingVersion: 1}`를 받고 아래 전송 API를 사용한다.
+워커는 같은 경로에 `{jobId, generation, signal}`을 보낸다. INTERRUPTED는 중단 점검을 앞당기고 INPUT_PUBLISHED는 S3 입력의 체크섬을 확인한 뒤 점검을 끝낸다. 이전 시도의 조회·신호는 204다.
 READY 재전송도 남은 입력 게시를 이어갈 수 있다. 변환 실패 또는 추출까지 종료된 작업은 204, 삭제·미존재는 404다.
 이 두 경로는 별도 보안 체인을 사용하며 해당 POST만 CSRF 예외다. 전용 Bearer인 `YESULIN_PREVIEW_TRANSFER_SECRET`이
 미설정, 32자 미만, 공백 포함 또는 완료 콜백 secret과 같으면 발급을 거부한다. 서명 주소 유효 시간은 5분이다.
-요청은 `{jobId, originalFileKey, sourceETag, operation, size?, sha256?}`다. 매번 DB의 심사 원본 경로·크기·SHA-256 및
+요청은 `{jobId, originalFileKey, sourceETag, operation, size?, sha256?, generation?}`다. 매번 DB의 심사 원본 경로·크기·SHA-256 및
 S3 HEAD의 크기·형식·체크섬·ETag를 확인한다. 삭제·미존재는 `404 PDF_EXTRACTION_NOT_FOUND`다.
 
 | operation | 응답 |
@@ -166,7 +168,7 @@ S3 HEAD의 크기·형식·체크섬·ETag를 확인한다. 삭제·미존재는
 PUT은 `If-None-Match: *`, Content-Length, PDF Content-Type, SHA-256으로 서명한다.
 
 미리보기 워커는 `POST /internal/v1/pdf-extractions/previews`에
-`{jobId,originalFileKey,originalSha256,status,previewSha256}`를 보낸다. READY는 64자리 소문자 hex PDF 해시를 요구하고 FAILED는 null을 요구한다.
+`{jobId,originalFileKey,originalSha256,status,previewSha256,generation?}`를 보낸다. READY는 64자리 소문자 hex PDF 해시를 요구하고 FAILED는 null을 요구한다.
 서버가 원본 키·해시와 변환본 S3 체크섬·형식·크기를 확인하고 성공 및 동일 재전송은 204, 상충 결과는 409를 반환한다.
 FAILED는 원본 식별 정보만 확인한다. 없는 작업이나 삭제된 작업은 404다.
 

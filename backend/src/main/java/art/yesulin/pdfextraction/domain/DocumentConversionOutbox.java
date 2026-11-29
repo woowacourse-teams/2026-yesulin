@@ -2,6 +2,7 @@ package art.yesulin.pdfextraction.domain;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -42,6 +43,20 @@ public interface DocumentConversionOutbox extends Repository<DocumentConversionD
             WHERE job_id = :jobId AND claim_token = :token
             """)
     int acknowledge(String jobId, String token, Instant now);
+
+    @Query(nativeQuery = true, value = """
+            SELECT j.conversion_generation FROM document_conversion_outbox o
+            JOIN pdf_extraction_jobs j ON j.id = o.job_id
+            WHERE o.job_id = :jobId AND o.claim_token = :token
+            """)
+    Optional<Integer> claimedGeneration(String jobId, String token);
+
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE document_conversion_outbox SET claim_token = NULL, sent_at = NULL, next_attempt_at = :now
+            WHERE job_id = :jobId
+            """)
+    int rearm(String jobId, Instant now);
 
     interface BackfillCandidate {
 

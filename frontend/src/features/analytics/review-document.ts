@@ -7,7 +7,8 @@ type DocumentObservation = Pick<PdfExtractionJob, "jobId" | "extension" | "previ
 function properties(reviewId: string, job: DocumentObservation) {
   if (!job.uploadedAt || job.status === "UPLOAD_EXPIRED") return;
   const format = reviewDocumentFormat(job.extension);
-  const status = reviewPreviewStatus(job.previewStatus);
+  let status = reviewPreviewStatus(job.previewStatus);
+  if (job.previewStatus === "RUNNING" || job.previewStatus === "DELAYED" || job.previewStatus === "RETRYABLE") status = "PENDING";
   if (!format || !status) return;
   return {
     metric_version: 1, workflow: "producer_pdf" as const, review_id: reviewId,

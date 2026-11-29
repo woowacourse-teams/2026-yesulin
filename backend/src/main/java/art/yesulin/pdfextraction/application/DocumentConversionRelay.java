@@ -40,7 +40,7 @@ public class DocumentConversionRelay {
             return true;
         }
         try {
-            queue.send(jobId);
+            outbox.claimedGeneration(jobId, token).ifPresent(generation -> queue.send(jobId, generation));
         } catch (RuntimeException failure) {
             log.warn("PDF_FLOW stage=CONVERSION_SEND_UNCONFIRMED jobId={} cause={}",
                     jobId, failure.getClass().getSimpleName());

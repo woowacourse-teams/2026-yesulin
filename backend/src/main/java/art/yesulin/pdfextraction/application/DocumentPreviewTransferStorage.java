@@ -25,6 +25,8 @@ public interface DocumentPreviewTransferStorage {
 
     Optional<ObjectInfo> inspect(PdfExtractionJob job, File file);
 
+    Optional<ObjectInfo> inspectInputForRecovery(PdfExtractionJob job);
+
     Transfer read(PdfExtractionJob job, File file, ObjectInfo info);
 
     Transfer writePdfOnce(PdfExtractionJob job, File file, long size, String sha256);

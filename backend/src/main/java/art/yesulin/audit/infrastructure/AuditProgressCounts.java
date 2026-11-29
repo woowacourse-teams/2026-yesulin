@@ -20,7 +20,9 @@ public record AuditProgressCounts(
         long aiSkipped,
         long previewPending,
         long previewReady,
-        long previewFailed
+        long previewFailed,
+        long previewRunning,
+        long previewAttention
 ) {
 
     public AuditProgress toProgress() {
@@ -28,6 +30,7 @@ public record AuditProgressCounts(
                 uploading == 0 && waiting == 0,
                 new AuditProgress.PdfStages(uploading, queued, pdfCompleted, pdfPartial, failed),
                 new AuditProgress.AiStages(aiNotQueued, aiPending, aiRunning, aiCompleted, aiFailed, aiSkipped),
-                new AuditProgress.PreviewStages(previewPending, previewReady, previewFailed));
+                new AuditProgress.PreviewStages(previewPending, previewReady, previewFailed,
+                        previewRunning, previewAttention));
     }
 }

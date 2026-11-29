@@ -31,12 +31,15 @@ export type PdfExtractionResult = {
   };
 };
 
+export type DocumentPreviewStatus = "PENDING" | "RUNNING" | "DELAYED" | "RETRYABLE" | "READY" | "FAILED";
+
 export type PdfExtractionJob = {
   readonly jobId: string;
   readonly originalFilename: string;
   readonly extension?: string;
   readonly contentType?: string;
-  readonly previewStatus?: "PENDING" | "READY" | "FAILED";
+  readonly previewStatus?: DocumentPreviewStatus;
+  readonly conversionGeneration?: number;
   readonly originalUrl?: string | null;
   readonly size: number;
   readonly createdAt: string;

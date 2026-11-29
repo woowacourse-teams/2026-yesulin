@@ -56,8 +56,15 @@ class Transfers:
     def grant(self, claim, operation, **metadata):
         return self.post(self.endpoint, {**claim, 'operation': operation, **metadata}, operation)
 
-    def lookup(self, job_id):
-        return self.post(self.endpoint + '/jobs', {'jobId': job_id}, 'LOOKUP')
+    def lookup(self, job_id, generation):
+        payload = {'jobId': job_id}
+        if generation:
+            payload['generation'] = generation
+        return self.post(self.endpoint + '/jobs', payload, 'LOOKUP')
+
+    def signal(self, job, signal):
+        self.post(self.endpoint + '/jobs', {'jobId': job.job_id, 'generation': job.generation,
+                                            'signal': signal}, 'SIGNAL')
 
     def post(self, endpoint, payload, operation):
         req = request.Request(endpoint, json.dumps(payload).encode(), headers={
@@ -75,9 +82,9 @@ class Transfers:
 
     @staticmethod
     def read_grant(response, operation):
-        if response.status == 204 and operation in ('LOOKUP', 'PREVIEW_FIND', 'INPUT_VERIFY'):
+        if response.status == 204 and operation in ('LOOKUP', 'SIGNAL', 'PREVIEW_FIND', 'INPUT_VERIFY'):
             return None
-        if response.status != 200 or operation == 'INPUT_VERIFY':
+        if response.status != 200 or operation in ('SIGNAL', 'INPUT_VERIFY'):
             raise RuntimeError('UNEXPECTED_TRANSFER_STATUS')
         body = response.read(16385)
         if len(body) > 16384:
@@ -118,6 +125,8 @@ class JobStorage:
             raise ValueError('INVALID_SOURCE_EVENT_METADATA')
         self.transfers, self.job = transfers, job
         self.claim = {'jobId': job.job_id, 'originalFileKey': job.original, 'sourceETag': job.etag}
+        if job.generation:
+            self.claim['generation'] = job.generation
         self.staged = None
 
     def request(self, grant, key, method):
