@@ -19,14 +19,18 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "yesulin.pdf-extraction", name = "enabled", havingValue = "true")
@@ -34,42 +38,105 @@ public class DocumentPreviewTransfers {
 
     private final PdfExtractionJobRepository jobs;
     private final DocumentPreviewTransferStorage storage;
+    private final Clock clock;
 
-    public enum Operation { SOURCE, PREVIEW_READ, PREVIEW_RECOVER, PREVIEW_WRITE, INPUT_WRITE, INPUT_VERIFY }
+    public enum Operation {
+        SOURCE, PREVIEW_READ, PREVIEW_FIND, PREVIEW_RECOVER, PREVIEW_WRITE, INPUT_WRITE, INPUT_VERIFY
+    }
 
     public record Request(
             @NotNull UUID jobId, @NotBlank @Size(max = 1024) String originalFileKey,
             @NotBlank @Size(max = 256) @JsonProperty("sourceETag") String sourceEtag, @NotNull Operation operation,
-            Long size, @Pattern(regexp = "[0-9a-f]{64}") String sha256
+            Long size, @Pattern(regexp = "[0-9a-f]{64}") String sha256,
+            @PositiveOrZero Integer generation
     ) {
+        public Request {
+            if (generation == null) {
+                generation = 0;
+            }
+        }
+    }
+
+    public enum Signal { INTERRUPTED, INPUT_PUBLISHED }
+
+    public record JobRequest(@NotNull UUID jobId, @PositiveOrZero Integer generation,
+                             Signal signal) {
+        public JobRequest {
+            if (generation == null) {
+                generation = 0;
+            }
+        }
+    }
+
+    public record Source(String originalFileKey, @JsonProperty("sourceETag") String sourceEtag, long size,
+                         int trackingVersion) {
+    }
+
+    @Transactional
+    public Optional<Source> resolve(JobRequest request) {
+        UUID id = request.jobId();
+        log.debug("PDF_FLOW stage=CONVERSION_JOB_LOOKUP jobId={}", id);
+        PdfExtractionJob job = activeReviewDocument(jobs.findForUpdate(id.toString()));
+        if (job.isFinished() || request.generation() != job.getConversionGeneration()) {
+            return Optional.empty();
+        }
+        if (job.getUploadedAt() == null) {
+            throw notReady();
+        }
+        if (request.signal() == Signal.INTERRUPTED) {
+            job.conversionInterrupted(clock.instant());
+            return Optional.empty();
+        }
+        if (request.signal() == Signal.INPUT_PUBLISHED) {
+            if (job.getPreviewSha256() == null || !inputPublished(job)) {
+                throw notReady();
+            }
+            job.finishConversionChecks();
+            return Optional.empty();
+        }
+        ObjectInfo original = verifiedOriginal(job);
+        job.startConversion(clock.instant());
+        return Optional.of(new Source(job.getFileKey(), unquote(original.etag()), original.size(), 1));
     }
 
     @Transactional
     public Optional<Transfer> prepare(Request request) {
-        PdfExtractionJob job = jobs.findForUpdate(request.jobId().toString()).filter(item -> !item.isDeleted())
-                .orElseThrow(() -> new BusinessException(PDF_EXTRACTION_NOT_FOUND, "지원서를 찾을 수 없습니다."));
-        if (!job.requiresConversion() || job.getPurpose() != PdfExtractionPurpose.PDF_REVIEW
-                || job.getOwnerType() != PdfExtractionOwnerType.PRODUCER || job.getReviewId() == null
-                || !storage.canonicalOriginalKey(job).equals(request.originalFileKey())
-                || !request.originalFileKey().equals(job.getFileKey())) {
+        PdfExtractionJob job = activeReviewDocument(jobs.findForUpdate(request.jobId().toString()));
+        if (job.getConversionGeneration() != request.generation()
+                || !job.getFileKey().equals(request.originalFileKey())) {
             throw mismatch();
         }
-        ObjectInfo original = verifiedOriginal(job, request.sourceEtag());
+        ObjectInfo original = verifiedOriginal(job);
+        if (!unquote(original.etag()).equals(unquote(request.sourceEtag()))) {
+            throw mismatch();
+        }
         return switch (request.operation()) {
             case SOURCE -> Optional.of(storage.read(job, ORIGINAL, original));
             case PREVIEW_READ -> job.previewStatus() == DocumentPreviewStatus.READY
                     ? Optional.of(storage.read(job, PREVIEW, preview(job))) : Optional.empty();
+            case PREVIEW_FIND -> staged(job);
             case PREVIEW_RECOVER -> Optional.of(storage.read(job, PREVIEW, preview(job)));
             case PREVIEW_WRITE -> Optional.of(writePreview(job, request));
             case INPUT_WRITE, INPUT_VERIFY -> extractionInput(job, request);
         };
     }
 
-    private ObjectInfo verifiedOriginal(PdfExtractionJob job, String eventTag) {
+    private PdfExtractionJob activeReviewDocument(Optional<PdfExtractionJob> candidate) {
+        PdfExtractionJob job = candidate.filter(item -> !item.isDeleted()).orElseThrow(() ->
+                new BusinessException(PDF_EXTRACTION_NOT_FOUND, "지원서를 찾을 수 없습니다."));
+        if (!job.requiresConversion() || job.getPurpose() != PdfExtractionPurpose.PDF_REVIEW
+                || job.getOwnerType() != PdfExtractionOwnerType.PRODUCER || job.getReviewId() == null
+                || !storage.canonicalOriginalKey(job).equals(job.getFileKey())) {
+            throw mismatch();
+        }
+        return job;
+    }
+
+    private ObjectInfo verifiedOriginal(PdfExtractionJob job) {
         ObjectInfo file = storage.inspect(job, ORIGINAL).orElseThrow(this::notReady);
         if (file.size() != job.getSize() || !job.getFileMetadata().getContentType().equals(file.contentType())
                 || job.getSourceSha256() == null || !job.getSourceSha256().equals(file.sha256())
-                || file.etag() == null || !unquote(file.etag()).equals(unquote(eventTag))) {
+                || file.etag() == null || file.etag().isBlank()) {
             throw mismatch();
         }
         return file;
@@ -90,6 +157,36 @@ public class DocumentPreviewTransfers {
             throw mismatch();
         }
         return file;
+    }
+
+    boolean inputPublished(PdfExtractionJob job) {
+        Optional<ObjectInfo> input = storage.inspectInputForRecovery(job);
+        if (input.isEmpty()) {
+            return false;
+        }
+        ObjectInfo file = input.get();
+        if (!isValidPdf(file) || !file.sha256().equals(job.getPreviewSha256())) {
+            throw mismatch();
+        }
+        return true;
+    }
+
+    Optional<String> stagedDigest(PdfExtractionJob job) {
+        if (storage.containsPreview(job)) {
+            verifiedOriginal(job);
+            return Optional.of(preview(job).sha256());
+        }
+        return Optional.empty();
+    }
+
+    private Optional<Transfer> staged(PdfExtractionJob job) {
+        if (job.previewStatus() == DocumentPreviewStatus.FAILED) {
+            throw mismatch();
+        }
+        if (job.previewStatus() == DocumentPreviewStatus.READY || storage.containsPreview(job)) {
+            return Optional.of(storage.read(job, PREVIEW, preview(job)));
+        }
+        return Optional.empty();
     }
 
     private Transfer writePreview(PdfExtractionJob job, Request request) {

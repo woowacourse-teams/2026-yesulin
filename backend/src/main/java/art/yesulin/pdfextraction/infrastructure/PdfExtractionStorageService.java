@@ -8,6 +8,7 @@ import art.yesulin.infrastructure.storage.S3PrivateObjects;
 import art.yesulin.pdfextraction.application.DocumentPreviewTransferStorage;
 import art.yesulin.pdfextraction.application.PdfExtractionResultParser;
 import art.yesulin.pdfextraction.application.PdfExtractionStorage;
+import art.yesulin.pdfextraction.application.ReviewOriginalMismatch;
 import art.yesulin.pdfextraction.domain.PdfExtractionJob;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -21,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /** PDF application 전용 저장소 어댑터. 공통 객체 접근 컴포넌트를 PDF 경로 계약에 맞춰 조합한다. */
 @Service
@@ -40,10 +42,28 @@ public class PdfExtractionStorageService implements PdfExtractionStorage, Docume
     }
 
     @Override
+    public boolean containsPreview(PdfExtractionJob job) {
+        return objects.containsExactKey(previewKey(job));
+    }
+
+    @Override
     public Optional<ObjectInfo> inspect(PdfExtractionJob job, File file) {
         return objects.inspectWithChecksum(transferKey(job, file)).map(meta -> new ObjectInfo(meta.contentType(),
                 meta.size(), meta.base64Sha256() == null ? null
                         : HexFormat.of().formatHex(Base64.getDecoder().decode(meta.base64Sha256())), meta.etag()));
+    }
+
+    @Override
+    public Optional<ObjectInfo> inspectInputForRecovery(PdfExtractionJob job) {
+        try {
+            return inspect(job, File.INPUT);
+        } catch (S3Exception failure) {
+            if (failure.statusCode() == 403) {
+                // A missing input can give 403 without ListBucket. Conditional publication cannot overwrite it.
+                return Optional.empty();
+            }
+            throw failure;
+        }
     }
 
     @Override
@@ -81,20 +101,42 @@ public class PdfExtractionStorageService implements PdfExtractionStorage, Docume
 
     @Override
     public void verifySource(PdfExtractionJob job) {
-        S3PrivateObjects.Metadata metadata = objects.inspect(originalKey(job)).orElseThrow(() ->
-                new BusinessException(PDF_UPLOAD_NOT_READY, "PDF 업로드를 아직 확인하지 못했습니다."));
-        if (metadata.size() != job.getSize()
-                || !job.getFileMetadata().getContentType().equals(metadata.contentType())) {
-            throw new BusinessException(PDF_UPLOAD_NOT_READY, "PDF 업로드 정보가 일치하지 않습니다.");
+        String key = originalKey(job);
+        if (job.getFileKey() != null && !canonicalOriginalKey(job).equals(job.getFileKey())) {
+            throw new ReviewOriginalMismatch(INVALID_PDF, "제출한 원본의 저장 경로가 일치하지 않습니다.");
         }
-        byte[] header = objects.readPrefix(originalKey(job), 1024);
+        S3PrivateObjects.VerifiedMetadata metadata = originalMetadata(job, key).orElseThrow(() ->
+                new BusinessException(PDF_UPLOAD_NOT_READY, "PDF 업로드를 아직 확인하지 못했습니다."));
+        if (metadata.size() != job.getSize() || !job.getFileMetadata().getContentType().equals(metadata.contentType())
+                || !expectedChecksum(job, metadata)) {
+            throw new ReviewOriginalMismatch(PDF_UPLOAD_NOT_READY, "PDF 업로드 정보가 일치하지 않습니다.");
+        }
+        verifyHeader(job, objects.readPrefix(key, 1024, metadata.etag()));
+    }
+
+    private Optional<S3PrivateObjects.VerifiedMetadata> originalMetadata(PdfExtractionJob job, String key) {
+        if (job.getSourceSha256() == null) {
+            return objects.inspect(key);
+        }
+        return objects.inspectWithChecksum(key);
+    }
+
+    private boolean expectedChecksum(PdfExtractionJob job, S3PrivateObjects.VerifiedMetadata metadata) {
+        if (job.getSourceSha256() == null) {
+            return true;
+        }
+        String checksum = Base64.getEncoder().encodeToString(HexFormat.of().parseHex(job.getSourceSha256()));
+        return checksum.equals(metadata.base64Sha256());
+    }
+
+    private void verifyHeader(PdfExtractionJob job, byte[] header) {
         boolean recognized = switch (job.getFileMetadata().getType()) {
             case PDF -> new String(header, StandardCharsets.ISO_8859_1).contains("%PDF-");
             case HWP -> startsWith(header, HexFormat.of().parseHex("d0cf11e0a1b11ae1"));
             case DOCX, PPTX, HWPX -> startsWith(header, new byte[] {'P', 'K', 3, 4});
         };
         if (!recognized) {
-            throw new BusinessException(INVALID_PDF, "파일 내용이 제출 형식과 일치하지 않습니다.");
+            throw new ReviewOriginalMismatch(INVALID_PDF, "파일 내용이 제출 형식과 일치하지 않습니다.");
         }
     }
 

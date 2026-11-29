@@ -6,7 +6,7 @@ import { fetchPdfExtraction, PdfExtractionApiError } from "@/features/pdf-extrac
 import { fetchPdfReview, updatePdfReviewEntry } from "@/features/pdf-reviews/api";
 import { SidebarSlotProvider, SidebarSlotTarget } from "@/components/producers/sidebar-slot";
 import { PdfReviewWorkbench } from "./pdf-review-workbench";
-import type { ReviewRole } from "@/features/pdf-reviews/types";
+import type { ReviewEntry, ReviewRole } from "@/features/pdf-reviews/types";
 
 const fixtures = vi.hoisted(() => ({
   unauthorized: () => {},
@@ -16,7 +16,7 @@ const fixtures = vi.hoisted(() => ({
   }, ...[1, 2].map(index => ({ id: `pending-${index}`, jobId: `job-${index}`, originalFilename: `지원서-${index}.pdf`,
     title: index === 2 ? "수동 제목" : `지원서-${index}.pdf`, applicantName: null,
     roleId: null, matchStatus: "MATCHED" as const, matchEvidence: "", memo: "", decision: "PENDING" as const,
-  }))] },
+  }))] as ReviewEntry[] },
 }));
 vi.mock("@/features/monitoring/report-error", () => ({ reportError: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/producers/pdf-reviews", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() }));
@@ -32,6 +32,7 @@ vi.mock("@/features/pdf-reviews/use-review-progress", () => ({ useReviewProgress
 vi.mock("@/features/pdf-extractions/api", async original => ({ ...await original<typeof import("@/features/pdf-extractions/api")>(), fetchPdfExtraction: vi.fn() }));
 vi.mock("@/features/pdf-reviews/api", async original => ({ ...await original<typeof import("@/features/pdf-reviews/api")>(), fetchPdfReview: vi.fn(), updatePdfReviewEntry: vi.fn() }));
 
+const defaultEntries = fixtures.review.entries;
 let root: Root;
 let container: HTMLDivElement;
 async function click(text: string) {
@@ -52,6 +53,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   vi.clearAllMocks();
   fixtures.review.roles = [];
+  fixtures.review.entries = defaultEntries;
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   vi.mocked(fetchPdfReview).mockResolvedValue(fixtures.review);
   vi.mocked(fetchPdfExtraction).mockResolvedValue({ jobId: "job", originalFilename: "합성.pdf", size: 1, createdAt: "2026-10-31", uploadedAt: null,
@@ -110,6 +112,47 @@ describe("지원자 카드 목록과 원본 상세", () => {
     expect(document.activeElement).toBe(breadcrumb().querySelector("h1"));
     expect(container.querySelectorAll("article")).toHaveLength(2);
     expect(pager()).toBeNull();
+  });
+
+  it("변환을 건너뛰고 준비된 지원서부터 연 뒤, 변환을 마친 앞번호 지원서로 다음 이동한다", async () => {
+    const base = defaultEntries[1];
+    fixtures.review.entries = [
+      { ...base, id: "office", title: "가나다.docx", originalFilename: "가나다.docx", previewStatus: "PENDING" },
+      { ...base, id: "ready", title: "라마바.pdf", originalFilename: "라마바.pdf", previewStatus: "READY", processingStatus: "ENRICHING" },
+      { ...base, id: "office-ready", title: "사아자.pptx", originalFilename: "사아자.pptx", previewStatus: "READY", processingStatus: "UPLOADING" },
+      { ...base, id: "failed", title: "실패.hwp", originalFilename: "실패.hwp", previewStatus: "FAILED" },
+    ];
+    await act(async () => root.render(<PdfReviewWorkbench />));
+    await click("합성 심사");
+    const progress = () => container.querySelector("[data-pdf-processing-toast]");
+    expect(progress()?.textContent).toContain("변환 중 1건, 변환 완료 1건, 변환 실패 1건");
+    expect(progress()?.querySelector<HTMLProgressElement>("progress")?.value).toBe(2);
+    expect(container.querySelectorAll("article")).toHaveLength(4);
+    await click("심사 시작");
+    expect(breadcrumb().querySelector("h1")?.textContent).toBe("라마바.pdf");
+    await activate(pager()!.querySelector('[aria-label="다음 지원서"]'));
+    expect(breadcrumb().querySelector("h1")?.textContent).toBe("사아자.pptx");
+    expect(pager()?.querySelector<HTMLButtonElement>('[aria-label="다음 지원서"]')?.disabled).toBe(true);
+    fixtures.review.entries = fixtures.review.entries.map(entry => entry.id === "office" ? { ...entry, previewStatus: "READY" } : entry);
+    await act(async () => root.render(<PdfReviewWorkbench />));
+    expect(progress()?.textContent).toContain("변환 중 0건, 변환 완료 2건, 변환 실패 1건");
+    expect(breadcrumb().querySelector("h1")?.textContent).toBe("사아자.pptx");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyN" })));
+    expect(breadcrumb().querySelector("h1")?.textContent).toBe("가나다.docx");
+    expect(pager()?.querySelector<HTMLButtonElement>('[aria-label="다음 지원서"]')?.disabled).toBe(true);
+  });
+
+  it("아직 준비된 PDF가 없으면 심사 시작을 비활성화하고 변환 실패 지원서는 목록에서 직접 연다", async () => {
+    fixtures.review.entries = [
+      { ...defaultEntries[1], title: "업로드.pdf", originalFilename: "업로드.pdf", processingStatus: "UPLOADING", previewStatus: "PENDING" },
+      { ...defaultEntries[2], title: "원본.hwp", originalFilename: "원본.hwp", previewStatus: "FAILED" },
+    ];
+    await act(async () => root.render(<PdfReviewWorkbench />));
+    await click("합성 심사");
+    const start = [...container.querySelectorAll("button")].find(button => button.textContent === "심사 시작");
+    expect(start?.disabled).toBe(true);
+    await activate(container.querySelector('[aria-label="지원서 열기: 원본.hwp"]'));
+    expect(breadcrumb().querySelector("h1")?.textContent).toBe("원본.hwp");
   });
 
   it("경로에서 목록으로 돌아갈 때 메모 저장 실패는 상세와 입력을 보호한다", async () => {

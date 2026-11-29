@@ -7,12 +7,55 @@ import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJob, String> {
 
+    @Query("""
+            select job from PdfExtractionJob job
+            where job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.PDF_REVIEW
+              and job.status = art.yesulin.pdfextraction.domain.PdfExtractionStatus.UPLOADING
+              and job.ownerType = art.yesulin.pdfextraction.domain.PdfExtractionOwnerType.PRODUCER
+              and job.uploadedAt is null and job.deletedAt is null and job.reviewId is not null
+              and job.nextOriginalCheckAt <= :now
+            order by job.nextOriginalCheckAt, job.id
+            """)
+    List<PdfExtractionJob> findDueReviewOriginals(Instant now, Pageable pageable);
+
+    @Transactional
+    @Modifying
+    @Query("""
+            update PdfExtractionJob job set job.nextOriginalCheckAt = :next
+            where job.id = :id and job.nextOriginalCheckAt = :observed
+              and job.uploadedAt is null and job.deletedAt is null
+            """)
+    int deferOriginalCheck(String id, Instant observed, Instant next);
+
+    interface ConversionCheck {
+        String getId();
+        Instant getDueAt();
+    }
+
+    @Query("""
+            select j.id as id, j.nextConversionCheckAt as dueAt from PdfExtractionJob j
+            where j.nextConversionCheckAt <= :now order by j.nextConversionCheckAt, j.id limit 32
+            """)
+    List<ConversionCheck> dueConversions(Instant now);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update PdfExtractionJob j set j.nextConversionCheckAt = :next
+            where j.id = :id and j.nextConversionCheckAt = :observed
+            """)
+    int deferConversion(String id, Instant observed, Instant next);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PdfExtractionJob> findByReviewIdAndSourceSha256(String reviewId, String sourceSha256);
+
+    List<PdfExtractionJob> findByOwnerIdAndReviewIdAndIdIn(long ownerId, String reviewId, List<String> jobIds);
 
     boolean existsByReviewIdAndSourceSha256(String reviewId, String sourceSha256);
 

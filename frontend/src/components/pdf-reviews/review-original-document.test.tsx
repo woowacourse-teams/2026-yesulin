@@ -6,7 +6,7 @@ import { PdfCanvasViewer } from "@/components/pdf-extractions/pdf-canvas-viewer"
 import type { ReviewDetail, ReviewEntry } from "@/features/pdf-reviews/types";
 import { ScreeningBoard } from "./screening-board";
 import { PdfOriginalViewer } from "@/components/pdf-extractions/pdf-original-viewer";
-import { fetchPdfExtraction } from "@/features/pdf-extractions/api";
+import { fetchPdfExtraction, retryDocumentConversion } from "@/features/pdf-extractions/api";
 import type { PdfExtractionJob } from "@/features/pdf-extractions/types";
 import { observeReviewDocumentPreview, trackReviewDocumentDownload } from "@/features/analytics/review-document";
 import { trackProductEvent } from "@/features/analytics/product-analytics";
@@ -14,7 +14,7 @@ import { ReviewOriginalDocument, SOURCE_WAIT_LIMIT, SOURCE_WAIT_MS } from "./rev
 
 vi.mock("@/features/analytics/review-document", () => ({ observeReviewDocumentPreview: vi.fn(), trackReviewDocumentDownload: vi.fn() }));
 vi.mock("@/features/analytics/product-analytics", () => ({ trackProductEvent: vi.fn() }));
-vi.mock("@/features/pdf-extractions/api", () => ({ fetchPdfExtraction: vi.fn() }));
+vi.mock("@/features/pdf-extractions/api", () => ({ fetchPdfExtraction: vi.fn(), retryDocumentConversion: vi.fn() }));
 const { loadPdf } = vi.hoisted(() => ({ loadPdf: vi.fn() }));
 vi.mock("@/features/monitoring/report-error", () => ({ reportError: vi.fn() }));
 vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {}, version: "test", getDocument: loadPdf }));
@@ -43,6 +43,47 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 describe("심사 상세의 원본 다운로드", () => {
+  it("중단된 문서는 기존 작업의 시도 번호로 재요청하고 PDF를 연다", async () => {
+    const interrupted = { ...job(null), originalFilename: "지원서.docx", uploadedAt: "2026-11-29",
+      status: "QUEUED" as const, conversionGeneration: 3, previewStatus: "RETRYABLE" as const };
+    vi.mocked(fetchPdfExtraction).mockResolvedValueOnce(interrupted)
+      .mockResolvedValue({ ...interrupted, sourceUrl: "https://example.test/preview", previewStatus: "READY" });
+    vi.mocked(retryDocumentConversion).mockResolvedValue({ generation: 4, previewStatus: "PENDING" });
+    await open(interrupted.originalFilename);
+    const button = Array.from(container.querySelectorAll("button")).find(item => item.textContent === "다시 변환");
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+    expect(retryDocumentConversion).toHaveBeenCalledWith("synthetic-job", 3);
+    expect(container.querySelector("a")?.href).toBe("https://example.test/preview");
+  });
+
+  it.each(["timeout", "server error"])("열어 둔 지원서의 %s 이후 목록에서 READY가 되면 메모를 유지하고 새 PDF를 연다", async failure => {
+    vi.useFakeTimers();
+    try {
+      const filename = "recover.docx";
+      const entry: ReviewEntry = { id: "entry", jobId: "synthetic-job", originalFilename: filename, applicantName: null,
+        roleId: null, matchStatus: "WAITING", memo: "검토 중", matchEvidence: null, decision: "PENDING" };
+      const pendingJob = { ...job(null), originalFilename: filename, uploadedAt: "2026-11-29", previewStatus: "PENDING" as const };
+      vi.mocked(fetchPdfExtraction).mockResolvedValue(pendingJob);
+      if (failure === "server error") vi.mocked(fetchPdfExtraction).mockRejectedValueOnce(Object.assign(new Error("일시 오류"), { status: 503 }));
+      async function render(status: ReviewEntry["previewStatus"]) {
+        const review: ReviewDetail = { id: "r", title: "검증", createdAt: "", roles: [], entries: [{ ...entry, previewStatus: status }] };
+        await act(async () => root.render(<ScreeningBoard review={review} entries={review.entries} decision="PENDING"
+          focusedId="entry" onFocusChange={vi.fn()} lastDecision={null} onLastDecisionChange={vi.fn()}
+          refreshKey={0} onSaved={vi.fn()} onDirtyChange={vi.fn()} onUnauthorized={unauthorized} navigate={action => action()} />));
+      }
+      await render("PENDING");
+      await act(async () => { await vi.advanceTimersByTimeAsync(SOURCE_WAIT_MS * SOURCE_WAIT_LIMIT); });
+      expect(container.textContent).toContain("미리보기 다시 불러오기");
+      const memo = container.querySelector<HTMLTextAreaElement>("aside textarea");
+      vi.mocked(fetchPdfExtraction).mockResolvedValue({ ...pendingJob, previewStatus: "READY", sourceUrl: "https://example.test/preview.pdf" });
+      await render("READY");
+      expect(container.querySelector("a")?.href).toBe("https://example.test/preview.pdf");
+      expect(container.querySelector("aside textarea")).toBe(memo);
+      expect(memo?.value).toBe("검토 중");
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each(["PENDING", "FAILED", "READY"] as const)("%s 상태에서 내부 메모 바로 위에만 표시하고 권한 상실 시 제거한다", async previewStatus => {
     const filename = "검증.hwp";
     let previewUrl = null;

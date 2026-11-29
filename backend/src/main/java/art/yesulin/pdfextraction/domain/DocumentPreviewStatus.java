@@ -1,5 +1,5 @@
 package art.yesulin.pdfextraction.domain;
 
 public enum DocumentPreviewStatus {
-    PENDING, READY, FAILED
+    PENDING, RUNNING, DELAYED, RETRYABLE, READY, FAILED
 }

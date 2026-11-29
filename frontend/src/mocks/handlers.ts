@@ -52,6 +52,7 @@ const pdfPassthroughPaths = [
   "/api/v1/producer-timetables",
   "/api/v1/producer-timetables/*",
   "/api/v1/pdf-extractions/:jobId/ai-retry",
+  "/api/v1/pdf-extractions/:jobId/conversion-retry",
   "/api/v1/pdf-extractions",
   "/api/v1/pdf-extractions/events",
   "/api/v1/pdf-extractions/*",

@@ -45,6 +45,7 @@ dependencies {
     implementation("io.github.openfeign.querydsl:querydsl-jpa:$querydslVersion")
     implementation("at.favre.lib:bcrypt:0.10.2")
     implementation("software.amazon.awssdk:s3")
+    implementation("software.amazon.awssdk:sqs")
     implementation("software.amazon.awssdk:cloudfront")
     implementation("software.amazon.awssdk:bedrockruntime")
     implementation("software.amazon.awssdk:url-connection-client")
@@ -70,6 +71,7 @@ dependencies {
 }
 
 tasks.withType<Test> {
+    inputs.file("scripts/rearm_document_conversion.sql")
     useJUnitPlatform()
     maxHeapSize = "1g"
     systemProperty("spring.profiles.active", "test")

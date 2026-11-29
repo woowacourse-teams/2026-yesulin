@@ -45,6 +45,12 @@ export async function fetchPdfExtraction(jobId: string, includeResult: boolean |
   return job;
 }
 
+export function retryDocumentConversion(jobId: string, generation: number) {
+  return json<{ generation: number; previewStatus: PdfExtractionJob["previewStatus"] }>(
+    `/${encodeURIComponent(jobId)}/conversion-retry`, { generation },
+  );
+}
+
 export type PdfAiRetryParameters = {
   readonly failedAttempts: number;
   readonly failedAt: number;
