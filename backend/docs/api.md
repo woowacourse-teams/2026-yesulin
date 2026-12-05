@@ -170,6 +170,8 @@ PUT은 `If-None-Match: *`, Content-Length, PDF Content-Type, SHA-256으로 서�
 미리보기 워커는 `POST /internal/v1/pdf-extractions/previews`에
 `{jobId,originalFileKey,originalSha256,status,previewSha256,generation?}`를 보낸다. READY는 64자리 소문자 hex PDF 해시를 요구하고 FAILED는 null을 요구한다.
 서버가 원본 키·해시와 변환본 S3 체크섬·형식·크기를 확인하고 성공 및 동일 재전송은 204, 상충 결과는 409를 반환한다.
+현재보다 낮은 시도 번호에는 `409 PDF_PREVIEW_STALE_ATTEMPT`를 반환한다. 워커는 추출 입력을 게시하지 않고 해당 메시지 처리를 끝낸다.
+현재보다 높은 시도 번호와 같은 시도의 상충 결과에는 기존 `409 PDF_EXTRACTION_RESULT_CONFLICT`를 반환한다.
 FAILED는 원본 식별 정보만 확인한다. 없는 작업이나 삭제된 작업은 404다.
 
 기존 추출 완료 요청은 `{jobId,sourceFileKey,pipelineVersion,result}`다. `sourceFileKey`는 추출한 PDF의 물리 키(`inputs/.../source.pdf`)이고
