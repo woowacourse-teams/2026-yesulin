@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ANALYTICS_READY_EVENT } from "@/features/analytics/consent";
 import { AuditionRequestError } from "@/features/auditions/api-client";
 import { getPost } from "@/features/community/api";
 import type { CommunityEntry } from "@/features/community/types";
@@ -64,6 +65,53 @@ it("표시된 링크로 글을 연 뒤 인증이 바뀌어도 직접 유입을 �
   auth.session = null;
   await render("kakao_openchat");
   expect(landingCalls()).toEqual([["community_openchat_landed"]]);
+});
+
+function signalAnalyticsReady() {
+  window.dispatchEvent(new Event(ANALYTICS_READY_EVENT));
+}
+
+it("처음에 기록하지 못한 유입은 분석이 준비되면 다시 시도한다", async () => {
+  let ready = false;
+  capture.mockImplementation(async event => event !== "community_openchat_landed" || ready);
+  await render("kakao_openchat");
+  expect(landingCalls()).toHaveLength(1);
+
+  ready = true;
+  await act(async () => signalAnalyticsReady());
+  expect(landingCalls()).toHaveLength(2);
+  await act(async () => signalAnalyticsReady());
+  expect(landingCalls()).toHaveLength(2);
+});
+
+it("첫 시도가 끝나기 전에 여러 준비 신호를 받아도 실패한 뒤 한 번만 재시도한다", async () => {
+  const first = Promise.withResolvers<boolean>();
+  capture.mockImplementation(async event => {
+    if (event === "community_openchat_landed" && landingCalls().length === 1) return first.promise;
+    return true;
+  });
+  await render("kakao_openchat");
+  await act(async () => {
+    signalAnalyticsReady();
+    signalAnalyticsReady();
+  });
+  expect(landingCalls()).toHaveLength(1);
+  await act(async () => first.resolve(false));
+  expect(landingCalls()).toHaveLength(2);
+});
+
+it("공유 링크 화면을 떠나면 대기 중이던 재시도를 보내지 않는다", async () => {
+  const first = Promise.withResolvers<boolean>();
+  capture.mockImplementation(async event => {
+    if (event === "community_openchat_landed") return first.promise;
+    return true;
+  });
+  await render("kakao_openchat");
+  await act(async () => signalAnalyticsReady());
+  await render();
+  await act(async () => first.resolve(false));
+  await act(async () => signalAnalyticsReady());
+  expect(landingCalls()).toHaveLength(1);
 });
 
 it.each([{ src: undefined }, { src: "another_source" }, { src: ["kakao_openchat", "another_source"] }])(

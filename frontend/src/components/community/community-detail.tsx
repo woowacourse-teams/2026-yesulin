@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PiArrowLeft, PiChatCircle, PiLink } from "react-icons/pi";
+import { ANALYTICS_READY_EVENT } from "@/features/analytics/consent";
 import { AuditionRequestError } from "@/features/auditions/api-client";
 import { deletePost, getPost } from "@/features/community/api";
 import { trackPostViewed, useTrackOnce, useTrackOpenchatLanding } from "@/features/community/analytics";
@@ -29,7 +30,11 @@ export function CommunityDetail({ id, fromOpenchat }: { readonly id: number; rea
     fromShare={fromShare} onOpenchatViewed={trackOpenchatLanding} />;
 }
 
-type DetailContentProps = { readonly id: number; readonly fromShare: boolean; readonly onOpenchatViewed: () => void };
+type DetailContentProps = {
+  readonly id: number;
+  readonly fromShare: boolean;
+  readonly onOpenchatViewed: (isVisible: () => boolean) => Promise<void>;
+};
 
 function DetailContent({ id, fromShare, onOpenchatViewed }: DetailContentProps) {
   const [post, setPost] = useState<CommunityEntry | null>(null);
@@ -39,7 +44,18 @@ function DetailContent({ id, fromShare, onOpenchatViewed }: DetailContentProps) 
   const toast = useCommunityToast();
   const showEditor = editing && post?.editable;
   useTrackOnce(post !== null, trackPostViewed);
-  useTrackOnce(fromShare && post !== null && !missing && !showEditor, onOpenchatViewed);
+  const openchatVisible = fromShare && post !== null && !missing && !showEditor;
+  useEffect(() => {
+    if (!openchatVisible) return;
+    let active = true;
+    const recordLanding = () => { void onOpenchatViewed(() => active); };
+    window.addEventListener(ANALYTICS_READY_EVENT, recordLanding);
+    recordLanding();
+    return () => {
+      active = false;
+      window.removeEventListener(ANALYTICS_READY_EVENT, recordLanding);
+    };
+  }, [openchatVisible, onOpenchatViewed]);
   const reload = useCallback(async () => {
     try { setPost(await getPost(id)); setError(""); }
     catch (cause) {

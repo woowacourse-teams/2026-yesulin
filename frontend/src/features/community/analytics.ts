@@ -13,11 +13,13 @@ export function trackPostViewed() {
 }
 
 export function useTrackOpenchatLanding() {
-  const tracked = useRef(false);
-  return useCallback(() => {
-    if (tracked.current) return;
-    tracked.current = true;
-    void trackProductEvent("community_openchat_landed");
+  const attempt = useRef<Promise<boolean> | undefined>(undefined);
+  return useCallback(async (isVisible: () => boolean) => {
+    if ((await attempt.current) || !isVisible()) return;
+    attempt.current ??= trackProductEvent("community_openchat_landed").catch(() => false).then(sent => {
+      if (!sent) attempt.current = undefined;
+      return sent;
+    });
   }, []);
 }
 

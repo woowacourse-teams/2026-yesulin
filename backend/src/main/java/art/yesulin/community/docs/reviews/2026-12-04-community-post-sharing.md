@@ -57,3 +57,21 @@
 - `validate-pin.sh --remote`, 개발 배포 입력 검사, 배포 환경 선택 테스트를 통과했다. 운영 수신과 대시보드 게시·수집은 후속 확인이다.
 
 독립 평가 1회. 필수 PASS 3 / FAIL 0 / UNVERIFIED 0 / N/A 0. 후속 운영 확인 UNVERIFIED 1건. 발견 0 / 해결 0 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 0. PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0.
+
+## PR #663 리뷰 후속 검증
+
+| ID | 흐름과 실패 조건 | 기대 결과와 검증 | 필수 |
+| --- | --- | --- | --- |
+| R01 | 공유 유입 첫 기록 실패 후 분석 준비 신호 | 현재 보고 있는 상세 페이지에서 다시 시도하고 성공한 기록은 중복하지 않는다. 페이지 통합 테스트. | 예 |
+| R02 | 분석 준비 신호가 기록 요청과 동시에 도착 | 진행 중인 시도를 기다리고 실패했을 때만 한 번 재시도한다. 지연된 첫 시도와 중복 신호 테스트. | 예 |
+| R03 | 상세 화면을 떠나거나 수집을 거부함 | 화면을 떠난 뒤 대기 중이던 재시도는 생략하며 기존 분석 수집 설정을 따른다. 페이지 이탈과 분석 계약 테스트. | 예 |
+| R04 | 운영 Slack 수신과 PostHog 수집 | 배포 후 실제 연동을 확인한다. | 후속 적용 |
+
+| 사건 ID | 문제 ID | 사건 | 시각 | 근거 |
+| --- | --- | --- | --- | --- |
+| `2026-12-04-community-post-sharing-F02-E01` | `2026-12-04-community-post-sharing-F02` | CONFIRMED | 2026-12-06T00:31:26+09:00 | [PR #663 리뷰](https://github.com/woowacourse-teams/2026-yesulin/pull/663#discussion_r4811703611) 이후 코드에서 `trackProductEvent` 성공 전 방문을 완료 처리함을 확인. P3 / FLOW / INTRODUCED / EXTERNAL. |
+| `2026-12-04-community-post-sharing-F02-E02` | `2026-12-04-community-post-sharing-F02` | FIXED | 2026-12-06T00:36:26+09:00 | 실패한 시도를 해제하고 화면이 유지되면 분석 준비 신호에서 재시도. 이벤트가 성공하면 중복 방지. |
+
+F02의 최초 기록 PR은 #663이다. 발견 시각 2026-12-06T00:31:26+09:00, 해결 시각 2026-12-06T00:36:26+09:00. 프론트 전체 `npm test` 1,310개, 변경 ESLint, Webpack 빌드와 `validate-pin.sh --local` 통과. 추가 회귀 테스트 3개로 실패 후 재시도, 준비 신호 경합, 화면 이탈을 확인했다. 독립 평가 1회 결과 미사용 코드·설정·의존성이나 깨진 링크를 발견하지 않았다.
+
+필수 PASS 3 / FAIL 0 / UNVERIFIED 0 / N/A 0. 기존 운영 미확인 R04 1건. 신규 발견 1 / 해결 1 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 1. PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 1 / 오탐 0.
