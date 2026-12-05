@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import art.yesulin.community.domain.CommunityEntryRepository;
 import art.yesulin.global.exception.BusinessException;
@@ -16,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:community-service;MODE=MySQL;DB_CLOSE_DELAY=-1",
@@ -34,6 +39,12 @@ class CommunityServiceTest {
 
     @Autowired
     private CommunityEntryRepository repository;
+
+    @Autowired
+    private TransactionTemplate transactions;
+
+    @MockitoBean
+    private CommunityPostNotifier notifier;
 
     @Test
     void publishesWithoutAccountAndKeepsOwnershipPrivate() {
@@ -54,9 +65,36 @@ class CommunityServiceTest {
             List<java.util.concurrent.Future<Long>> results = executor.invokeAll(List.of(write, write, write));
             assertEquals(results.get(0).get(), results.get(1).get());
             assertEquals(results.get(1).get(), results.get(2).get());
+            verify(notifier).notifyPublished(new CommunityPostPublishedEvent(results.getFirst().get(), "제목"));
         }
         assertThrows(BusinessException.class, () -> service.createPost(OTHER, requestId, "제목", "본문"));
         assertThrows(BusinessException.class, () -> service.createPost(OWNER, requestId, "변경", "본문"));
+        verifyNoMoreInteractions(notifier);
+    }
+
+    @Test
+    void onlyNotifiesAfterCommitAndDoesNotNotifyForEditsOrComments() {
+        EntryResult post = transactions.execute(status -> {
+            EntryResult created = create();
+            verifyNoInteractions(notifier);
+            return created;
+        });
+        verify(notifier).notifyPublished(new CommunityPostPublishedEvent(post.id(), "제목"));
+        service.editPost(post.id(), OWNER, "수정 제목", "수정 본문");
+        service.createComment(post.id(), OTHER, UUID.randomUUID(), "댓글");
+        service.deletePost(post.id(), OWNER);
+        verifyNoMoreInteractions(notifier);
+    }
+
+    @Test
+    void doesNotNotifyWhenPostCreationRollsBack() {
+        UUID requestId = UUID.randomUUID();
+        transactions.executeWithoutResult(status -> {
+            service.createPost(OWNER, requestId, "제목", "본문");
+            status.setRollbackOnly();
+        });
+        assertTrue(repository.findByRequestKey(requestId.toString()).isEmpty());
+        verifyNoInteractions(notifier);
     }
 
     @Test

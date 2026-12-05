@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { trackProductEvent } from "@/features/analytics/product-analytics";
 import type { CommunityEntry } from "./types";
 
@@ -10,6 +10,17 @@ export function trackListViewed() {
 
 export function trackPostViewed() {
   void trackProductEvent("community_post_viewed");
+}
+
+export function useTrackOpenchatLanding() {
+  const attempt = useRef<Promise<boolean> | undefined>(undefined);
+  return useCallback(async (isVisible: () => boolean) => {
+    if ((await attempt.current) || !isVisible()) return;
+    attempt.current ??= trackProductEvent("community_openchat_landed").catch(() => false).then(sent => {
+      if (!sent) attempt.current = undefined;
+      return sent;
+    });
+  }, []);
 }
 
 export function trackComposeStarted() {

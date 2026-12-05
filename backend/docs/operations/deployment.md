@@ -379,3 +379,15 @@ HTTP 성공 뒤 DB 커밋 실패나 응답 유실에서는 중복 수신될 수 
 
 출시 전에 해당 환경에서 첫 신고 수신, 추가 신고의 무알림, 실패 후 재전송을 확인한다.
 현재 자동 테스트는 외부 전송을 대체하며 실제 Slack 수신을 검증하지 않는다.
+
+## 커뮤니티 새 글 Slack 알림
+
+Slack 앱의 Incoming Webhooks에서 새 글 전용 채널에 웹훅을 추가한다. 발급된 주소를 운영 config의
+SOPS 암호화 `config/server/prod.env`에 `YESULIN_COMMUNITY_POST_SLACK_WEBHOOK_URL`로 넣고 config 버전을 갱신해 배포한다.
+같은 파일의 `YESULIN_COMMUNITY_LINK_BASE_URL`은 운영 프론트 origin인 `https://yesulin.art`로 설정한다.
+개발에서 검증할 때는 `config/server/dev.env`에 개발 채널 웹훅과 개발 사이트 origin을 사용한다.
+
+신규 저장 커밋마다 글 제목과 확인용 상세 링크, `?src=kakao_openchat`이 붙은 복사용 링크를 비동기로 전송한다.
+웹훅이 비어 있으면 발송을 비활성화한다. 이 알림은 발송 이력을 쌓지 않으며, Slack 요청 실패 시
+`COMMUNITY_POST_NOTIFICATION_FAILED`와 글 번호를 기록한다. Webhook 값을 적용한 뒤 등록된 글부터 전송한다.
+보낼 테스트 글을 한 건 등록해 두 링크의 주소와 채널 수신을 확인한다.

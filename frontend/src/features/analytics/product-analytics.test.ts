@@ -25,6 +25,21 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("PostHog 수집 경계", () => {
+  it("커뮤니티 카톡 유입은 환경·내부 구분만 적용하며 분석 거부를 존중한다", async () => {
+    window.history.replaceState(null, "", "/community/7?src=kakao_openchat");
+    localStorage.setItem("yesulin:analytics-internal:v1", "true");
+    const { trackProductEvent } = await import("./product-analytics");
+    expect(await trackProductEvent("community_openchat_landed")).toBe(true);
+    expect(sdk.capture.mock.calls).toEqual([["community_openchat_landed", {
+      acquisition_channel: "openchat", attribution_version: 1, environment: "development",
+      internal: true, actor: "anonymous", test_object: false, schema_version: 1,
+    }]]);
+
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    expect(await trackProductEvent("community_openchat_landed")).toBe(false);
+    expect(sdk.capture.mock.calls).toHaveLength(1);
+  });
+
   it("인스타그램 프로필 주소로 도착하면 초기화 중 페이지를 이동해도 한 번만 기록한다", async () => {
     window.history.replaceState(null, "", "/?src=instagram&fbclid=private");
     localStorage.setItem("yesulin:analytics-internal:v1", "true");
