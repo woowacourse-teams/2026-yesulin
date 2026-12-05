@@ -16,6 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ public class CommunityService {
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final CommunityLikeService likes;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public CommunityPage posts(long before) {
@@ -156,9 +158,15 @@ public class CommunityService {
                                           UUID requestId, PostContent content) {
         return repository.findByRequestKey(requestId.toString())
                 .map(entry -> replayPost(entry, owner, mode, content))
-                .orElseGet(() -> result(repository.saveAndFlush(
-                        CommunityEntry.post(owner, requestId, content, clock.instant())
-                                .authoredBy(member, mode)), owner));
+                .orElseGet(() -> addPost(owner, member, mode, requestId, content));
+    }
+
+    private EntryResult addPost(String owner, Long member, CommunityAuthorMode mode, UUID requestId,
+                                PostContent content) {
+        CommunityEntry post = repository.saveAndFlush(
+                CommunityEntry.post(owner, requestId, content, clock.instant()).authoredBy(member, mode));
+        events.publishEvent(new CommunityPostPublishedEvent(post.getId(), post.getTitle()));
+        return result(post, owner);
     }
 
     private EntryResult replayPost(String owner, CommunityAuthorMode mode, UUID requestId, PostContent content) {
