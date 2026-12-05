@@ -35,14 +35,14 @@ def encoded_digest(digest):
     return base64.b64encode(bytes.fromhex(digest)).decode('ascii')
 
 
-def deleted_response(exc):
-    if exc.code != 404:
+def matches_error(exc, status, code):
+    if exc.code != status:
         return False
     try:
         data = json.loads(exc.read(2048))
     except (UnicodeError, ValueError):
         return False
-    return isinstance(data, dict) and data.get('code') == 'PDF_EXTRACTION_NOT_FOUND'
+    return isinstance(data, dict) and data.get('code') == code
 
 
 class Transfers:
@@ -74,7 +74,7 @@ class Transfers:
                 return self.read_grant(response, operation)
         except error.HTTPError as exc:
             with exc:
-                if deleted_response(exc):
+                if matches_error(exc, 404, 'PDF_EXTRACTION_NOT_FOUND'):
                     raise DeletedJob() from None
                 raise RuntimeError(f'PREVIEW_TRANSFER_HTTP_{exc.code}') from None
         except (OSError, HTTPException, ValueError):
