@@ -18,7 +18,7 @@
 - C3·C4 PASS. Python 워커 테스트 37개 통과. `test_stale_completion_acknowledges_message_without_publishing_or_signalling`에서 READY·FAILED 모두 실패 메시지 0건, 추출 입력 게시와 후속 신호 0건을 확인했다. 일반 충돌, 손상된 JSON, 일시 오류는 SQS 실패 목록에 남았다.
 - 독립 평가 1회. 별도 에이전트가 서버의 작업 잠금, 오류 응답의 HTTP 상태·코드 조합, 워커의 게시 분기, 구버전 호환, 미사용 변경과 문서 링크를 대조했다. 추가로 발견한 문제는 없다. 구버전 워커는 새 409를 받으면 기존처럼 재시도할 수 있다. 실제 AWS 배포·실행은 이번 검증 범위 밖이다.
 
-작업 ID `2026-12-06-pdf-stale-preview-callback`, 평가일 2026-12-06. 필수 PASS 4 / FAIL 0 / UNVERIFIED 0. 최초 기록 PR PENDING.
+작업 ID `2026-12-06-pdf-stale-preview-callback`, 평가일 2026-12-06. 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 0. 최초 기록 [PR #664](https://github.com/woowacourse-teams/2026-yesulin/pull/664).
 
 | 문제 ID | 발견·해결 시각 (KST) | 근거 및 조치 |
 | --- | --- | --- |
