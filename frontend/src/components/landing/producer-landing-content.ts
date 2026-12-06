@@ -19,13 +19,11 @@ export const kimHarinShots = [
   "/images/applicants/kim-harin-extra-2.jpg",
 ];
 
-export const PRODUCER_STATS_AS_OF = "2026.11.05";
-
 export const producerStats = [
-  { value: "3,900+", label: "배우들의 공고 조회" },
-  { value: "240+", label: "공고를 받아 보는 오픈채팅 배우" },
-  { value: "40+", label: "함께하는 공연사" },
-  { value: "160+", label: "올라온 오디션 공고" },
+  { value: 8000, unit: "회", label: "30일간 공고 상세 조회" },
+  { value: 700, unit: "명", label: "오픈채팅 배우" },
+  { value: 100, unit: "곳", label: "함께하는 공연사" },
+  { value: 260, unit: "건", label: "누적 공개 공고" },
 ];
 
 export const producerPerks = [

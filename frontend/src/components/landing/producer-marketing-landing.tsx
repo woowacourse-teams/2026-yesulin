@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import { TrackedLoginLink } from "@/components/analytics/tracked-login-link";
 import { NotebookFooter, NotebookHeader } from "./notebook-site-layout";
 import { ProducerFlowTabs } from "./producer-flow-tabs";
-import { betaIncludes, PRODUCER_KAKAO_CHAT_URL, PRODUCER_STATS_AS_OF, producerFaqs, producerPerks, producerStats, sampleApplicants } from "./producer-landing-content";
+import { betaIncludes, PRODUCER_KAKAO_CHAT_URL, producerFaqs, producerPerks, sampleApplicants } from "./producer-landing-content";
 import { ApplicantRow, Pill } from "./producer-landing-parts";
 import { ProducerPosterWall } from "./producer-poster-wall";
+import { ProducerStats } from "./producer-stats";
 import styles from "./producer-landing.module.css";
 
 export function ProducerMarketingLanding() {
@@ -15,7 +16,7 @@ export function ProducerMarketingLanding() {
     <NotebookHeader service="producer" />
     <main id="main">
       <Hero />
-      <Stats />
+      <ProducerStats />
       <Section id="flow" headingId="producer-flow" title="공고 한 번이면, 캐스팅까지" tinted><ProducerFlowTabs /></Section>
       <Section headingId="producer-perks" title="제일 오래 걸리던 일부터 줄였어요"><Perks /></Section>
       <Section headingId="producer-posters" title="예술in에 올라온 공연들" tinted><ProducerPosterWall /></Section>
@@ -59,13 +60,6 @@ function HeroCards() {
       <dl className={styles.facts}><dt>이름</dt><dd>이서연</dd><dt>나이</dt><dd>만 25세</dd><dt>경력</dt><dd>「여름 정원」 외 1건</dd></dl>
     </div>
   </div>;
-}
-
-function Stats() {
-  return <section className={styles.stats} aria-label="예술in 숫자"><div className={styles.wrap}>
-    <div className={styles.statGrid}>{producerStats.map((stat) => <div key={stat.label} className={styles.stat}><b>{stat.value}</b><span>{stat.label}</span></div>)}</div>
-    <p className={styles.asOf}>{PRODUCER_STATS_AS_OF} 기준</p>
-  </div></section>;
 }
 
 type SectionProps = { id?: string; headingId: string; title: string; tinted?: boolean; children: ReactNode };

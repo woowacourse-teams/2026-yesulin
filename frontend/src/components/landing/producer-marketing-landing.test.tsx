@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ProducerMarketingLanding } from "./producer-marketing-landing";
+import { producerStats } from "./producer-landing-content";
 
 vi.mock("./notebook-site-layout", () => ({ NotebookHeader: () => null, NotebookFooter: () => null }));
 
@@ -40,8 +41,14 @@ describe("공연사 서비스 랜딩", () => {
     expect(html).toContain("포스터 움직임 멈추기");
   });
 
-  it("문구를 가운데 점으로 이어 붙이지 않고 같은 숫자를 반복하지 않는다", () => {
+  it("조회 수를 먼저 표시하고 하단 설명 없이 각 지표의 최종 수를 제공한다", () => {
+    expect(html).toContain("30일간 공고 상세 조회");
+    expect(html).not.toContain("조회 기간");
     expect(html).not.toContain(" · ");
-    expect(html.match(/240\+/g)).toHaveLength(1);
+    for (const { label, value } of producerStats) {
+      expect(html).toContain(label);
+      expect(html).toContain(value.toLocaleString("ko-KR") + "+");
+    }
+    expect(html.indexOf("8,000+")).toBeLessThan(html.indexOf("700+"));
   });
 });
