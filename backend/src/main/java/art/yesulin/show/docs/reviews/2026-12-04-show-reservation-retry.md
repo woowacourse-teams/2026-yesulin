@@ -39,7 +39,7 @@
 
 - 평가표 v1. 필수 PASS 6 / FAIL 0 / UNVERIFIED 0 / N/A 0. 선택 미확인 1.
 - 발견 1 / 해결 1 / 미해결 0. P0 0 / P1 0 / P2 1 / P3 0. PRECHECK 1 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0, 오탐 0.
-- 최초 PR 연결은 PENDING이다.
+- 최초 기록 PR은 [#665](https://github.com/woowacourse-teams/2026-yesulin/pull/665)이다.
 
 | 문제 ID | 심각도·유형·유입 | 발견 경로 | 상태 | 근거 |
 | --- | --- | --- | --- | --- |
