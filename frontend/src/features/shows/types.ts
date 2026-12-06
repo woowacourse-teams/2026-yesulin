@@ -90,6 +90,7 @@ export type PublicShow = {
 };
 
 export type CreateReservation = {
+  readonly requestId?: string;
   readonly bookerName: string;
   readonly bookerPhone: string;
   readonly ticketCount: number;
@@ -108,6 +109,8 @@ export type ReservationReceipt = {
 export const RESERVATION_ERROR_CODES = {
   invalidInput: "RESERVATION_INVALID_INPUT",
   duplicate: "RESERVATION_DUPLICATE",
+  requestMismatch: "RESERVATION_REQUEST_MISMATCH",
+  requestCanceled: "RESERVATION_REQUEST_CANCELED",
   showNotFound: "SHOW_NOT_FOUND",
   sessionNotFound: "SHOW_SESSION_NOT_FOUND",
   showNotOpen: "SHOW_NOT_OPEN",

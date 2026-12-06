@@ -3,6 +3,7 @@ import { trackProductEvent } from "@/features/analytics/product-analytics";
 import type { CreateReservation, PublicShow, PublicShowSummary, ReservationReceipt } from "./types";
 
 const PUBLIC_SHOWS_PATH = "/v1/public/shows";
+const RESERVATION_RESPONSE_TIMEOUT_MS = 15_000;
 
 export async function getPublicShows(): Promise<readonly PublicShowSummary[]> {
   const response = await request<{ readonly shows: readonly PublicShowSummary[] }>(PUBLIC_SHOWS_PATH);
@@ -29,7 +30,9 @@ export function createReservation(
     `${PUBLIC_SHOWS_PATH}/${encodeURIComponent(showId)}/sessions/${sessionId}/reservations`,
     {
       method: "POST",
+      signal: AbortSignal.timeout(RESERVATION_RESPONSE_TIMEOUT_MS),
       body: JSON.stringify({
+        requestId: input.requestId,
         bookerName: input.bookerName.trim(),
         bookerPhone: input.bookerPhone.trim(),
         ticketCount: input.ticketCount,

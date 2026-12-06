@@ -61,6 +61,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     boolean existsBySessionIdAndBookerPhoneAndStatus(long sessionId, String phone, ReservationStatus status);
 
+    Optional<Reservation> findBySessionIdAndRequestKey(long sessionId, String requestKey);
+
     boolean existsByCode(String code);
 
     boolean existsBySessionIdIn(Collection<Long> sessionIds);

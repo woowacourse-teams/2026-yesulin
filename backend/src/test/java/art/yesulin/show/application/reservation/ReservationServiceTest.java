@@ -30,6 +30,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -41,6 +42,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -120,6 +122,80 @@ class ReservationServiceTest {
         assertEquals(ShowTestFixture.STARTS_AT, receipt.startsAt());
         assertEquals(4, reservationRepository.sumTicketCountBySessionIdAndStatus(
                 session.getId(), ReservationStatus.CONFIRMED));
+    }
+
+    @Test
+    @DisplayName("첫 성공 응답을 잃어도 같은 요청에서 예매번호를 다시 받는다")
+    void recoversReceiptAfterLostResponse() {
+        Show show = fixture.openShow(OWNER_ID, 1);
+        long sessionId = fixture.firstSession(show).getId();
+        ReserveCommand request = keyedCommand(UUID.randomUUID(), 1);
+
+        reservationService.reserve(show.getPublicId(), sessionId, request);
+        Reservation confirmed = reservationRepository.findAllBySessionIdOrderByCreatedAtAscIdAsc(sessionId).getFirst();
+        ReservationReceiptResult recovered = reservationService.reserve(show.getPublicId(), sessionId, request);
+
+        assertEquals(confirmed.getCode(), recovered.code());
+        assertEquals(1,
+                reservationRepository.sumTicketCountBySessionIdAndStatus(sessionId, ReservationStatus.CONFIRMED));
+        assertEquals(1, eventLogs.list.size());
+        assertEquals("RESERVATION_CONFIRMED", keyValues(eventLogs.list.getFirst()).get("event"));
+    }
+
+    @Test
+    @DisplayName("같은 요청을 동시에 보내도 마지막 한 자리에서 동일한 영수증을 받는다")
+    void concurrentRetriesShareLastSeatAndReceipt() throws Exception {
+        Show show = fixture.openShow(OWNER_ID, 1);
+        long sessionId = fixture.firstSession(show).getId();
+        ReserveCommand request = keyedCommand(UUID.randomUUID(), 1);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<ReservationReceiptResult> first = executor.submit(retry(start, show, sessionId, request));
+            Future<ReservationReceiptResult> second = executor.submit(retry(start, show, sessionId, request));
+            start.countDown();
+            assertEquals(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS));
+        }
+
+        assertEquals(1, reservationRepository.findAllBySessionIdOrderByCreatedAtAscIdAsc(sessionId).size());
+    }
+
+    @Test
+    @DisplayName("원래 입력이 같은 요청은 마감 후에도 운영자가 바꾼 매수로 조회된다")
+    void replaysAfterCloseWithCurrentTicketCount() {
+        Show show = fixture.openShow(OWNER_ID, 3);
+        long sessionId = fixture.firstSession(show).getId();
+        ReserveCommand request = keyedCommand(UUID.randomUUID(), 1);
+        final var first = reservationService.reserve(show.getPublicId(), sessionId, request);
+        reservationService.changeTicketCount(OWNER_ID, latestReservationId(), 2);
+        show.close();
+        showRepository.saveAndFlush(show);
+
+        var recovered = reservationService.reserve(show.getPublicId(), sessionId, request);
+        assertEquals(first.code(), recovered.code());
+        assertEquals(2, recovered.ticketCount());
+        assertCode(ReservationErrorCode.REQUEST_MISMATCH, () -> reservationService.reserve(
+                show.getPublicId(), sessionId, keyedCommand(request.requestId(), 2)));
+    }
+
+    @Test
+    @DisplayName("다른 예매자의 입력은 재시도로 인정하지 않고 취소된 예매는 다시 확정하지 않는다")
+    void rejectsChangedInputAndDoesNotReopenCanceledRequest() {
+        Show show = fixture.openShow(OWNER_ID, 2);
+        long sessionId = fixture.firstSession(show).getId();
+        ReserveCommand request = keyedCommand(UUID.randomUUID(), 1);
+        final var first = reservationService.reserve(show.getPublicId(), sessionId, request);
+        var changed = new ReserveCommand("다른 관객", "010-1111-2222", 1, true, request.requestId());
+        assertCode(ReservationErrorCode.REQUEST_MISMATCH,
+                () -> reservationService.reserve(show.getPublicId(), sessionId, changed));
+
+        reservationService.cancel(OWNER_ID, latestReservationId());
+        assertCode(ReservationErrorCode.REQUEST_CANCELED,
+                () -> reservationService.reserve(show.getPublicId(), sessionId, request));
+        var second = reservationService.reserve(show.getPublicId(), sessionId, keyedCommand(UUID.randomUUID(), 1));
+        assertFalse(first.code().equals(second.code()));
+        assertEquals(1,
+                reservationRepository.sumTicketCountBySessionIdAndStatus(sessionId, ReservationStatus.CONFIRMED));
     }
 
     @Test
@@ -493,6 +569,19 @@ class ReservationServiceTest {
 
     private static ReserveCommand command(String phone, int ticketCount) {
         return new ReserveCommand("홍길동", phone, ticketCount, true);
+    }
+
+    private static ReserveCommand keyedCommand(UUID requestId, int ticketCount) {
+        return new ReserveCommand("홍길동", "010-1111-2222", ticketCount, true, requestId);
+    }
+
+    private Callable<ReservationReceiptResult> retry(
+            CountDownLatch start, Show show, long sessionId, ReserveCommand request
+    ) {
+        return () -> {
+            awaitQuietly(start);
+            return reservationService.reserve(show.getPublicId(), sessionId, request);
+        };
     }
 
     private static Map<String, Object> keyValues(ILoggingEvent log) {

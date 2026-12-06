@@ -732,7 +732,7 @@ false로 바꿔도 종료일과 정원 조건을 다시 검사한다. 변경은 
 | GET | `/api/v1/public/shows` | 공개 | 없음 | `200 PublicShowListResponse` |
 | GET | `/api/v1/public/shows/{showId}` | 공개 | 없음 | `200 PublicShowResponse` |
 | POST | `/api/v1/public/shows/{showId}/external-reservation-visits` | 공개 | 없음 | `204` |
-| POST | `/api/v1/public/shows/{showId}/sessions/{sessionId}/reservations` | 공개 | `CreateReservationRequest(bookerName, bookerPhone, ticketCount, privacyAgreed)` | `201 ReservationReceiptResult` |
+| POST | `/api/v1/public/shows/{showId}/sessions/{sessionId}/reservations` | 공개 | `CreateReservationRequest(bookerName, bookerPhone, ticketCount, privacyAgreed, requestId?)` | `201 ReservationReceiptResult`, `Cache-Control: no-store` |
 | GET | `/api/v1/shows` | Active Producer | 없음 | `200 ProducerShowListResponse` |
 | POST | `/api/v1/shows` | Active Producer | `SaveShowRequest` | `201 ProducerShowResponse`, `Location` |
 | GET | `/api/v1/shows/{showId}` | Active Producer | 없음 | `200 ProducerShowResponse` |
@@ -790,7 +790,10 @@ false로 바꿔도 종료일과 정원 조건을 다시 검사한다. 변경은 
 예매는 1~10매, 휴대폰 `010-1234-5678` 형식, 개인정보 수집·이용 동의가 필요하다. 서버는 회차 행을 잠근 뒤
 같은 회차의 같은 휴대폰 확정 예매(`409 RESERVATION_DUPLICATE`)와 시작 시각 경과(`409 SHOW_SESSION_BOOKING_CLOSED`),
 잔여석 부족(`409 SHOW_SESSION_NOT_ENOUGH_SEATS`)을 확인한다. 응답의 `code`는 8자리 예매번호다.
-취소된 예매는 같은 번호로 다시 예매할 수 있다.
+`requestId`는 관객이 새 예매 시도에 생성하는 임의 UUID v4다. 응답을 못 받으면 같은 회차와 입력에 같은 값을 보낸다.
+확정된 재요청은 `201`과 기존 예매번호를 반환한다. 같은 요청 번호로 이름·전화·최초 매수를 바꾸면 `409 RESERVATION_REQUEST_MISMATCH`,
+이미 취소됐으면 `409 RESERVATION_REQUEST_CANCELED`이다. 요청 번호를 생략하면 기존 중복 처리 방식을 따른다. 취소 뒤 새 예매는
+새 요청 번호로 시작한다. 복구한 응답의 회차 시각과 매수는 현재 예매의 값이다.
 
 관객 본인 취소는 없다. 기획사가 전화 요청을 받아 `cancellation`으로 취소하며 이미 취소된 예매는 그대로 반환한다.
 `ticket-count`는 확정 예매의 매수를 1~10매로 바꾼다. 회차 행을 잠그고 정원을 넘으면 `409 SHOW_SESSION_NOT_ENOUGH_SEATS`,
