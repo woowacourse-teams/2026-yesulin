@@ -23,3 +23,5 @@
 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 0. 운영 후속 미확인 범위 1건.
 신규 발견 1 / 해결 1 / 미해결 0 / P0 0 / P1 0 / P2 1 / P3 0.
 PRECHECK 1 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0.
+
+최초 기록 PR은 [#666](https://github.com/woowacourse-teams/2026-yesulin/pull/666)이다. F01-E01의 발견 시각과 판정은 이전 행대로 유지한다.
