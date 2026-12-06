@@ -65,6 +65,8 @@ type MockReservation = {
   bookerName: string;
   bookerPhone: string;
   ticketCount: number;
+  requestKey?: string;
+  requestedTicketCount?: number;
   status: ReservationStatus;
   memo: string;
   createdAt: string;
@@ -72,6 +74,7 @@ type MockReservation = {
 };
 
 const PHONE_PATTERN = /^\d{3}-\d{4}-\d{4}$/;
+const RESERVATION_REQUEST_ID = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 const INQUIRY_PHONE_PATTERN = /^\d{2,4}-\d{3,4}(-\d{4})?$/;
 const CODE_CHARACTERS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const KST_OFFSET_HOURS = 9;
@@ -829,6 +832,24 @@ function showManagementRoutes(scope: ManagementScope) {
   ];
 }
 
+function recoverReservationReceipt(reservation: MockReservation, body: CreateReservation, show: MockShow, session: MockSession) {
+  if (reservation.bookerName !== body.bookerName.trim() || reservation.bookerPhone !== body.bookerPhone.trim()
+    || reservation.requestedTicketCount !== body.ticketCount) {
+    return apiError(409, "RESERVATION_REQUEST_MISMATCH", "같은 예매 요청 번호로 입력 내용을 바꿀 수 없습니다.");
+  }
+  if (reservation.status === "CANCELED") {
+    return apiError(409, "RESERVATION_REQUEST_CANCELED", "취소된 예매입니다. 새로 예매해 주세요.");
+  }
+  return reservationReceipt(reservation, show, session);
+}
+
+function reservationReceipt(reservation: MockReservation, show: MockShow, session: MockSession) {
+  return HttpResponse.json({
+    code: reservation.code, showTitle: show.title, startsAt: session.startsAt,
+    ticketCount: reservation.ticketCount, bookerName: reservation.bookerName,
+  }, { status: 201, headers: { "Cache-Control": "no-store" } });
+}
+
 export const showHandlers = [
   http.get("/api/v1/public/shows", async () => {
     await delay(200);
@@ -863,7 +884,6 @@ export const showHandlers = [
     if (!show || show.hidden || show.status === "DRAFT") return showNotFound();
     const session = sessions.find((item) => item.id === Number(params.sessionId));
     if (!session || session.showId !== show.id) return sessionNotFound();
-    if (show.status !== "OPEN") return apiError(409, "SHOW_NOT_OPEN", "예매 중인 공연이 아닙니다.");
     if (show.externalReservationUrl) {
       return apiError(409, "SHOW_EXTERNAL_RESERVATION", "이 공연은 외부 예매 페이지에서 예매할 수 있습니다.");
     }
@@ -877,6 +897,13 @@ export const showHandlers = [
       || body.ticketCount > MAX_TICKETS_PER_RESERVATION) {
       return invalidReservation("한 번에 1매 이상 10매 이하로 예매해 주세요.");
     }
+    if (body.requestId != null && (typeof body.requestId !== "string" || !RESERVATION_REQUEST_ID.test(body.requestId))) {
+      return invalidReservation("예매 요청 번호 형식이 올바르지 않습니다.");
+    }
+    const requestKey = body.requestId?.toLowerCase();
+    const previous = reservations.find((item) => requestKey && item.sessionId === session.id && item.requestKey === requestKey);
+    if (previous) return recoverReservationReceipt(previous, body, show, session);
+    if (show.status !== "OPEN") return apiError(409, "SHOW_NOT_OPEN", "예매 중인 공연이 아닙니다.");
     if (reservations.some((item) => item.sessionId === session.id && item.bookerPhone === bookerPhone
       && item.status === "CONFIRMED")) {
       return apiError(409, "RESERVATION_DUPLICATE", "이 휴대폰 번호로 이미 예매한 회차입니다.");
@@ -893,6 +920,8 @@ export const showHandlers = [
       bookerName,
       bookerPhone,
       ticketCount: body.ticketCount,
+      requestKey,
+      requestedTicketCount: body.ticketCount,
       status: "CONFIRMED",
       memo: "",
       createdAt: new Date().toISOString(),
@@ -900,13 +929,7 @@ export const showHandlers = [
     };
     nextReservationId += 1;
     reservations.push(reservation);
-    return HttpResponse.json({
-      code: reservation.code,
-      showTitle: show.title,
-      startsAt: session.startsAt,
-      ticketCount: reservation.ticketCount,
-      bookerName: reservation.bookerName,
-    }, { status: 201 });
+    return reservationReceipt(reservation, show, session);
   }),
 
   ...showManagementRoutes(producerScope),

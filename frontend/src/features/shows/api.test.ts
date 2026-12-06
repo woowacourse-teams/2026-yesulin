@@ -29,6 +29,7 @@ describe("public show API", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await createReservation("show 1", 7, {
+      requestId: "24cd89c0-c5d3-4e58-87e2-0843df8d7d02",
       bookerName: " 홍길동 ",
       bookerPhone: "010-1234-5678 ",
       ticketCount: 2,
@@ -38,6 +39,7 @@ describe("public show API", () => {
     const reservationCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/reservations"));
     expect(reservationCall?.[0]).toBe("/api/v1/public/shows/show%201/sessions/7/reservations");
     expect(JSON.parse(String(reservationCall?.[1].body))).toEqual({
+      requestId: "24cd89c0-c5d3-4e58-87e2-0843df8d7d02",
       bookerName: "홍길동",
       bookerPhone: "010-1234-5678",
       ticketCount: 2,
