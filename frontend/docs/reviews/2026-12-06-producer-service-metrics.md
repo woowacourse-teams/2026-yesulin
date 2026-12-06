@@ -53,3 +53,8 @@ PRECHECK 0 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. �
 
 필수 PASS 2 / FAIL 0 / UNVERIFIED 0 / N/A 0. 신규 발견 0 / 해결 0 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 0.
 PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 신규 문제 ID와 상태 사건 이력이 없다.
+
+## PR 연결
+
+이 파일에 기록한 두 작업과 문제 F01의 최초 기록 PR은 [#668](https://github.com/woowacourse-teams/2026-yesulin/pull/668)이다. 발견·해결 시각과 판정은 기존 이력을 따른다.
+PR 등록 직전 최종 코드의 프론트 전체 Vitest 1,315개와 변경 파일 ESLint를 통과했다.
