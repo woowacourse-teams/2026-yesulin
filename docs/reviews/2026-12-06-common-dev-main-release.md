@@ -25,3 +25,18 @@
 PRECHECK 1 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0.
 
 최초 기록 PR은 [#666](https://github.com/woowacourse-teams/2026-yesulin/pull/666)이다. F01-E01의 발견 시각과 판정은 이전 행대로 유지한다.
+
+## #668 병합 후 릴리스 갱신
+
+평가일 2026-12-06 · 공통 릴리스 v1 · [PR #666](https://github.com/woowacourse-teams/2026-yesulin/pull/666).
+
+기존 릴리스 `db53b429`에 소개 페이지 PR [#668](https://github.com/woowacourse-teams/2026-yesulin/pull/668)이 병합된 `dev` `22c2ffcc`를 통합했다. 공고 조회·배우·공연사·공개 공고 지표, 집계 날짜와 카운트업이 추가됐다.
+
+| ID | 흐름과 실패 조건 | 기대 결과와 검증 | 판정 |
+| --- | --- | --- | --- |
+| R05 | 소개 페이지 추가 과정에서 기존 릴리스 변경 유실 또는 원치 않는 변경 유입 | 기존 릴리스와 최신 dev를 충돌 없이 통합했다. 검증 기록 추가 전 스테이징 트리는 자동 병합 결과와 같았고 이전 릴리스 대비 파일 7개가 #668과 일치했다. | PASS |
+| R06 | 새 앱 커밋과 운영 config 고정값 불일치 | 버전 파일, gitlink와 config 체크아웃 모두 `9f661a2`다. 로컬 핀, 실제 운영 암호화 파일을 사용한 배포 입력 검사와 환경 선택 테스트가 통과했다. | PASS |
+| R07 | 소개 페이지 빌드 또는 기존 릴리스 동작 회귀 | 프론트엔드 Vitest 1,330개, 소개 페이지 변경 파일의 ESLint, Webpack 운영 빌드와 변경점 검사가 통과했다. 빌드된 소개 페이지의 제목·날짜·지표를 확인했다. 독립 평가에서 미사용 코드나 의존성, 관련 없는 변경을 발견하지 않았다. | PASS |
+
+독립 평가 1회 완료. 필수 PASS 3 / FAIL 0 / UNVERIFIED 0 / N/A 0. 신규 발견 0 / 해결 0 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 0.
+PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 운영 배포와 실제 Slack 수신·PostHog 집계는 후속 확인 범위다.
