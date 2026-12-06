@@ -249,6 +249,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
     insights: [
       trend("익명게시판을 둘러본 사람은 몇 명인가요?", "community_list_viewed", "목록을 정상적으로 불러온 주간 고유 사용자입니다. 공유 링크로 글에 바로 들어온 사람은 글 조회 차트에서 봅니다."),
       trend("글을 읽은 사람은 몇 명인가요?", "community_post_viewed", "글 상세를 정상적으로 불러온 주간 고유 사용자입니다. 같은 사람이 여러 글을 읽어도 한 명입니다."),
+      trend("카카오톡 공유 링크로 몇 명이 들어왔나요?", "community_openchat_landed", "카카오톡용 공유 링크로 열어 상세를 정상적으로 본 주간 고유 사용자입니다. 같은 링크를 다른 곳에 공유한 방문도 포함됩니다. 새 이벤트 배포 이후부터 집계합니다."),
       { name: "글쓰기를 시작한 사람 중 몇 명이 올리나요?", description: "배우 로그인 후 작성 화면 진입부터 1일 이내 작성 성공(metric_version=2). 이전 비회원 작성 퍼널과 분리합니다. 글 수정은 제외합니다. 화면을 여러 번 열면 첫 진입 기준입니다.", query: {
         kind: "FunnelsQuery", properties, dateRange: { date_from: "-28d" },
         series: [{ kind: "EventsNode", event: "community_compose_started", properties: [{ key: "metric_version", value: 2, operator: "exact", type: "event" }] }, { kind: "EventsNode", event: "community_post_created", properties: [{ key: "metric_version", value: 2, operator: "exact", type: "event" }] }],

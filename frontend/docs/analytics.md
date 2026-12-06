@@ -105,6 +105,7 @@ PostHog 수집 항목·미국 리전·거부 방법은 `/privacy/analytics`의 �
 | `review_active_time` | 지원자별 누적 검토 시간 조각. 다른 탭·포커스 이탈·2분 무조작 제외 |
 | `review_progress` | PDF 심사 상세의 전체 대상·미검토 이외 판정 수, 마지막 관측 시각과 함께 표시 |
 | `community_list_viewed`, `community_post_viewed` | 익명게시판 목록·글 상세를 정상적으로 불러옴. 화면 진입마다 한 번 |
+| `community_openchat_landed` | 카카오톡 공유용 표시 주소로 열어 커뮤니티 글 상세가 표시됨. 글 화면 진입마다 한 번 |
 | `community_compose_started`, `community_post_created` | 배우 로그인 후 새 글 작성 화면 진입, 새 글 작성 API 성공. 글 수정은 제외 |
 | `community_compose_abandoned` | 새 글에 내용을 쓴 뒤 올리지 않고 다른 화면으로 이동. 탭 닫기·새로고침은 빠질 수 있음 |
 | `community_comment_created` | 댓글 작성 API 성공. 댓글 수정 제외 |
@@ -135,6 +136,17 @@ PDF 추출은 브라우저에서 결과를 관측한 작업에 한정된다. 전
 심사 시간은 포커스와 상호작용 기반 근사치이며 주의 집중을 보장하지 않는다. 여러 날·재열람은 합산하고,
 여러 심사위원이면 인시 합계다. 화면을 켜 둔 채 읽기·영상 시청을 하는 경우 2분 뒤부터 과소 집계될 수 있다.
 시간은 참고용이다. 기본 조작 부담·저장 성공과 함께 읽으며 실제 전체 소요 시간이나 단축 성과로 해석하지 않는다.
+
+### 커뮤니티 카카오톡 공유 링크
+
+Slack 알림의 복사용 주소는 `https://yesulin.art/community/123?src=kakao_openchat` 형식이다. 해당 주소에서
+상세 조회에 성공해 글이 표시되면 `community_openchat_landed` 수집을 시도한다. 첫 시도가 실패하면 같은 상세 화면에
+머무는 동안 분석 준비 신호를 받았을 때 다시 시도한다. 한 번 기록된 방문은 인증 상태가 바뀌거나 같은 글을 다시 불러와도
+중복으로 보내지 않는다. 분석 거부와 운영/개발 수집 설정은 기존 공통 계약을 따른다.
+
+`05 익명게시판`의 `카카오톡 공유 링크로 몇 명이 들어왔나요?`는 내부 사용자를 제외한 주간 고유 방문자 수다.
+같은 주소가 다른 곳에 재공유돼도 포함된다. 글 식별자를 수집하지 않으므로 검증은 개발 환경이나 내부 표시 브라우저에서 한다.
+집계는 새 이벤트의 프론트 배포 이후부터 시작한다. 대시보드는 [PostHog 운영 안내](./posthog-setup.md)의 설정 스크립트로 반영한다.
 
 ### 변경 시 검증
 
@@ -203,6 +215,9 @@ Google Tag Manager 컨테이너는 `NEXT_PUBLIC_GTM_ID`가 설정된 환경에�
 보내지 않는다. GTM 데이터 영역 변수는 이전 값을 기억하므로 예매 이벤트는 `session_count`, `ticket_count`,
 `error_code`를 비운 뒤 이번 값만 채워 보낸다. 공연별 정확한 예매 수는 운영 대시보드가 기준이고, 분석을 끈 이용자와 차단기 사용자가 빠지는
 GA4는 단계별 이탈을 보는 용도다.
+
+예매 결과를 못 받은 요청은 기존 실패 이벤트를 보낸다. 화면이 재시도에서 예매 API 성공 응답을 처음 받으면 성공 이벤트를 한 번 보낸다.
+예매 요청 번호와 예매번호는 분석 속성에 넣지 않는다.
 
 `login_reason`은 `account_access`, `application_start`, `photo_library`, `application_submit`,
 `manage_production`만 사용한다. `entry_point`와 `return_target`도 코드에 선언된 값만 사용하고 실제 URL은 보내지

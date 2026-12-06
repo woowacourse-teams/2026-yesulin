@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PiArrowLeft, PiChatCircle, PiLink } from "react-icons/pi";
+import { ANALYTICS_READY_EVENT } from "@/features/analytics/consent";
 import { AuditionRequestError } from "@/features/auditions/api-client";
 import { deletePost, getPost } from "@/features/community/api";
-import { trackPostViewed, useTrackOnce } from "@/features/community/analytics";
+import { trackPostViewed, useTrackOnce, useTrackOpenchatLanding } from "@/features/community/analytics";
 import { errorMessage } from "@/features/community/hooks";
 import { copyLink, postUrl } from "@/features/community/share";
 import type { CommunityEntry, CommunityLikeState } from "@/features/community/types";
@@ -21,18 +22,40 @@ import { useAuthSession } from "@/components/auth/auth-session";
 
 type Notify = (message: string) => void;
 
-export function CommunityDetail({ id }: { readonly id: number }) {
-  const { session } = useAuthSession();
-  return <DetailContent key={`${id}:${session?.credential ?? "visitor"}`} id={id} />;
+export function CommunityDetail({ id, fromOpenchat }: { readonly id: number; readonly fromOpenchat: boolean }) {
+  const { session, sessionReady } = useAuthSession();
+  const trackOpenchatLanding = useTrackOpenchatLanding();
+  const fromShare = fromOpenchat && sessionReady;
+  return <DetailContent key={`${id}:${session?.credential ?? "visitor"}`} id={id}
+    fromShare={fromShare} onOpenchatViewed={trackOpenchatLanding} />;
 }
 
-function DetailContent({ id }: { readonly id: number }) {
+type DetailContentProps = {
+  readonly id: number;
+  readonly fromShare: boolean;
+  readonly onOpenchatViewed: (isVisible: () => boolean) => Promise<void>;
+};
+
+function DetailContent({ id, fromShare, onOpenchatViewed }: DetailContentProps) {
   const [post, setPost] = useState<CommunityEntry | null>(null);
   const [error, setError] = useState("");
   const [missing, setMissing] = useState(false);
   const [editing, setEditing] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("edit") === "1");
   const toast = useCommunityToast();
+  const showEditor = editing && post?.editable;
   useTrackOnce(post !== null, trackPostViewed);
+  const openchatVisible = fromShare && post !== null && !missing && !showEditor;
+  useEffect(() => {
+    if (!openchatVisible) return;
+    let active = true;
+    const recordLanding = () => { void onOpenchatViewed(() => active); };
+    window.addEventListener(ANALYTICS_READY_EVENT, recordLanding);
+    recordLanding();
+    return () => {
+      active = false;
+      window.removeEventListener(ANALYTICS_READY_EVENT, recordLanding);
+    };
+  }, [openchatVisible, onOpenchatViewed]);
   const reload = useCallback(async () => {
     try { setPost(await getPost(id)); setError(""); }
     catch (cause) {
@@ -50,7 +73,7 @@ function DetailContent({ id }: { readonly id: number }) {
     return () => { active = false; };
   }, [id]);
   if (missing) return <CommunityMissing />;
-  if (editing && post?.editable) return <PostEditor post={post} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); void reload(); }} />;
+  if (post && showEditor) return <PostEditor post={post} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); void reload(); }} />;
   const liked = (state: CommunityLikeState) => setPost(current => {
     if (!current) return current;
     return { ...current, ...state };

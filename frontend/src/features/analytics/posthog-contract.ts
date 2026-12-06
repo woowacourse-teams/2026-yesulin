@@ -70,7 +70,7 @@ export const PRODUCT_EVENTS = [
   "producer_post_published", "producer_show_published", "review_saved", "review_item_viewed",
   "review_active_time", "review_progress", "pdf_step_completed", "pdf_step_failed",
   "show_inventory_observed", "booking_inventory_observed",
-  "community_list_viewed", "community_post_viewed", "community_compose_started", "community_post_created",
+  "community_list_viewed", "community_post_viewed", "community_openchat_landed", "community_compose_started", "community_post_created",
   "community_compose_abandoned", "community_comment_created", "community_like_toggled", "community_report_submitted",
 ] as const;
 export type ProductEvent = typeof PRODUCT_EVENTS[number];

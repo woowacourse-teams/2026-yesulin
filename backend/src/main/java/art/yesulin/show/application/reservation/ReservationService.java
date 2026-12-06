@@ -16,6 +16,7 @@ import art.yesulin.show.domain.reservation.Reservation;
 import art.yesulin.show.domain.reservation.ReservationRepository;
 import art.yesulin.show.domain.reservation.ReservationStatus;
 import java.time.Clock;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -50,20 +51,53 @@ public class ReservationService {
         ShowSession session = sessionRepository.findByIdForUpdate(sessionId)
                 .filter(found -> found.getShowId() == show.getId())
                 .orElseThrow(() -> new BusinessException(SESSION_NOT_FOUND, "공연 회차를 찾을 수 없습니다."));
+        return previousRequest(sessionId, command.requestId())
+                .map(reservation -> recoverReceipt(show, session, reservation, command))
+                .orElseGet(() -> createReservation(show, session, command));
+    }
+
+    private Optional<Reservation> previousRequest(long sessionId, UUID requestId) {
+        if (requestId == null) {
+            return Optional.empty();
+        }
+        return reservationRepository.findBySessionIdAndRequestKey(sessionId, requestId.toString());
+    }
+
+    private ReservationReceiptResult recoverReceipt(
+            Show show, ShowSession session, Reservation reservation, ReserveCommand command
+    ) {
+        Booker booker = agreedBooker(command);
+        reservation.requireSameConfirmedRequest(booker, command.ticketCount());
+        return receipt(show, session, reservation);
+    }
+
+    private ReservationReceiptResult createReservation(Show show, ShowSession session, ReserveCommand command) {
         show.ensureOpen();
+        Booker booker = agreedBooker(command);
+        Reservation reservation = newReservation(session, booker, command);
+        requireAvailableSeats(session, booker, reservation.getTicketCount());
+        return receipt(show, session, reservationRepository.save(reservation));
+    }
+
+    private Booker agreedBooker(ReserveCommand command) {
         if (!command.privacyAgreed()) {
             throw new BusinessException(INVALID_INPUT, "개인정보 수집·이용에 동의해야 예매할 수 있습니다.");
         }
-        Reservation reservation = newReservation(session, command);
+        return new Booker(command.bookerName(), command.bookerPhone());
+    }
+
+    private void requireAvailableSeats(ShowSession session, Booker booker, int requestedTickets) {
         if (reservationRepository.existsBySessionIdAndBookerPhoneAndStatus(
-                session.getId(), reservation.getBooker().getPhone(), ReservationStatus.CONFIRMED)) {
+                session.getId(), booker.getPhone(), ReservationStatus.CONFIRMED)) {
             throw new BusinessException(DUPLICATE, "이 휴대폰 번호로 이미 예매한 회차입니다.");
         }
         long reservedTickets = reservationRepository.sumTicketCountBySessionIdAndStatus(
                 session.getId(), ReservationStatus.CONFIRMED
         );
-        session.ensureReservable(clock.instant(), reservedTickets, reservation.getTicketCount());
-        Reservation saved = reservationRepository.save(reservation);
+        session.ensureReservable(clock.instant(), reservedTickets, requestedTickets);
+    }
+
+    private ReservationReceiptResult receipt(Show show, ShowSession session, Reservation saved) {
         return new ReservationReceiptResult(
                 saved.getCode(), show.getTitle(), session.getStartsAt(), saved.getTicketCount(),
                 saved.getBooker().getName()
@@ -143,13 +177,14 @@ public class ReservationService {
     }
 
     /** 예매번호 충돌 확률은 매우 낮지만 unique 제약 위반으로 트랜잭션이 깨지지 않게 저장 전에 한 번 더 고른다. */
-    private Reservation newReservation(ShowSession session, ReserveCommand command) {
-        Booker booker = new Booker(command.bookerName(), command.bookerPhone());
+    private Reservation newReservation(ShowSession session, Booker booker, ReserveCommand command) {
         Reservation reservation = new Reservation(
-                session.getId(), booker, command.ticketCount(), PRIVACY_DOCUMENT_VERSION
+                session.getId(), booker, command.ticketCount(), PRIVACY_DOCUMENT_VERSION, command.requestId()
         );
         while (reservationRepository.existsByCode(reservation.getCode())) {
-            reservation = new Reservation(session.getId(), booker, command.ticketCount(), PRIVACY_DOCUMENT_VERSION);
+            reservation = new Reservation(
+                    session.getId(), booker, command.ticketCount(), PRIVACY_DOCUMENT_VERSION, command.requestId()
+            );
         }
         return reservation;
     }

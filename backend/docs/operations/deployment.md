@@ -130,6 +130,9 @@ PR CI의 `deploy/scripts/check_flyway_contract_changes.sh`는 새 마이그레�
 
 ### PROD Blue/Green 배포와 DEV 인플레이스 배포
 
+PROD는 2026-10-21부터 앱 2대를 한 대씩 교체하는 In-place `OneAtATime`으로 무중단 배포했고, 2026-11-16에 평소 1대와
+EC2 Blue/Green으로 바꿨다. 전환 경위와 검증은 [Blue/Green 전환 기록](../../../design/prod-blue-green-record.md)에 있다.
+
 아래 설정은 **2026-11-19 01:5x KST까지의 콘솔 확인·인계 기록 기준**이다. 시각의 `x`는 분 단위 원기록이
 없다는 뜻이다. 배포마다 바뀌는 ASG 이름·인스턴스 ID는 고정 설정으로 사용하지 않고 CodeDeploy 배포 그룹에서 확인한다.
 
@@ -376,3 +379,15 @@ HTTP 성공 뒤 DB 커밋 실패나 응답 유실에서는 중복 수신될 수 
 
 출시 전에 해당 환경에서 첫 신고 수신, 추가 신고의 무알림, 실패 후 재전송을 확인한다.
 현재 자동 테스트는 외부 전송을 대체하며 실제 Slack 수신을 검증하지 않는다.
+
+## 커뮤니티 새 글 Slack 알림
+
+Slack 앱의 Incoming Webhooks에서 새 글 전용 채널에 웹훅을 추가한다. 발급된 주소를 운영 config의
+SOPS 암호화 `config/server/prod.env`에 `YESULIN_COMMUNITY_POST_SLACK_WEBHOOK_URL`로 넣고 config 버전을 갱신해 배포한다.
+같은 파일의 `YESULIN_COMMUNITY_LINK_BASE_URL`은 운영 프론트 origin인 `https://yesulin.art`로 설정한다.
+개발에서 검증할 때는 `config/server/dev.env`에 개발 채널 웹훅과 개발 사이트 origin을 사용한다.
+
+신규 저장 커밋마다 글 제목과 확인용 상세 링크, `?src=kakao_openchat`이 붙은 복사용 링크를 비동기로 전송한다.
+웹훅이 비어 있으면 발송을 비활성화한다. 이 알림은 발송 이력을 쌓지 않으며, Slack 요청 실패 시
+`COMMUNITY_POST_NOTIFICATION_FAILED`와 글 번호를 기록한다. Webhook 값을 적용한 뒤 등록된 글부터 전송한다.
+보낼 테스트 글을 한 건 등록해 두 링크의 주소와 채널 수신을 확인한다.

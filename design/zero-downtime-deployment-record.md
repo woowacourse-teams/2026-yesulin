@@ -4,6 +4,9 @@
 [`zero-downtime-evidence/20261021/`](zero-downtime-evidence/20261021/)에 있다. 캡처는 계정 번호와 ARN을 가렸다.
 사설 IP는 VPC 안에서만 쓰는 주소이고, 응답 서버 구분에 필요해 그대로 남긴다.
 
+이 기록은 앱 2대를 한 대씩 교체하는 In-place 방식의 측정이다. 2026-11-16에 PROD는 평소 1대와 CodeDeploy Blue/Green으로
+바뀌었다([전환 기록](prod-blue-green-record.md)). 아래 결과는 Blue/Green에서 다시 잰 값이 아니다.
+
 ## 결과
 
 | 측정 | 구성 | CodeDeploy 배포 | 배포 시간 | 요청 | 실패 | 가장 긴 끊김 |

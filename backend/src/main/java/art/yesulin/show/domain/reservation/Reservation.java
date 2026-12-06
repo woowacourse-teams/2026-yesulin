@@ -5,6 +5,8 @@ import static art.yesulin.global.validation.DomainValidator.requirePositive;
 import static art.yesulin.global.validation.DomainValidator.requireText;
 import static art.yesulin.show.domain.reservation.ReservationErrorCode.INVALID_INPUT;
 import static art.yesulin.show.domain.reservation.ReservationErrorCode.NOT_CHANGEABLE;
+import static art.yesulin.show.domain.reservation.ReservationErrorCode.REQUEST_CANCELED;
+import static art.yesulin.show.domain.reservation.ReservationErrorCode.REQUEST_MISMATCH;
 
 import art.yesulin.global.exception.BusinessException;
 import art.yesulin.show.domain.reservation.converter.ReservationStatusConverter;
@@ -24,6 +26,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -38,7 +41,8 @@ import org.springframework.data.domain.AbstractAggregateRoot;
 @Entity
 @DynamicUpdate
 @Table(name = "reservations", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_reservations_code", columnNames = "code")
+        @UniqueConstraint(name = "uk_reservations_code", columnNames = "code"),
+        @UniqueConstraint(name = "uk_reservations_session_request", columnNames = {"session_id", "request_key"})
 }, indexes = {
         @Index(name = "idx_reservations_session_status", columnList = "session_id, status"),
         @Index(name = "idx_reservations_session_phone", columnList = "session_id, booker_phone")
@@ -71,6 +75,14 @@ public class Reservation extends AbstractAggregateRoot<Reservation> {
     @Column(name = "ticket_count", nullable = false)
     private int ticketCount;
 
+    @Getter(AccessLevel.NONE)
+    @Column(name = "request_key", updatable = false, length = 36)
+    private String requestKey;
+
+    @Getter(AccessLevel.NONE)
+    @Column(name = "requested_ticket_count", updatable = false)
+    private Integer requestedTicketCount;
+
     @Column(name = "privacy_document_version", nullable = false, updatable = false,
             length = MAX_DOCUMENT_VERSION_LENGTH)
     private String privacyDocumentVersion;
@@ -94,6 +106,14 @@ public class Reservation extends AbstractAggregateRoot<Reservation> {
         this(generateCode(), sessionId, booker, ticketCount, privacyDocumentVersion);
     }
 
+    public Reservation(long sessionId, Booker booker, int ticketCount, String privacyDocumentVersion, UUID requestId) {
+        this(sessionId, booker, ticketCount, privacyDocumentVersion);
+        if (requestId != null) {
+            this.requestKey = requestId.toString();
+            this.requestedTicketCount = ticketCount;
+        }
+    }
+
     public Reservation(String code, long sessionId, Booker booker, int ticketCount, String privacyDocumentVersion) {
         this.code = requireCode(code);
         this.sessionId = requirePositive(sessionId, "회차 ID는 1 이상이어야 합니다.");
@@ -101,6 +121,15 @@ public class Reservation extends AbstractAggregateRoot<Reservation> {
         this.ticketCount = requireTicketCount(ticketCount);
         this.privacyDocumentVersion = requireDocumentVersion(privacyDocumentVersion);
         this.status = ReservationStatus.CONFIRMED;
+    }
+
+    public void requireSameConfirmedRequest(Booker candidate, int requestedTickets) {
+        if (!booker.matches(candidate) || requestedTicketCount == null || requestedTicketCount != requestedTickets) {
+            throw new BusinessException(REQUEST_MISMATCH, "같은 예매 요청 번호로 입력 내용을 바꿀 수 없습니다.");
+        }
+        if (!isConfirmed()) {
+            throw new BusinessException(REQUEST_CANCELED, "취소된 예매입니다. 새로 예매해 주세요.");
+        }
     }
 
     /**

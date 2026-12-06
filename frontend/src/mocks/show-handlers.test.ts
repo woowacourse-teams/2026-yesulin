@@ -39,6 +39,28 @@ async function adminLogin() {
 }
 
 describe("show management mock regressions", () => {
+  it("같은 관객 요청으로 예매번호를 복구하고 다른 입력은 거절한다", async () => {
+    const path = `${base}/public/shows/seed_show_moonlight/sessions/102/reservations`;
+    const request = {
+      requestId: crypto.randomUUID(), bookerName: "테스트 관객", bookerPhone: "010-2233-4455",
+      ticketCount: 1, privacyAgreed: true,
+    };
+    const send = (body: typeof request) => fetch(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+
+    const first = await send(request);
+    const replay = await send(request);
+    const mismatch = await send({ ...request, ticketCount: 2 });
+
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect(replay.headers.get("Cache-Control")).toBe("no-store");
+    expect(await replay.json()).toEqual(await first.json());
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toMatchObject({ code: "RESERVATION_REQUEST_MISMATCH" });
+  });
+
   it("keeps both session values when a producer capacity update is rejected", async () => {
     const path = "/shows/seed_show_moonlight";
     const before = await (await fetch(`${base}${path}`)).json() as ProducerShow;
