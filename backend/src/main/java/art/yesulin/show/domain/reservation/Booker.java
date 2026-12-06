@@ -32,6 +32,10 @@ public class Booker {
         this.phone = requirePhone(phone);
     }
 
+    public boolean matches(Booker candidate) {
+        return name.equals(candidate.name) && phone.equals(candidate.phone);
+    }
+
     private static String requireName(String name) {
         String normalized = requireText(name, "예매자 이름은 필수입니다.");
         if (normalized.length() > MAX_NAME_LENGTH) {

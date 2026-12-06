@@ -216,6 +216,9 @@ Google Tag Manager 컨테이너는 `NEXT_PUBLIC_GTM_ID`가 설정된 환경에�
 `error_code`를 비운 뒤 이번 값만 채워 보낸다. 공연별 정확한 예매 수는 운영 대시보드가 기준이고, 분석을 끈 이용자와 차단기 사용자가 빠지는
 GA4는 단계별 이탈을 보는 용도다.
 
+예매 결과를 못 받은 요청은 기존 실패 이벤트를 보낸다. 화면이 재시도에서 예매 API 성공 응답을 처음 받으면 성공 이벤트를 한 번 보낸다.
+예매 요청 번호와 예매번호는 분석 속성에 넣지 않는다.
+
 `login_reason`은 `account_access`, `application_start`, `photo_library`, `application_submit`,
 `manage_production`만 사용한다. `entry_point`와 `return_target`도 코드에 선언된 값만 사용하고 실제 URL은 보내지
 않는다.

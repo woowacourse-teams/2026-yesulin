@@ -16,6 +16,7 @@
 | 화면 의견 보내기 | [의견 보내기 문서](../backend/src/main/java/art/yesulin/feedback/docs/README.md) |
 | 공연사 일정 명단 | [일정표 문서](../backend/src/main/java/art/yesulin/timetable/docs/README.md) |
 | 익명 커뮤니티·좋아요·신고 | [커뮤니티 문서](../backend/src/main/java/art/yesulin/community/docs/README.md) |
+| 공연·회차·무료 예매 | [공연과 예매 문서](../backend/src/main/java/art/yesulin/show/docs/README.md) |
 | 공통 도메인·상태·권한 | [domain.md](./domain.md) |
 | 용어와 ID 의미 | [glossary.md](./glossary.md) |
 | HTTP 공통 규칙 | [api-conventions.md](./api-conventions.md) |

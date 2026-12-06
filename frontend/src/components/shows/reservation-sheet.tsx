@@ -1,7 +1,7 @@
 "use client";
 
 import { trackProductEvent } from "@/features/analytics/product-analytics";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { DialogFooter, DialogHeader, ModalShell } from "@/components/auditions/modal-shell";
 import { FieldInput, PrimaryButton, SecondaryButton } from "@/components/ui/controls";
 import { trackReservationEvent } from "@/features/analytics/events";
@@ -12,6 +12,7 @@ import { reservationAnalyticsErrorCode } from "@/features/shows/reservation-anal
 import { formatShowFullDateTime, sessionAvailability } from "@/features/shows/format";
 import {
   RESERVATION_ERROR_CODES,
+  type CreateReservation,
   type PublicShow,
   type PublicShowSession,
   type ReservationReceipt,
@@ -46,6 +47,10 @@ export function ReservationSheet({ open, show, session, onClose, onReserved, onS
   const [errors, setErrors] = useState<Partial<Record<ReservationField, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingTicketCount, setPendingTicketCount] = useState<number | null>(null);
+  const checkingResult = pendingTicketCount !== null;
+  const pendingRequest = useRef<CreateReservation | null>(null);
+  const requestInFlight = useRef(false);
   const onPhoneChange = usePhoneInput(formatPhoneNumber);
 
   // 서버가 잔여석과 1회 최대 매수 중 작은 값을 준다. 잔여석을 숨긴 공연도 이 값은 온다.
@@ -64,30 +69,59 @@ export function ReservationSheet({ open, show, session, onClose, onReserved, onS
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (requestInFlight.current || (!reservable && !pendingRequest.current)) return;
+    const input = pendingRequest.current ?? validatedRequest();
+    if (!input) return;
+    await sendReservation(input);
+  };
+
+  const validatedRequest = (): CreateReservation | null => {
     const nextErrors = Object.fromEntries(FIELDS.map((field) => [field, validateReservationField(field, values) ?? undefined]));
     setErrors(nextErrors);
     const firstInvalid = FIELDS.find((field) => nextErrors[field]);
     if (firstInvalid) {
       document.getElementById(fieldId(firstInvalid))?.focus();
-      return;
+      return null;
     }
+    return { ...values, ticketCount: count, requestId: crypto.randomUUID() };
+  };
+
+  const sendReservation = async (input: CreateReservation) => {
+    requestInFlight.current = true;
+    pendingRequest.current = input;
     setSubmitting(true);
     setFormError(null);
     try {
-      const receipt = await createReservation(show.id, session.id, { ...values, ticketCount: count });
-      trackReservationEvent("reservation_submit_success", { ticket_count: count });
-      void trackProductEvent("booking_succeeded", { show_id: show.id, ticket_count: count });
-      onReserved(receipt);
+      const receipt = await createReservation(show.id, session.id, input);
+      finishReservation(receipt);
     } catch (cause) {
-      trackReservationEvent("reservation_submit_error", { error_code: reservationAnalyticsErrorCode(cause) });
-      void trackProductEvent("booking_failed", { show_id: show.id });
-      const code = cause instanceof AuditionRequestError ? cause.code : null;
-      setFormError(reservationErrorMessage(cause, show.inquiryPhone));
-      if (code && STALE_CODES.has(code)) await onStale();
-      if (!(cause instanceof AuditionRequestError) || cause.status >= 500) console.error("[공연 예매 실패]", cause);
+      await handleReservationError(cause, input.ticketCount);
     } finally {
+      requestInFlight.current = false;
       setSubmitting(false);
     }
+  };
+
+  const finishReservation = (receipt: ReservationReceipt) => {
+    pendingRequest.current = null;
+    setPendingTicketCount(null);
+    trackReservationEvent("reservation_submit_success", { ticket_count: receipt.ticketCount });
+    void trackProductEvent("booking_succeeded", { show_id: show.id, ticket_count: receipt.ticketCount });
+    onReserved(receipt);
+  };
+
+  const handleReservationError = async (cause: unknown, requestedTickets: number) => {
+    trackReservationEvent("reservation_submit_error", { error_code: reservationAnalyticsErrorCode(cause) });
+    void trackProductEvent("booking_failed", { show_id: show.id });
+    if (!(cause instanceof AuditionRequestError) || resultUnconfirmed(cause)) {
+      setPendingTicketCount(requestedTickets);
+      setFormError("예매 결과를 받지 못했어요. 같은 요청으로 결과를 다시 확인해 주세요.");
+      return;
+    }
+    pendingRequest.current = null;
+    setPendingTicketCount(null);
+    setFormError(reservationErrorMessage(cause, show.inquiryPhone));
+    if (cause.code && STALE_CODES.has(cause.code)) await onStale();
   };
 
   return (
@@ -106,7 +140,7 @@ export function ReservationSheet({ open, show, session, onClose, onReserved, onS
             <SessionAvailabilityText availability={sessionAvailability(session)} />
           </div>
 
-          <div className="mt-6 grid gap-5">
+          <fieldset disabled={submitting || checkingResult} className="mt-6 grid min-w-0 gap-5">
             <TextField
               field="bookerName"
               label="예매자 이름"
@@ -126,12 +160,15 @@ export function ReservationSheet({ open, show, session, onClose, onReserved, onS
               onChange={(value, event) => event ? onPhoneChange(event, (next) => update("bookerPhone", next)) : update("bookerPhone", value)}
               onBlur={() => validateOnBlur("bookerPhone")}
             />
-            <TicketCountField count={count} max={maxTickets} disabled={!reservable} onChange={setTicketCount} />
+            <TicketCountField
+              count={pendingTicketCount ?? count}
+              max={maxTickets} disabled={!reservable} onChange={setTicketCount}
+            />
             <p className="-mt-2 text-sm leading-6 text-muted-strong">
               {show.maxTicketsPerReservation + 1}명 이상 단체 관람은 <a href={`tel:${show.inquiryPhone.replaceAll("-", "")}`} className="num whitespace-nowrap font-semibold text-brand underline-offset-2 hover:underline">{show.inquiryPhone}</a>로 문의해 주세요.
             </p>
             <PrivacyConsent checked={values.privacyAgreed} error={errors.privacyAgreed} onChange={(checked) => update("privacyAgreed", checked)} />
-          </div>
+          </fieldset>
         </div>
         {/* 스크롤 영역 끝에 두면 하단 버튼에 가려지므로 버튼 바로 위에 고정한다. */}
         {formError ? (
@@ -139,20 +176,30 @@ export function ReservationSheet({ open, show, session, onClose, onReserved, onS
             <p role="alert" className="rounded-control border border-fail/20 bg-fail-bg px-4 py-3 text-sm font-medium leading-6 text-fail">{formError}</p>
           </div>
         ) : null}
-        {!reservable && !formError ? (
+        {!reservable && !checkingResult && !formError ? (
           <div className="px-5 pb-3 md:px-6">
             <p role="status" className="rounded-control border border-border bg-surface px-4 py-3 text-sm leading-6 text-muted-strong">이 회차는 지금 예매할 수 없어요. 다른 회차를 선택해 주세요.</p>
           </div>
         ) : null}
         <DialogFooter>
           <SecondaryButton type="button" onClick={close} disabled={submitting}>닫기</SecondaryButton>
-          <PrimaryButton type="submit" disabled={!reservable || submitting} aria-busy={submitting || undefined}>
-            {submitting ? "예매하는 중…" : `${count}매 예매하기`}
+          <PrimaryButton type="submit" disabled={submitting || (!reservable && !checkingResult)} aria-busy={submitting || undefined}>
+            {submitLabel(submitting, checkingResult, count)}
           </PrimaryButton>
         </DialogFooter>
       </form>
     </ModalShell>
   );
+}
+
+function resultUnconfirmed(cause: AuditionRequestError) {
+  return cause.status >= 500 || cause.status === 408 || cause.status === 429;
+}
+
+function submitLabel(submitting: boolean, checkingResult: boolean, count: number) {
+  if (submitting) return "확인하는 중…";
+  if (checkingResult) return "예매 결과 다시 확인";
+  return `${count}매 예매하기`;
 }
 
 function fieldId(field: ReservationField) {
@@ -265,6 +312,8 @@ function reservationErrorMessage(cause: unknown, inquiryPhone: string) {
     case RESERVATION_ERROR_CODES.externalReservation:
       return "이 공연은 외부 예매 페이지에서 예매받아요. 창을 닫고 예매하기를 다시 눌러 주세요.";
     case RESERVATION_ERROR_CODES.invalidInput:
+    case RESERVATION_ERROR_CODES.requestMismatch:
+    case RESERVATION_ERROR_CODES.requestCanceled:
       return cause.message;
     default:
       // 형식 검증(INVALID_REQUEST)은 서버가 항목별 사유를 메시지로 준다.

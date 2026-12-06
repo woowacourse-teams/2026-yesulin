@@ -99,6 +99,7 @@ export function PublicShowDetail({ show, onReserved, onStale }: {
         {showsMobileAction ? <MobileAction {...action} /> : null}
         {sheetSession ? (
           <ReservationSheet
+            key={`${show.id}:${sheetSession.id}`}
             open={sheetOpen}
             show={show}
             session={sheetSession}
