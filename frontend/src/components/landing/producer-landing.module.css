@@ -52,7 +52,10 @@
 .facts dd { margin: 0; font-weight: 700; }
 
 .stats { padding-block: 20px 64px; }
-.statsTitle { margin: 0 0 16px; font-size: clamp(24px, 3vw, 32px); font-weight: 900; letter-spacing: -.04em; line-height: 1.25; }
+.statsHeader { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-block-end: 16px; }
+.statsTitle { margin: 0; font-size: clamp(24px, 3vw, 32px); font-weight: 900; letter-spacing: -.04em; line-height: 1.25; }
+.statDate { color: var(--p-ink-3); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.stat dt .statDate { display: inline-block; margin-inline-start: 8px; }
 .statGrid { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); margin: 0; border-block: 1px solid var(--p-hair); }
 .stat { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-width: 0; padding: 24px; }
 .stat + .stat { border-inline-start: 1px solid var(--p-hair); }
@@ -63,9 +66,9 @@
 .statUnit { margin-inline-start: .25em; font-size: max(11px, .4em); letter-spacing: 0; }
 .statAnimatedValue { display: none; }
 
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .statGrid:not([data-count-up="off"]) .statFinalValue { display: none; }
-  .statGrid:not([data-count-up="off"]) .statAnimatedValue { display: inline; }
+@media (prefers-reduced-motion: no-preference) {
+  .statGrid[data-count-up="ready"] .statFinalValue { display: none; }
+  .statGrid[data-count-up="ready"] .statAnimatedValue { display: inline; }
 }
 
 .block { padding-block: 72px; }

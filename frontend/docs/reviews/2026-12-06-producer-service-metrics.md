@@ -58,3 +58,23 @@ PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. �
 
 이 파일에 기록한 두 작업과 문제 F01의 최초 기록 PR은 [#668](https://github.com/woowacourse-teams/2026-yesulin/pull/668)이다. 발견·해결 시각과 판정은 기존 이력을 따른다.
 PR 등록 직전 최종 코드의 프론트 전체 Vitest 1,315개와 변경 파일 ESLint를 통과했다.
+
+## PR #668 리뷰 후속 검증
+
+작업 ID `2026-12-06-producer-service-metrics` · 평가일 2026-12-06 · 공개 소개 페이지 v1 · 최초 기록 [PR #668](https://github.com/woowacourse-teams/2026-yesulin/pull/668).
+
+| ID | 흐름과 실패 조건 | 기대 결과와 검증 | 필수 | 결과 |
+| --- | --- | --- | --- | --- |
+| R10 | 고정 조회 기간을 매일 바뀌는 기간으로 오해 | 제목 옆에 `2026.12.06 기준`, 조회 지표에 `11.06–12.05`와 해당 ISO 날짜를 표시했다. 하단 설명 없는 정적 HTML을 렌더링 테스트와 Chromium에서 확인했다. | 예 | PASS |
+| R11 | 클라이언트 스크립트가 로드되지 않거나 첫 화면의 최종 숫자가 0으로 돌아감 | 기본 스타일에서 최종 숫자를 표시한다. Chromium에서 스크립트 30건의 로드를 차단하고 CSS가 적용된 320px 화면에서 네 최종값을 확인했다. 1440px 첫 화면에서 초기화한 경우에도 최종값을 유지했다. | 예 | PASS |
+| R12 | 화면 아래 지표의 기존 동작, 접근성 값 또는 해제 처리 회귀 | 화면 밖에서 관찰 시작에 성공한 지표만 진입 시 한 번 카운트업한다. 정상 320px Chromium 재생, 숫자 고정 읽기, 움직임 감소 및 프레임 해제 테스트를 통과했다. 독립 평가에서 불필요한 코드·파일·의존성 변경을 발견하지 않았다. | 예 | PASS |
+
+| 사건 ID | 문제 ID | 사건 | 시각 (+09:00) | 근거 |
+| --- | --- | --- | --- | --- |
+| 2026-12-06-producer-service-metrics-F02-E01 | 2026-12-06-producer-service-metrics-F02 | CONFIRMED | 2026-12-06T16:15:08+09:00 | EXTERNAL · P3 / FLOW / INTRODUCED. 지표의 고정 조회 기간과 기준일이 화면에서 보이지 않음. [최초 기록 PR #668](https://github.com/woowacourse-teams/2026-yesulin/pull/668#discussion_r4815664411). |
+| 2026-12-06-producer-service-metrics-F02-E02 | 2026-12-06-producer-service-metrics-F02 | FIXED | 2026-12-06T16:21:42+09:00 | 제목과 조회 지표에 날짜만 표시. 최종 HTML과 렌더링 테스트로 확인했다. |
+| 2026-12-06-producer-service-metrics-F03-E01 | 2026-12-06-producer-service-metrics-F03 | CONFIRMED | 2026-12-06T16:15:08+09:00 | EXTERNAL · P3 / FLOW / INTRODUCED. 스크립트 실행이 허용된 브라우저여도 파일 로드가 실패하면 CSS가 정적 값을 숨겨 0을 표시함. [최초 기록 PR #668](https://github.com/woowacourse-teams/2026-yesulin/pull/668#discussion_r4815664412). |
+| 2026-12-06-producer-service-metrics-F03-E02 | 2026-12-06-producer-service-metrics-F03 | FIXED | 2026-12-06T16:21:42+09:00 | 명시적으로 초기화된 경우에만 애니메이션 숫자를 표시. 클라이언트 파일 차단과 첫 화면 진입을 실제 Chromium에서 검증했다. |
+
+독립 평가 1회. 필수 PASS 3 / FAIL 0 / UNVERIFIED 0 / N/A 0. 신규 발견 2 / 해결 2 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 2.
+PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 2 / 오탐 0. 전체 프론트 Vitest 1,317개, ESLint, Webpack 운영 빌드와 변경점 검증을 통과했다. 운영 배포 후 화면은 미확인이다.

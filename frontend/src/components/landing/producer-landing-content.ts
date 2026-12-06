@@ -19,8 +19,15 @@ export const kimHarinShots = [
   "/images/applicants/kim-harin-extra-2.jpg",
 ];
 
+export const PRODUCER_STATS_AS_OF_DATE = "2026-12-06";
+
 export const producerStats = [
-  { value: 8000, unit: "회", label: "30일간 공고 상세 조회" },
+  {
+    value: 8000,
+    unit: "회",
+    label: "30일간 공고 상세 조회",
+    period: { from: "2026-11-06", to: "2026-12-05" },
+  },
   { value: 700, unit: "명", label: "오픈채팅 배우" },
   { value: 100, unit: "곳", label: "함께하는 공연사" },
   { value: 260, unit: "건", label: "누적 공개 공고" },

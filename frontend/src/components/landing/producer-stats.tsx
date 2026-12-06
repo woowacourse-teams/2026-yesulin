@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { producerStats } from "./producer-landing-content";
+import { PRODUCER_STATS_AS_OF_DATE, producerStats } from "./producer-landing-content";
 import styles from "./producer-landing.module.css";
 
 const COUNT_UP_DURATION_MS = 1000;
@@ -11,9 +11,17 @@ export function ProducerStats() {
   const { listRef, progress } = useStatCountUp();
 
   return <section className={styles.stats} aria-labelledby="producer-stats"><div className={styles.wrap}>
-    <h2 id="producer-stats" className={styles.statsTitle}>배우들이 오디션을 찾는 곳</h2>
-    <dl ref={listRef} className={styles.statGrid}>{producerStats.map(({ label, value, unit }) => <div key={label} className={styles.stat}>
-      <dt>{label}</dt>
+    <div className={styles.statsHeader}>
+      <h2 id="producer-stats" className={styles.statsTitle}>배우들이 오디션을 찾는 곳</h2>
+      <span className={styles.statDate}><time dateTime={PRODUCER_STATS_AS_OF_DATE}>{PRODUCER_STATS_AS_OF_DATE.replaceAll("-", ".")}</time> 기준</span>
+    </div>
+    <dl ref={listRef} className={styles.statGrid}>{producerStats.map(({ label, value, unit, period }) => <div key={label} className={styles.stat}>
+      <dt>
+        {label}
+        {period && <span className={styles.statDate}>
+          <time dateTime={period.from}>{period.from.slice(5).replaceAll("-", ".")}</time>–<time dateTime={period.to}>{period.to.slice(5).replaceAll("-", ".")}</time>
+        </span>}
+      </dt>
       <dd>
         <span className="sr-only">{numberFormat.format(value)}+{unit}</span>
         <span aria-hidden="true" className={styles.statFinalValue}>{numberFormat.format(value)}+<span className={styles.statUnit}>{unit}</span></span>
@@ -28,14 +36,17 @@ function useStatCountUp() {
   const [progress, setProgress] = useState(0);
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
-    if (typeof IntersectionObserver !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      list.dataset.countUp = "off";
-      return;
-    }
+    if (!list || !canAnimate(list)) return;
     return observeCountUp(list, setProgress);
   }, []);
   return { listRef, progress };
+}
+
+function canAnimate(list: HTMLDListElement) {
+  return typeof IntersectionObserver === "function"
+    && typeof requestAnimationFrame === "function"
+    && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    && list.getBoundingClientRect().top >= window.innerHeight;
 }
 
 function observeCountUp(list: HTMLDListElement, update: (progress: number) => void) {
@@ -46,7 +57,9 @@ function observeCountUp(list: HTMLDListElement, update: (progress: number) => vo
     cancelAnimation = startCountUp(update);
   });
   observer.observe(list);
+  list.dataset.countUp = "ready";
   return () => {
+    delete list.dataset.countUp;
     observer.disconnect();
     cancelAnimation?.();
   };

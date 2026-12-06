@@ -43,7 +43,11 @@ describe("공연사 서비스 랜딩", () => {
 
   it("조회 수를 먼저 표시하고 하단 설명 없이 각 지표의 최종 수를 제공한다", () => {
     expect(html).toContain("30일간 공고 상세 조회");
+    expect(html).toContain('<time dateTime="2026-11-06">11.06</time>–<time dateTime="2026-12-05">12.05</time>');
+    expect(html).toContain('<time dateTime="2026-12-06">2026.12.06</time> 기준');
     expect(html).not.toContain("조회 기간");
+    expect(html).not.toContain("마감 공고를 포함해요");
+    expect(html).not.toContain("data-count-up");
     expect(html).not.toContain(" · ");
     for (const { label, value } of producerStats) {
       expect(html).toContain(label);
