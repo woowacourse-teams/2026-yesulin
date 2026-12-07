@@ -187,12 +187,6 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
 
     boolean existsByIdAndStatus(long id, AuditionPostStatus status);
 
-    /** 메모리에 모아 둔 조회수를 한 번에 더한다. 그사이 공개가 끝난 공고면 0을 돌려준다. */
-    @Transactional
-    @Modifying(clearAutomatically = true)
-    @Query("update AuditionPost p set p.viewCount = p.viewCount + :amount where p.id = :id and p.status = :status")
-    int addViewCount(@Param("id") long id, @Param("amount") long amount, @Param("status") AuditionPostStatus status);
-
     /** 공개 상세 또는 원문 이동이 가능한 공고의 공유용 링크 방문만 센다. */
     @Query("select count(p) > 0 from AuditionPost p"
             + " where p.id = :id and (p.status = :published or p.sourceUrl is not null)")
@@ -200,10 +194,14 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
 
     @Transactional
     @Modifying(clearAutomatically = true)
-    @Query("update AuditionPost p set p.openChatVisitCount = p.openChatVisitCount + :amount"
-            + " where p.id = :id and (p.status = :published or p.sourceUrl is not null)")
-    int addOpenChatVisitCount(
-            @Param("id") long id, @Param("amount") long amount, @Param("published") AuditionPostStatus published);
+    @Query("""
+            update AuditionPost p
+               set p.viewCount = p.viewCount + case when p.status = :published then :views else 0L end,
+                   p.openChatVisitCount = p.openChatVisitCount + :visits
+             where p.id = :id and (p.status = :published or (p.sourceUrl is not null and :visits > 0))
+            """)
+    int addCounts(@Param("id") long id, @Param("views") long views, @Param("visits") long visits,
+                  @Param("published") AuditionPostStatus published);
 
     /** 원문 이동 수도 같은 방식으로 DB에서 1을 더한다. 공개 중이면 원문으로 보내지 않으므로 0을 돌려준다. */
     @Modifying(clearAutomatically = true)

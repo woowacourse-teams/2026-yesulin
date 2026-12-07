@@ -53,7 +53,7 @@ function rejectNonAdmin() {
 
 type MockPost = Omit<AuditionPost, "alertChatMembers">;
 
-const POSTS: readonly MockPost[] = [
+const POSTS: MockPost[] = [
   {
     id: 1,
     category: "연극",
@@ -168,6 +168,16 @@ function recordOpenChatVisit(target: string) {
   return new HttpResponse(null, { status: 204 });
 }
 
+function missingPost() {
+  return HttpResponse.json({ code: "AUDITION_POST_NOT_FOUND", message: "공고를 찾을 수 없습니다." }, { status: 404 });
+}
+
+function recordPostVisit(post: MockPost) {
+  const otrId = post.sourceUrl && /[?&]vid=([0-9]+)/.exec(post.sourceUrl)?.[1];
+  if (otrId) return recordOpenChatVisit(`OTR:${otrId}`);
+  return recordOpenChatVisit(`YESULIN:${post.id}`);
+}
+
 function toSummary(post: MockPost): AuditionPostSummary {
   const thumbnail = /<img[^>]*src="([^"]+)"/.exec(post.bodyHtml);
   return {
@@ -242,17 +252,24 @@ export const auditionPostHandlers = [
     return HttpResponse.json(detail);
   }),
 
-  http.post("/api/v1/public/audition-posts/:postId/views", async ({ params }) => {
-    const post = POSTS.find((candidate) => String(candidate.id) === String(params.postId));
-    return post ? new HttpResponse(null, { status: 204 }) : HttpResponse.json({ code: "AUDITION_POST_NOT_FOUND", message: "공고를 찾을 수 없습니다." }, { status: 404 });
+  http.post("/api/v1/public/audition-posts/:postId/views", ({ params, request }) => {
+    if (realLoginEnabled) return passthrough();
+    const index = POSTS.findIndex((post) => String(post.id) === params.postId);
+    if (index < 0) return missingPost();
+    const post = POSTS[index];
+    POSTS[index] = { ...post, viewCount: post.viewCount + 1 };
+    if (new URL(request.url).searchParams.get("src") === "kakao") {
+      recordPostVisit(post);
+      return new HttpResponse(null, { status: 204, headers: { "X-Audition-View-Source": "kakao" } });
+    }
+    return new HttpResponse(null, { status: 204 });
   }),
 
-  http.post("/api/v1/public/audition-posts/:postId/openchat-visits", async ({ params }) => {
+  http.post("/api/v1/public/audition-posts/:postId/openchat-visits", ({ params }) => {
     if (realLoginEnabled) return passthrough();
-    const post = POSTS.find((candidate) => String(candidate.id) === String(params.postId));
-    if (!post) return HttpResponse.json({ code: "AUDITION_POST_NOT_FOUND", message: "공고를 찾을 수 없습니다." }, { status: 404 });
-    const otrId = post.sourceUrl ? /[?&]vid=([0-9]+)/.exec(post.sourceUrl)?.[1] : undefined;
-    return recordOpenChatVisit(otrId ? `OTR:${otrId}` : `YESULIN:${post.id}`);
+    const post = POSTS.find((candidate) => String(candidate.id) === params.postId);
+    if (!post) return missingPost();
+    return recordPostVisit(post);
   }),
 
   http.post("/api/v1/public/otr/:externalId/openchat-visits", async ({ params }) => {

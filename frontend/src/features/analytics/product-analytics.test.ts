@@ -224,8 +224,8 @@ describe("PostHog 수집 경계", () => {
     expect(await trackProductEvent("review_original_pdf_clicked", properties)).toBe(false);
     expect(sdk.capture).toHaveBeenCalledTimes(2);
   });
-  it("초기화 중 주소에서 src가 지워져도 오픈채팅 출처를 보존한다", async () => {
-    window.history.replaceState(null, "", "/posts/10?src=kakao_openchat");
+  it.each(["kakao_openchat", "kakao"])("초기화 중 주소에서 src=%s가 지워져도 오픈채팅 출처를 보존한다", async (src) => {
+    window.history.replaceState(null, "", `/posts/10?src=${src}`);
     const { trackPostView } = await import("./product-analytics");
     const sending = trackPostView(10, "direct-view");
     window.history.replaceState(null, "", "/posts/10");

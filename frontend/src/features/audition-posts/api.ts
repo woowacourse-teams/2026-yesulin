@@ -1,3 +1,4 @@
+import { OPENCHAT_COUNTED_PREFIX, recordOpenChatVisit, releaseOpenChatVisit, reserveOpenChatVisit } from "./openchat-visit";
 import { request } from "@/features/auditions/api-client";
 import { auditionPostApiPaths, type AuditionPost, type AuditionPostPage, type AuditionPostQuery } from "./types";
 
@@ -5,29 +6,62 @@ export function getAuditionPosts(query: AuditionPostQuery, size?: number): Promi
   return request<AuditionPostPage>(auditionPostApiPaths.list(query, size));
 }
 
-/**
- * 상세를 연 탭에서 한 번만 세도록 sessionStorage에 남긴다. 요청 전에 먼저 남겨 개발 모드의 effect 두 번 실행에도 한 번만
- * 보내고, 실패하면 지운다. 저장소를 쓸 수 없으면 매번 보낸다.
- */
-export async function recordAuditionPostView(postId: number): Promise<boolean> {
-  const key = `yesulin:audition-post-viewed:${postId}`;
+function reserveView(key: string) {
   try {
     if (sessionStorage.getItem(key)) return false;
     sessionStorage.setItem(key, "1");
   } catch {
-    // 저장소를 쓸 수 없으면 그대로 센다.
-  }
-  try {
-    await request<void>(auditionPostApiPaths.view(postId), { method: "POST" });
-  } catch (cause) {
-    try {
-      sessionStorage.removeItem(key);
-    } catch {
-      // 지우지 못하면 이 탭에서는 다시 세지 않는다.
-    }
-    throw cause;
+    return true;
   }
   return true;
+}
+
+function releaseView(key: string) {
+  try { sessionStorage.removeItem(key); } catch { return; }
+}
+
+const pendingViews = new Map<string, Promise<boolean>>();
+
+export async function recordAuditionPostView(postId: number, openChatKey?: string): Promise<boolean> {
+  const requestKey = `${postId}:${openChatKey ?? ""}`;
+  const pending = pendingViews.get(requestKey);
+  if (pending) return pending;
+  const sending = sendView(postId, openChatKey);
+  pendingViews.set(requestKey, sending);
+  try {
+    return await sending;
+  } finally {
+    pendingViews.delete(requestKey);
+  }
+}
+
+async function sendView(postId: number, openChatKey?: string) {
+  const key = `yesulin:audition-post-viewed:${postId}`;
+  if (!reserveView(key)) {
+    if (openChatKey) await recordOpenChatVisit({ kind: "post", id: String(postId), dedupKey: openChatKey });
+    return false;
+  }
+  const visitKey = openChatKey && OPENCHAT_COUNTED_PREFIX + openChatKey;
+  const countVisit = Boolean(visitKey && reserveOpenChatVisit(visitKey));
+  try {
+    if (countVisit && openChatKey && visitKey) await sendKakaoView(postId, openChatKey, visitKey);
+    if (!countVisit) await request<void>(auditionPostApiPaths.view(postId), { method: "POST" });
+    return true;
+  } catch (cause) {
+    if (countVisit && visitKey) releaseOpenChatVisit(visitKey);
+    releaseView(key);
+    throw cause;
+  }
+}
+
+async function sendKakaoView(postId: number, openChatKey: string, visitKey: string) {
+  let sourceHandled = false;
+  await request<void>(auditionPostApiPaths.view(postId, true), { method: "POST" }, (headers) => {
+    sourceHandled = headers.get("X-Audition-View-Source") === "kakao";
+  });
+  if (sourceHandled) return;
+  releaseOpenChatVisit(visitKey);
+  await recordOpenChatVisit({ kind: "post", id: String(postId), dedupKey: openChatKey }).catch(() => undefined);
 }
 
 export function getAuditionPost(postId: number | string): Promise<AuditionPost> {

@@ -98,7 +98,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
           round(100.0 * people / sum(people) OVER (), 1) AS \`비중 퍼센트\`
           FROM counts ORDER BY people DESC, channel_name`,
           "선택 기간에 각 사람이 처음 본 공고의 방문 출처로 한 번만 분류합니다. 합계는 해당 기간 공고 조회자(주별 수의 합 아님). 새 측정은 2026-10-30 배포 후부터이며 이전 기록은 ‘측정 시작 전’. 표시 링크 우선, 없으면 이전 사이트로 분류합니다. 네이버·구글은 검색뿐 아니라 해당 서비스 유입도 포함. 직접 방문·출처 불명에는 표시 없는 카톡 링크도 포함됩니다. 기존 오픈채팅 차트는 기간 중 한 번이라도 알림 링크로 온 사람이라 수치가 다를 수 있습니다.", "-12w"),
-        trend("오픈채팅 알림으로 얼마나 들어오나요?", "openchat_landed", "src=kakao_openchat 또는 utm_source=kakao_openchat으로 표시된 링크 유입. 방 인원 대비 비율은 메시지 열람자 기준 클릭률이 아닙니다."),
+        trend("오픈채팅 알림으로 얼마나 들어오나요?", "openchat_landed", "src=kakao_openchat, 공고의 src=kakao, 또는 utm_source=kakao_openchat으로 표시된 링크 유입. 방 인원 대비 비율은 메시지 열람자 기준 클릭률이 아닙니다."),
         homeBannerClicks,
         table("어떤 공고 알림을 많이 열어 보나요?", `SELECT properties.post_id AS \`공고 번호\`, uniq(person_id) AS \`유입 사용자\` FROM events WHERE event = 'openchat_landed' AND ${base} AND {filters} GROUP BY properties.post_id ORDER BY \`유입 사용자\` DESC`, "선택 기간, 공고별 중복 제거. 공고 번호는 사이트 상세 주소 /posts/번호와 대응합니다. 공고 제목·본문은 분석에 보내지 않습니다."),
         table("마감 안내별로 얼마나 들어오나요?", `SELECT properties.reminder_campaign AS \`마감 안내\`,
