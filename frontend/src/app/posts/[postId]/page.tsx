@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { AuditionPostRoute } from "@/components/audition-posts/audition-post-detail";
 import { OpenChatLinkVisit } from "@/components/audition-posts/openchat-link-visit";
-import { OPENCHAT_SOURCE, readOpenChatReminder, REMINDER_CAMPAIGN_PARAM } from "@/features/audition-posts/openchat-reminder-tag";
+import { isOpenChatSource, readOpenChatReminder, REMINDER_CAMPAIGN_PARAM } from "@/features/audition-posts/openchat-reminder-tag";
 import { openChatPostKey } from "@/features/audition-posts/openchat-visit";
 import { auditionPostForServer, recordAuditionPostRedirect } from "@/features/audition-posts/server";
 import { auditionPostRoutes } from "@/features/audition-posts/types";
@@ -27,7 +27,7 @@ export default async function AuditionPostPage({ params, searchParams }: {
 }) {
   const { postId } = await params;
   const { src, [REMINDER_CAMPAIGN_PARAM]: campaign } = await searchParams;
-  const fromOpenChat = src === OPENCHAT_SOURCE;
+  const fromOpenChat = isOpenChatSource(src);
   const reminderCampaign = readOpenChatReminder(src, campaign);
   if (!POST_ID.test(postId)) notFound();
   const found = await auditionPostForServer(postId);
@@ -42,10 +42,7 @@ export default async function AuditionPostPage({ params, searchParams }: {
   }
   const initialPost = (found.kind === "published" && found.post) || null;
   return (
-    <>
-      {fromOpenChat && <OpenChatLinkVisit key={reminderCampaign} kind="post" id={postId} dedupKey={openChatPostKey(postId, initialPost?.sourceUrl ?? null)} />}
-      <AuditionPostRoute key={`${postId}:${reminderCampaign ?? ""}`} postId={postId}
-        initialPost={initialPost} reminderCampaign={reminderCampaign} />
-    </>
+    <AuditionPostRoute key={`${postId}:${reminderCampaign ?? ""}`} postId={postId}
+      initialPost={initialPost} fromOpenChat={fromOpenChat} reminderCampaign={reminderCampaign} />
   );
 }

@@ -4,9 +4,10 @@ import { AuditionRequestError } from "@/features/auditions/api-client";
 import { ScreenError } from "@/components/auditions/screen-status";
 import { useEffect, useRef, useState } from "react";
 import { ANALYTICS_READY_EVENT } from "@/features/analytics/consent";
-import { trackPostView } from "@/features/analytics/product-analytics";
+import { rememberOpenchatEntry, trackPostView } from "@/features/analytics/product-analytics";
 import { getAuditionPost, recordAuditionPostView } from "@/features/audition-posts/api";
 import { deadlineBadge, formatDeadline, formatPostedDate, kstToday } from "@/features/audition-posts/format";
+import { cleanOpenChatSource, openChatPostKey } from "@/features/audition-posts/openchat-visit";
 import type { ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
 import type { AuditionPost } from "@/features/audition-posts/types";
 import { publicViewCount, viewCountClock } from "@/features/audition-posts/view-count";
@@ -25,9 +26,10 @@ type DetailState =
   | { readonly status: "ready"; readonly post: AuditionPost };
 
 /** 상세는 서버가 미리 읽은 공고를 쓰고, 목 환경·서버 API 미설정 시 브라우저에서 읽는다. */
-export function AuditionPostRoute({ postId, initialPost, reminderCampaign }: {
+export function AuditionPostRoute({ postId, initialPost, fromOpenChat = false, reminderCampaign }: {
   readonly postId: string;
   readonly initialPost: AuditionPost | null;
+  readonly fromOpenChat?: boolean;
   readonly reminderCampaign?: ReminderCampaign;
 }) {
   const [state, setState] = useState<DetailState>(
@@ -53,35 +55,40 @@ export function AuditionPostRoute({ postId, initialPost, reminderCampaign }: {
       {state.status === "loading" ? <DetailSkeleton /> : null}
       {state.status === "missing" ? <MissingAuditionPost /> : null}
       {state.status === "error" ? <ScreenError message="공고를 불러오지 못했어요." onRetry={() => { setState({ status: "loading" }); setReloadToken((value) => value + 1); }} /> : null}
-      {state.status === "ready" && <AuditionPostDetail post={state.post} reminderCampaign={reminderCampaign} />}
+      {state.status === "ready" && <AuditionPostDetail post={state.post} fromOpenChat={fromOpenChat} reminderCampaign={reminderCampaign} />}
     </AuditionPostScreen>
   );
 }
 
-function AuditionPostDetail({ post, reminderCampaign }: {
+function AuditionPostDetail({ post, fromOpenChat, reminderCampaign }: {
+  readonly fromOpenChat: boolean;
   readonly post: AuditionPost;
   readonly reminderCampaign?: ReminderCampaign;
 }) {
   const analyticsViewKey = useRef<string | null>(null);
   useEffect(() => {
+    if (fromOpenChat) rememberOpenchatEntry("post", String(post.id));
     analyticsViewKey.current ??= crypto.randomUUID();
     const key = `${post.id}:${analyticsViewKey.current}`;
     const record = () => { void trackPostView(post.id, key, post.sourceUrl, reminderCampaign); };
     record();
     window.addEventListener(ANALYTICS_READY_EVENT, record);
     return () => window.removeEventListener(ANALYTICS_READY_EVENT, record);
-  }, [post.id, post.sourceUrl, reminderCampaign]);
+  }, [post.id, post.sourceUrl, reminderCampaign, fromOpenChat]);
   const [today] = useState(() => kstToday());
   const [now] = useState(() => viewCountClock());
   const [viewCount, setViewCount] = useState(post.viewCount);
 
   useEffect(() => {
     let active = true;
-    recordAuditionPostView(post.id)
+    const id = String(post.id);
+    const key = fromOpenChat && openChatPostKey(id, post.sourceUrl);
+    recordAuditionPostView(post.id, key || undefined)
       .then((counted) => { if (active && counted) setViewCount((count) => count + 1); })
       .catch((cause) => console.error("[공고 조회수 기록 실패]", cause));
+    if (fromOpenChat) cleanOpenChatSource(id);
     return () => { active = false; };
-  }, [post.id]);
+  }, [post.id, post.sourceUrl, fromOpenChat]);
   const postedDate = formatPostedDate(post.postedAt);
   const original = useOriginalImages(post.bodyHtml);
 

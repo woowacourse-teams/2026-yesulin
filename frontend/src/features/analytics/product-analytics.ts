@@ -1,7 +1,7 @@
 "use client";
 
 import { clearAcquisition, observeAcquisition, rememberOpenchatAcquisition } from "./acquisition";
-import { OPENCHAT_SOURCE, type ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
+import { isOpenChatSource, OPENCHAT_SOURCE, type ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
 import type { PostHog } from "posthog-js";
 import { isAnalyticsEnabled, readAnalyticsConsent } from "./consent";
 import {
@@ -158,7 +158,7 @@ type Visit = { at: number; source: "openchat" | "other"; firstPost?: string };
 export async function trackPostView(postId: number, viewKey: string, sourceUrl?: string | null, reminderCampaign?: ReminderCampaign) {
   const post_id = String(postId);
   const query = new URLSearchParams(window.location.search);
-  let tagged = Boolean(reminderCampaign) || query.get("utm_source") === OPENCHAT_SOURCE || query.get("src") === OPENCHAT_SOURCE;
+  let tagged = Boolean(reminderCampaign) || query.get("utm_source") === OPENCHAT_SOURCE || isOpenChatSource(query.get("src"));
   if (reminderCampaign && enabled()) rememberOpenchatAcquisition();
   try {
     const entry = JSON.parse(sessionStorage.getItem(OPENCHAT_ENTRY) ?? "null") as { kind: string; id: string; at: number } | null;

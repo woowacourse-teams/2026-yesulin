@@ -2,11 +2,10 @@
 
 import { useEffect } from "react";
 import { rememberOpenchatEntry } from "@/features/analytics/product-analytics";
-import { cleanOpenChatSource, recordOpenChatVisit, type OpenChatVisitTarget } from "@/features/audition-posts/openchat-visit";
+import { recordOpenChatVisit, type OpenChatVisitTarget } from "@/features/audition-posts/openchat-visit";
 
-/** 공개 상세에서는 주소만 정리하고, 원문 경유는 기록을 최대 1.5초 기다린 뒤 기존 이동 경로를 연다. */
 export function OpenChatLinkVisit({ kind, id, dedupKey, destination }: OpenChatVisitTarget & {
-  readonly destination?: string;
+  readonly destination: string;
 }) {
   useEffect(() => {
     rememberOpenchatEntry(kind, id);
@@ -15,8 +14,7 @@ export function OpenChatLinkVisit({ kind, id, dedupKey, destination }: OpenChatV
     const finish = () => {
       if (!active || finished) return;
       finished = true;
-      if (destination) window.location.replace(destination);
-      else cleanOpenChatSource(id);
+      window.location.replace(destination);
     };
     const timer = window.setTimeout(finish, 1_500);
     // 방문 집계가 실패해도 공고 열람과 원문 이동은 계속한다.
@@ -27,7 +25,6 @@ export function OpenChatLinkVisit({ kind, id, dedupKey, destination }: OpenChatV
     };
   }, [kind, id, dedupKey, destination]);
 
-  if (!destination) return null;
   return (
     <main className="mx-auto max-w-lg px-5 py-16 text-center">
       <p role="status" className="text-sm text-muted-strong">공고를 여는 중이에요.</p>

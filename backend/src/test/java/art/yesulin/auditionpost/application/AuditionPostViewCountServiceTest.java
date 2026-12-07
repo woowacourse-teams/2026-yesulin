@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,10 +31,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @DataJpaTest(showSql = false, properties = {
         "spring.datasource.url=jdbc:h2:mem:audition-post-views;MODE=MySQL;DB_CLOSE_DELAY=-1",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.jpa.properties.hibernate.session_factory.statement_inspector="
+                + "art.yesulin.auditionpost.application.AuditionPostViewCountServiceTest$SqlCapture"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfiguration.class, AuditionPostViewCountService.class})
+@Import({QueryDslConfiguration.class, AuditionPostViewCountService.class, PendingPostCounts.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class AuditionPostViewCountServiceTest {
 
@@ -45,6 +48,22 @@ class AuditionPostViewCountServiceTest {
     @Autowired
     private AuditionPostRepository posts;
 
+    @Autowired
+    private PendingPostCounts counters;
+
+    public static class SqlCapture implements StatementInspector {
+        private static final ThreadLocal<List<String>> ACTIVE = new ThreadLocal<>();
+
+        @Override
+        public String inspect(String sql) {
+            List<String> statements = ACTIVE.get();
+            if (statements != null) {
+                statements.add(sql);
+            }
+            return sql;
+        }
+    }
+
     @BeforeEach
     void setUp() {
         service.flush();
@@ -55,14 +74,15 @@ class AuditionPostViewCountServiceTest {
     void viewsAreWrittenOnlyWhenFlushedAndAddUpExactly() {
         long id = save("1", AuditionPostStatus.PUBLISHED);
 
-        service.record(id);
-        service.record(id);
-        service.record(id);
+        service.record(id, false);
+        service.record(id, false);
+        service.record(id, false);
 
         assertThat(viewCount(id)).isZero();
         assertThat(service.pendingCount(id)).isEqualTo(3);
         assertThat(service.flush()).isEqualTo(1);
         assertThat(viewCount(id)).isEqualTo(3);
+        assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isZero();
         assertThat(service.pendingCount(id)).isZero();
     }
 
@@ -70,15 +90,15 @@ class AuditionPostViewCountServiceTest {
     void hiddenOrMissingPostIsNotFound() {
         long hidden = save("1", AuditionPostStatus.HIDDEN);
 
-        assertThatThrownBy(() -> service.record(hidden)).isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> service.record(Long.MAX_VALUE)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.record(hidden, true)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.record(Long.MAX_VALUE, false)).isInstanceOf(BusinessException.class);
         assertThat(service.pendingCount(hidden)).isZero();
     }
 
     @Test
     void viewsOfPostHiddenBeforeFlushAreDroppedInsteadOfRetried() {
         long id = save("1", AuditionPostStatus.PUBLISHED);
-        service.record(id);
+        service.record(id, false);
         AuditionPost post = posts.findById(id).orElseThrow();
         post.changeStatus(AuditionPostStatus.HIDDEN);
         posts.saveAndFlush(post);
@@ -105,7 +125,7 @@ class AuditionPostViewCountServiceTest {
             for (int i = 0; i < threads; i++) {
                 recorders.add(executor.submit(() -> {
                     for (int j = 0; j < perThread; j++) {
-                        service.record(id);
+                        service.record(id, true);
                     }
                 }));
             }
@@ -118,6 +138,41 @@ class AuditionPostViewCountServiceTest {
         service.flush();
 
         assertThat(viewCount(id)).isEqualTo(threads * perThread);
+        assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isEqualTo(threads * perThread);
+    }
+
+    @Test
+    void flushUpdatesBothColumnsWithOneSqlStatement() {
+        long id = save("joint", AuditionPostStatus.PUBLISHED);
+        service.record(id, true);
+        counters.addChatVisit(id);
+        List<String> statements = new ArrayList<>();
+        SqlCapture.ACTIVE.set(statements);
+        try {
+            assertThat(service.flush()).isOne();
+        } finally {
+            SqlCapture.ACTIVE.remove();
+        }
+        assertThat(statements).singleElement().asString()
+                .startsWith("update audition_posts").contains("view_count", "openchat_visit_count");
+        AuditionPost saved = posts.findById(id).orElseThrow();
+        assertThat(saved.getViewCount()).isOne();
+        assertThat(saved.getOpenChatVisitCount()).isEqualTo(2);
+    }
+
+    @Test
+    void hiddenPostWithSourceKeepsOnlyBufferedChatVisits() {
+        long id = save("hidden-joint", AuditionPostStatus.PUBLISHED);
+        service.record(id, true);
+        AuditionPost post = posts.findById(id).orElseThrow();
+        post.changeStatus(AuditionPostStatus.HIDDEN);
+        posts.saveAndFlush(post);
+
+        service.flush();
+
+        AuditionPost saved = posts.findById(id).orElseThrow();
+        assertThat(saved.getViewCount()).isZero();
+        assertThat(saved.getOpenChatVisitCount()).isOne();
     }
 
     private long viewCount(long id) {

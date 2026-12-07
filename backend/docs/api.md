@@ -364,7 +364,7 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/public/audition-posts` | 공개 | `page`(0부터, 기본 0), `size`(1~48, 기본 12), `includeClosed`(기본 false), `category`(선택: 연극·퍼포먼스·뮤지컬·단원·기획사), `sort`(`latest` 기본 / `deadline`) query | `200 PublicAuditionPostPageResult(posts, page, size, totalPages, totalElements, openCount, allCount)` |
 | GET | `/api/v1/public/audition-posts/{postId}` | 공개 | 없음 | `200 PublicAuditionPostResult`, 공개 중이 아니면 `302 Location: {원문 주소}`, 원문 없는 공고는 `404` |
-| POST | `/api/v1/public/audition-posts/{postId}/views` | 공개 | 없음 | `204`, 공개 중이 아니거나 없는 공고는 `404` |
+| POST | `/api/v1/public/audition-posts/{postId}/views` | 공개(CSRF 필요) | 선택 쿼리 `src=kakao` | `204`, 공개 중이 아니거나 없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/redirects` | 공개 | 없음 | `204`, 공개 중·없는 공고는 `404` |
 | GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`(선택) query | `200 AdminAuditionPostsResponse(posts)` |
 | POST | `/api/v1/admin/audition-posts` | Admin | `WriteAuditionPostRequest(category, title, pay, deadlineText, authorName, bodyHtml?, tags, attachmentUrls)` | `201 AdminAuditionPostResult` |
@@ -415,11 +415,13 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 DB에서 1을 더하고 다시 가져와도 유지한다.
 page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_REQUEST`다.
 
-오픈채팅방 링크 방문은 상세 GET·메타데이터 조회가 아니라 공유용 출처 표시를 읽은 브라우저의 `openchat-visits` POST로만
-늘린다. 브라우저가 공고별 집계 표시를 저장해 중복 전송을 줄이며, 서버에는 방문자 ID·쿠키 값·개별 방문 이력을 저장하지 않는다.
-공고/알림 행의 `openchat_visit_count`만 늘리므로 서버에서 같은 브라우저인지 재검증하지 않는다. 조회수와 같이 메모리에 모았다가
-3초마다 더하므로 관리자 통계에 최대 3초 늦게 반영되고, 그사이 방문을 셀 수 없게 된 공고의 증가분은 버린다.
-관리자 로그인 상태면 증가 없이 `204`다. 일반 공고 POST는 공개 상세 또는 원문 이동이 가능한 공고만 허용하고 나머지는
+공개 공고를 해당 탭에서 처음 열고 브라우저에서도 첫 오픈채팅 유입이면 `POST /views?src=kakao` 한 번으로
+조회수와 유입 수를 각각 1씩 올린다. 서버가 이 쿼리를 처리하면 `X-Audition-View-Source: kakao` 응답 헤더를 보낸다.
+구버전 서버에서 헤더가 빠지면 프론트가 유입 전용 POST를 추가로 한 번 보낸다. 출처가 없거나 다른 값이거나 관리자 로그인 상태이면 조회수만 올린다.
+공고별 두 증가량은 3초마다 한 UPDATE로 더한다. 반영 전에 숨긴 공고는 원문 주소가 있을 때 유입 수만 반영한다.
+같은 탭에서 이미 조회한 공고를 처음 알림으로 열거나 원문으로 이동할 때는 유입만 기록하는 `openchat-visits` POST를 쓴다.
+기존 클라이언트의 별도 POST도 지원한다. 브라우저가 공고별 유입 표시를 관리하며 서버에서 방문자 정보나 방문 이력을 저장하지 않는다.
+유입 전용 POST는 관리자 로그인 상태면 증가 없이 `204`다. 일반 공고의 유입 전용 POST는 공개 상세 또는 원문 이동이 가능한 공고만 허용하고 나머지는
 `404 AUDITION_POST_NOT_FOUND`다. OTR POST는 숫자 1~30자 원문 번호이며 해당 OTR 알림이 없으면 같은 404다.
 형식 오류는 `400 INVALID_REQUEST`다. GET·미리보기는 이 숫자를 늘리지 않는다.
 관리자 조회는 `startDate`·`endDate`(`YYYY-MM-DD`)를 함께 지정하면 한국 시간의 원문 게시일(`source_posted_at`)로

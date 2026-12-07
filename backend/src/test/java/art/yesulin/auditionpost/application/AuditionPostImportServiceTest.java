@@ -413,7 +413,7 @@ class AuditionPostImportServiceTest {
         auditionPostService.increaseRedirectCount(postId);
         auditionPostService.increaseRedirectCount(postId);
         importService.importPost(ADMIN_ID, OTR_ID);
-        assertCode(AuditionPostErrorCode.NOT_FOUND, () -> viewCounts.record(postId));
+        assertCode(AuditionPostErrorCode.NOT_FOUND, () -> viewCounts.record(postId, false));
 
         auditionPostService.changeStatus(ADMIN_ID, postId, AuditionPostStatus.PUBLISHED);
         assertCode(AuditionPostErrorCode.NOT_FOUND, () -> auditionPostService.increaseRedirectCount(postId));
@@ -447,14 +447,14 @@ class AuditionPostImportServiceTest {
         AuditionPostImportResult imported = importAndPublish(OTR_ID);
         long postId = imported.post().id();
 
-        viewCounts.record(postId);
-        viewCounts.record(postId);
+        viewCounts.record(postId, false);
+        viewCounts.record(postId, false);
         viewCounts.flush();
         importService.importPost(ADMIN_ID, OTR_ID);
 
         assertEquals(2, publishedDetail(postId).viewCount());
         auditionPostService.changeStatus(ADMIN_ID, postId, AuditionPostStatus.HIDDEN);
-        assertCode(AuditionPostErrorCode.NOT_FOUND, () -> viewCounts.record(postId));
+        assertCode(AuditionPostErrorCode.NOT_FOUND, () -> viewCounts.record(postId, false));
     }
 
     @Test

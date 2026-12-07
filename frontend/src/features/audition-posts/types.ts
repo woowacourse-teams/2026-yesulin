@@ -88,7 +88,11 @@ export const auditionPostApiPaths = {
     return `/v1/public/audition-posts?${params}`;
   },
   detail: (postId: number | string) => `/v1/public/audition-posts/${encodeURIComponent(String(postId))}`,
-  view: (postId: number) => `/v1/public/audition-posts/${postId}/views`,
+  view: (postId: number, fromOpenChat = false) => {
+    const path = `/v1/public/audition-posts/${postId}/views`;
+    if (fromOpenChat) return path + "?src=kakao";
+    return path;
+  },
   redirect: (postId: number | string) => `/v1/public/audition-posts/${encodeURIComponent(String(postId))}/redirects`,
 } as const;
 
