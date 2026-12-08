@@ -43,10 +43,10 @@ python3 -B backend/scripts/verify_reservation_instance_handoff.py \
 
 | 사건 ID | 문제 ID | 사건 | 발생 시각(KST) | 최초 기록 PR | 근거 |
 | --- | --- | --- | --- | --- | --- |
-| F01-E01 | `2026-12-08-show-reservation-response-handoff-F01` | CONFIRMED | 2026-12-08T17:45:31+09:00 | PENDING | 임시 설정 파일 열기 오류 확인 |
-| F02-E01 | `2026-12-08-show-reservation-response-handoff-F02` | CONFIRMED | 2026-12-08T17:46:08+09:00 | PENDING | 격리 기동 실패 확인 |
-| F01-E02 | `2026-12-08-show-reservation-response-handoff-F01` | FIXED | 2026-12-08T17:48:37+09:00 | PENDING | 최종 스크립트 실행 및 임시 파일 정리 확인 |
-| F02-E02 | `2026-12-08-show-reservation-response-handoff-F02` | FIXED | 2026-12-08T17:48:37+09:00 | PENDING | 독립 JVM 2개 readiness와 교차 인스턴스 HTTP 확인 |
+| F01-E01 | `2026-12-08-show-reservation-response-handoff-F01` | CONFIRMED | 2026-12-08T17:45:31+09:00 | #675 | 임시 설정 파일 열기 오류 확인 |
+| F02-E01 | `2026-12-08-show-reservation-response-handoff-F02` | CONFIRMED | 2026-12-08T17:46:08+09:00 | #675 | 격리 기동 실패 확인 |
+| F01-E02 | `2026-12-08-show-reservation-response-handoff-F01` | FIXED | 2026-12-08T17:48:37+09:00 | #675 | 최종 스크립트 실행 및 임시 파일 정리 확인 |
+| F02-E02 | `2026-12-08-show-reservation-response-handoff-F02` | FIXED | 2026-12-08T17:48:37+09:00 | #675 | 독립 JVM 2개 readiness와 교차 인스턴스 HTTP 확인 |
 
 ## 독립 평가
 
@@ -54,7 +54,7 @@ python3 -B backend/scripts/verify_reservation_instance_handoff.py \
 
 - 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 0.
 - 신규 발견 2 / 해결 2 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 2 / 오탐 0.
-- 발견 경로 PRECHECK 2 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0. 최초 PR 연결 없음.
+- 발견 경로 PRECHECK 2 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0. 최초 PR #675에 연결.
 
 ## dev 기준 재검증
 
@@ -79,4 +79,4 @@ python3 -B backend/scripts/verify_reservation_instance_handoff.py \
 
 ## 최초 PR 연결
 
-PENDING.
+[PR #675](https://github.com/woowacourse-teams/2026-yesulin/pull/675)에 위 검증 기록을 최초 연결했다.
