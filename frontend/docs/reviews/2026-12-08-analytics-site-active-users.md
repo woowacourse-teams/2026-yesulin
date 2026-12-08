@@ -28,11 +28,11 @@
 
 | 문제 ID | 심각도·유형·유입 | 근거 | 조치·상태·수정 후 검증 | 최초 경로·확정 시각 | 최초 PR |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-08-analytics-site-active-users-F01 | P2 / CODE / INTRODUCED | 운영 HogQL이 기준일의 `DateTime`에서 `toDateOrNull` 인자 타입 오류를 반환했다. | `formatDateTime`으로 변경 / FIXED / 운영 인사이트가 KST 기준일과 값 3개의 빈 상태를 반환함을 확인 | PRECHECK / 2026-12-08T21:13:49+09:00 | PENDING |
+| 2026-12-08-analytics-site-active-users-F01 | P2 / CODE / INTRODUCED | 운영 HogQL이 기준일의 `DateTime`에서 `toDateOrNull` 인자 타입 오류를 반환했다. | `formatDateTime`으로 변경 / FIXED / 운영 인사이트가 KST 기준일과 값 3개의 빈 상태를 반환함을 확인 | PRECHECK / 2026-12-08T21:13:49+09:00 | [#676](https://github.com/woowacourse-teams/2026-yesulin/pull/676) |
 
 | 사건 ID | 문제 ID | 종류 | 시각 | 근거·관련 PR |
 | --- | --- | --- | --- | --- |
-| E01 | 2026-12-08-analytics-site-active-users-F01 | CONFIRMED | 2026-12-08T21:13:49+09:00 | 운영 HogQL 응답 400 / PENDING |
-| E02 | 2026-12-08-analytics-site-active-users-F01 | FIXED | 2026-12-08T21:24:29+09:00 | 운영 카드의 KST 기준일 및 `측정 전` 표시 확인 / PENDING |
+| E01 | 2026-12-08-analytics-site-active-users-F01 | CONFIRMED | 2026-12-08T21:13:49+09:00 | 운영 HogQL 응답 400 / [#676](https://github.com/woowacourse-teams/2026-yesulin/pull/676) |
+| E02 | 2026-12-08-analytics-site-active-users-F01 | FIXED | 2026-12-08T21:24:29+09:00 | 운영 카드의 KST 기준일 및 `측정 전` 표시 확인 / [#676](https://github.com/woowacourse-teams/2026-yesulin/pull/676) |
 
 필수 PASS 6 / FAIL 0 / UNVERIFIED 1 / N/A 0. 신규 발견 1 / 해결 1 / 미해결 0. P0 0 / P1 0 / P2 1 / P3 0. PRECHECK 1 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0. 오탐 0.
