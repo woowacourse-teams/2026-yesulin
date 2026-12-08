@@ -194,6 +194,20 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
       chartSettings: { xAxis: { column: "지난 주 수" }, yAxis: [{ column: "재방문 비율", settings: { formatting: { style: "percent", decimalPlaces: 1 } } }], seriesBreakdownColumn: "기준 주", showLegend: true, showNullsAsZero: false },
     },
   });
+  dashboards[0].insights.splice(1, 0, table("전체 방문자 · DAU·WAU·MAU", `WITH
+    toStartOfDay(toTimeZone(now(), 'Asia/Seoul')) AS today_kst
+  SELECT
+    formatDateTime(today_kst - INTERVAL 1 DAY, '%Y-%m-%d', 'Asia/Seoul') AS \`기준일 (KST)\`,
+    if(count() > 0 AND min(timestamp) < today_kst - INTERVAL 1 DAY,
+      uniqExactIf(person_id, timestamp >= today_kst - INTERVAL 1 DAY AND timestamp < today_kst), NULL) AS \`DAU · 어제\`,
+    if(count() > 0 AND min(timestamp) < today_kst - INTERVAL 7 DAY,
+      uniqExactIf(person_id, timestamp >= today_kst - INTERVAL 7 DAY AND timestamp < today_kst), NULL) AS \`WAU · 최근 7일\`,
+    if(count() > 0 AND min(timestamp) < today_kst - INTERVAL 30 DAY,
+      uniqExactIf(person_id, timestamp >= today_kst - INTERVAL 30 DAY AND timestamp < today_kst), NULL) AS \`MAU · 최근 30일\`,
+    multiIf(count() = 0, '측정 전', min(timestamp) >= today_kst - INTERVAL 30 DAY, '관측 중', '집계 가능') AS \`수집 상태\`
+  FROM events
+  WHERE event = 'site_visited' AND ${base}`,
+    "한국 시간 기준 어제까지 예술in에 방문한 고유 사용자 수입니다. /admin과 하위 페이지, 내부 테스트 설정 페이지, 내부 사용자·테스트 기록을 제외합니다. 각 기간 내 같은 사용자는 한 번 셉니다. 배포 후부터 측정하며 전체 기간을 관측하기 전에는 빈 값으로 표시합니다.", "-30d"));
   dashboards[2].insights = [0, 6, 1, 5, 2, 3, 7, 8, 4].map(index => dashboards[2].insights[index]);
   dashboards[2].insights.splice(4, 0, table("원본 PDF를 얼마나 다시 확인하나요?", `
     WITH per_reviewer AS (

@@ -145,8 +145,22 @@ export async function trackProductEvent(event: ProductEvent, properties: Product
   return true;
 }
 
+export function isSiteVisitExcluded(pathname: string) {
+  return /^\/(?:admin|analytics\/internal)(?:\/|$)/.test(pathname);
+}
+
+export function captureSiteVisit() {
+  if (!client || !context || !enabled() || isSiteVisitExcluded(window.location.pathname)) return false;
+  captureProductEvent(client, context, "site_visited", {});
+  return true;
+}
+
 function captureProductEvent(sdk: PostHog, analyticsContext: AnalyticsContext, event: ProductEvent, properties: ProductProperties) {
-  const safe = safeProductProperties({ ...properties, acquisition_channel: observeAcquisition(), attribution_version: 1 });
+  const safe = safeProductProperties(properties);
+  if (event !== "site_visited") {
+    safe.acquisition_channel = observeAcquisition();
+    safe.attribution_version = 1;
+  }
   sdk.capture(event, {
     ...safe, environment: process.env.NEXT_PUBLIC_POSTHOG_ENV,
     internal: analyticsContext.internal || isInternalBrowser(), actor: analyticsContext.actor,
