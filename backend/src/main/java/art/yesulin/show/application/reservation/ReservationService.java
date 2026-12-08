@@ -121,7 +121,7 @@ public class ReservationService {
     /** 관객의 전화 요청을 받은 기획사가 취소한다. 다른 기획사 공연의 예매는 찾을 수 없는 것으로 다룬다. */
     @Transactional
     public ProducerReservationResult cancel(long ownerId, long reservationId) {
-        Reservation reservation = getOwnedReservation(ownerId, reservationId);
+        Reservation reservation = getOwnedReservationForUpdate(ownerId, reservationId);
         reservation.cancel(clock.instant());
         return ProducerReservationResult.from(reservationRepository.save(reservation));
     }
@@ -160,12 +160,20 @@ public class ReservationService {
 
     private Reservation getOwnedReservation(long ownerId, long reservationId) {
         return reservationRepository.findById(reservationId)
-                .filter(found -> isOwnedBy(found, ownerId))
+                .filter(found -> isSessionOwnedBy(found.getSessionId(), ownerId))
                 .orElseThrow(() -> new BusinessException(NOT_FOUND, "예매를 찾을 수 없습니다."));
     }
 
-    private boolean isOwnedBy(Reservation reservation, long ownerId) {
-        return sessionRepository.findById(reservation.getSessionId())
+    private Reservation getOwnedReservationForUpdate(long ownerId, long reservationId) {
+        reservationRepository.findSessionIdById(reservationId)
+                .filter(sessionId -> isSessionOwnedBy(sessionId, ownerId))
+                .orElseThrow(() -> new BusinessException(NOT_FOUND, "예매를 찾을 수 없습니다."));
+        return reservationRepository.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new BusinessException(NOT_FOUND, "예매를 찾을 수 없습니다."));
+    }
+
+    private boolean isSessionOwnedBy(long sessionId, long ownerId) {
+        return sessionRepository.findById(sessionId)
                 .filter(session -> isShowOwnedBy(session.getShowId(), ownerId))
                 .isPresent();
     }
