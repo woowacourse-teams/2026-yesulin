@@ -29,12 +29,12 @@
 
 | 사건 ID | 문제 ID | 사건 | 발생 시각(KST) | 최초 기록 PR | 근거 |
 | --- | --- | --- | --- | --- | --- |
-| OLD-F01-E01 | `2026-12-07-show-reservation-mixed-writes-F01` | CONFIRMED | 2026-12-07T15:23:18+09:00 | PENDING | 원진단의 이벤트와 로그 두 건 |
-| OLD-F01-E02 | `2026-12-07-show-reservation-mixed-writes-F01` | FIXED | 2026-12-07T15:59:45+09:00 | PENDING | 원수정의 HTTP 200 두 건과 이벤트 한 건 |
-| OLD-F02-E01 | `2026-12-07-show-reservation-mixed-writes-F02` | CONFIRMED | 2026-12-07T15:23:18+09:00 | PENDING | 원진단의 DB 4매, 응답·이벤트 2매 |
-| OLD-F02-E02 | `2026-12-07-show-reservation-mixed-writes-F02` | FIXED | 2026-12-07T15:59:46+09:00 | PENDING | 원수정의 DB·응답·이벤트 4매 일치 |
-| F01-E01 | `2026-12-08-show-reservation-cancellation-dev-F01` | CONFIRMED | 2026-12-08T15:35:15+09:00 | PENDING | 두 테스트 줄 길이 규칙 위반 |
-| F01-E02 | `2026-12-08-show-reservation-cancellation-dev-F01` | FIXED | 2026-12-08T15:35:38+09:00 | PENDING | 줄을 나눈 뒤 H2와 Checkstyle 재검증 성공 |
+| OLD-F01-E01 | `2026-12-07-show-reservation-mixed-writes-F01` | CONFIRMED | 2026-12-07T15:23:18+09:00 | #672 | 원진단의 이벤트와 로그 두 건 |
+| OLD-F01-E02 | `2026-12-07-show-reservation-mixed-writes-F01` | FIXED | 2026-12-07T15:59:45+09:00 | #672 | 원수정의 HTTP 200 두 건과 이벤트 한 건 |
+| OLD-F02-E01 | `2026-12-07-show-reservation-mixed-writes-F02` | CONFIRMED | 2026-12-07T15:23:18+09:00 | #672 | 원진단의 DB 4매, 응답·이벤트 2매 |
+| OLD-F02-E02 | `2026-12-07-show-reservation-mixed-writes-F02` | FIXED | 2026-12-07T15:59:46+09:00 | #672 | 원수정의 DB·응답·이벤트 4매 일치 |
+| F01-E01 | `2026-12-08-show-reservation-cancellation-dev-F01` | CONFIRMED | 2026-12-08T15:35:15+09:00 | #672 | 두 테스트 줄 길이 규칙 위반 |
+| F01-E02 | `2026-12-08-show-reservation-cancellation-dev-F01` | FIXED | 2026-12-08T15:35:38+09:00 | #672 | 줄을 나눈 뒤 H2와 Checkstyle 재검증 성공 |
 
 ## 독립 평가
 
@@ -46,4 +46,4 @@
 
 ## 최초 PR 연결
 
-PENDING.
+[예매 동시 취소 PR #672](https://github.com/woowacourse-teams/2026-yesulin/pull/672)에서 최초 공개했다.
