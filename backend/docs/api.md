@@ -445,7 +445,7 @@ page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_R
 분류가 연극·퍼포먼스·뮤지컬·단원·기획사가 아니면 파일을 받기 전에 `409 AUDITION_POST_CATEGORY_NOT_SUPPORTED`로 거절한다.
 가져온 공고는 자동·직접 모두 `PENDING`으로 만들고, 다시 가져오면 공개 상태를 유지한다. 상태 변경은 `PUBLISHED`와 `HIDDEN`만
 받으며, 공개하거나 내린 공고를 `PENDING`으로 되돌리면 `400 AUDITION_POST_INVALID_INPUT`이다.
-운영 목록은 최근 가져온 200건을 상태와 관계없이 출처·원문 번호·원문 주소, 처음 만든 경로 `createdVia`
+운영 목록은 최근 가져온 200건을 상태와 관계없이 페이 `pay`(미기재 시 빈 문자열), 출처·원문 번호·원문 주소, 처음 만든 경로 `createdVia`
 (`AUTO_IMPORT`, `ADMIN_IMPORT`, `ADMIN_WRITE`, `PRODUCER_WRITE`. 다시 가져오거나 고쳐도 바뀌지 않음),
 조회수 `viewCount`와 원문 이동 수 `redirectCount`, 마지막으로 직접 고친 시각 `editedAt`(없으면 null), 연결된 기획사
 `ownerId`·`ownerName`(없으면 null, 기획사 정보가 없어졌으면 이름만 null), 연결된 공연사 `companyId`(없으면 null)과 함께 반환한다.

@@ -6,9 +6,10 @@ import type { AdminAuditionPost } from "@/features/admin/types";
 import { auditionPostRoutes } from "@/features/audition-posts/types";
 
 /** 공고 카드의 자주 쓰지 않는 작업. 공개 화면은 열면 조회수에 들어가므로 제목 대신 여기서 연다. */
-export function AdminPostActions({ post, importing, onCompany, onImport }: {
+export function AdminPostActions({ post, importing, changing, onCompany, onImport }: {
   readonly post: AdminAuditionPost;
   readonly importing: string | null;
+  readonly changing: boolean;
   readonly onCompany: () => void;
   readonly onImport: (otrId: string) => void;
 }) {
@@ -22,7 +23,7 @@ export function AdminPostActions({ post, importing, onCompany, onImport }: {
   if (sourceUrl && externalId) {
     items.push({
       label: importing === externalId ? "다시 가져오는 중…" : "원문으로 다시 가져오기",
-      disabled: importing !== null,
+      disabled: changing || importing !== null,
       onSelect: () => onImport(externalId),
     });
   }
