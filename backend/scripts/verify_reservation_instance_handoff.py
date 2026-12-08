@@ -5,7 +5,6 @@ import http.client
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
 import queue
 import secrets
@@ -71,8 +70,9 @@ class MySqlLab:
     password: str
 
     def query(self, sql):
-        args = [str(self.mysql), "--no-defaults", "--protocol=TCP", f"--host={HOST}", f"--port={self.port}",
-                f"--user={FIXTURE_USER}", "--connect-timeout=2", "--batch", "--skip-column-names", SCHEMA]
+        args = [str(self.mysql), "--no-defaults", "--no-login-paths", "--protocol=TCP", f"--host={HOST}",
+                f"--port={self.port}", f"--user={FIXTURE_USER}", "--connect-timeout=2", "--batch",
+                "--skip-column-names", SCHEMA]
         result = subprocess.run(args, input=sql, env={"MYSQL_PWD": self.password}, text=True,
                                 capture_output=True, check=True, timeout=10)
         return result.stdout.strip()
@@ -82,18 +82,28 @@ def start_mysql(stack, mysql_bin, scratch, port):
     mysqld = str(mysql_bin / "mysqld")
     datadir = scratch / "mysql-data"
     lab = MySqlLab(mysql_bin / "mysql", port, secrets.token_hex(20))
-    init_file = scratch / "bootstrap.sql"
-    with open(init_file, "x", encoding="utf-8", opener=private_file) as script:
-        script.write(bootstrap_sql(lab.password))
     initialize_mysql(mysqld, datadir, scratch)
-    process = spawn(stack, mysql_command(mysqld, datadir, scratch, init_file, port), scratch, scratch / "mysql.log")
+    command = mysql_command(mysqld, datadir, scratch)
+    bootstrap_mysql(stack, command, scratch, lab)
+    process = spawn(stack, [*command, f"--port={port}"], scratch, scratch / "mysql.log")
     wait_ready(process, lambda: lab.query("SELECT DATABASE();") == SCHEMA, "MySQL lab")
-    init_file.unlink()
     return lab
 
 
-def private_file(path, flags):
-    return os.open(path, flags, 0o600)
+def bootstrap_mysql(stack, command, scratch, lab):
+    process = spawn(stack, [*command, "--skip-networking"], scratch, scratch / "mysql-bootstrap.log")
+    socket_path = scratch / "mysql.sock"
+    wait_ready(process, lambda: socket_query(lab.mysql, socket_path, "SELECT @@skip_networking;") == "1",
+               "socket-only MySQL bootstrap")
+    socket_query(lab.mysql, socket_path, bootstrap_sql(lab.password))
+    stop(process)
+
+
+def socket_query(mysql, socket_path, sql):
+    args = [str(mysql), "--no-defaults", "--no-login-paths", "--protocol=SOCKET", f"--socket={socket_path}",
+            "--user=root", "--connect-timeout=2", "--batch", "--skip-column-names"]
+    result = subprocess.run(args, input=sql, env={}, text=True, capture_output=True, check=True, timeout=10)
+    return result.stdout.strip()
 
 
 def bootstrap_sql(password):
@@ -112,10 +122,10 @@ def initialize_mysql(mysqld, datadir, scratch):
                        cwd=scratch, stdout=sink, stderr=subprocess.STDOUT, timeout=90, check=True)
 
 
-def mysql_command(mysqld, datadir, scratch, init_file, port):
-    return [mysqld, "--no-defaults", f"--bind-address={HOST}", f"--port={port}", f"--datadir={datadir}",
-            f"--socket={scratch / 'mysql.sock'}", f"--pid-file={scratch / 'mysql.pid'}", f"--init-file={init_file}",
-            "--skip-name-resolve", "--mysqlx=OFF"]
+def mysql_command(mysqld, datadir, scratch):
+    return [mysqld, "--no-defaults", f"--bind-address={HOST}", f"--datadir={datadir}",
+            f"--socket={scratch / 'mysql.sock'}", f"--pid-file={scratch / 'mysql.pid'}", "--skip-name-resolve",
+            "--mysqlx=OFF", "--general-log=OFF", "--slow-query-log=OFF", "--skip-log-bin"]
 
 
 class QuietHandler(BaseHTTPRequestHandler):

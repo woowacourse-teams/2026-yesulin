@@ -67,15 +67,26 @@ python3 -B backend/scripts/verify_reservation_instance_handoff.py \
 | --- | --- | --- | --- | --- | --- | --- |
 | P1 | 최신 dev에서 변경 분리 | 다른 제품 변경이 함께 들어감 | 스크립트·검증 기록·문서 링크만 포함 | dev SHA, 변경 파일 목록, 원래 워크트리 대조 | 예 | PASS |
 | P2 | 교차 인스턴스 재현 | 같은 JVM에 재시도하거나 중복 차감 | A 종료 후 동일 본문·DB 행, 잔여석 3→2→2, 1건·1매 | 동일 JAR 두 개와 격리 MySQL 직접 실행 | 예 | PASS |
-| P3 | 격리와 재사용 | 임시 DB가 남거나 런타임/CI에 자동 실행 | 세 포트 종료, 수동 실행 유지 | 종료 증거 및 배포 패키징·CI 분류 확인 | 예 | PASS |
-| P4 | dev 병합 | CI 통과 전 병합 또는 main·AWS 수동 변경 | 필수 CI 후 dev squash, main·AWS 수동 변경 없음 | GitHub 검사 및 병합 대상 대조 | 예 | UNVERIFIED |
+| P3 | 격리와 재사용 | 임시 DB가 남거나 런타임/CI에 자동 실행 | 세 포트 종료, 수동 실행 유지, 초기화 비밀번호 파일 미생성 | 종료 증거, 소켓 전용 초기화 및 패키징·CI 분류 확인 | 예 | PASS |
+| P4 | dev 병합 | CI·CodeQL 통과 전 병합 또는 main·AWS 수동 변경 | 필수 CI 및 CodeQL 후 dev squash, main·AWS 수동 변경 없음 | GitHub 검사 및 병합 대상 대조 | 예 | UNVERIFIED |
 
-읽기 전용 독립 평가 1회에서 이식 범위와 프로세스 종료 순서, MySQL 행과 응답 일치, 임시 정리, 배포 패키징 및 링크를 확인했다. 새 결함이나 불필요한 파일·코드·설정·의존성은 없었다.
+읽기 전용 독립 평가 1회에서 이식 범위와 프로세스 종료 순서, MySQL 행과 응답 일치, 임시 정리, 배포 패키징 및 링크를 확인했다. 독립 평가에서 새 결함이나 불필요한 파일·코드·설정·의존성은 없었다. 이후 GitHub CodeQL에서 아래 한 건을 확인했다.
 
 - 필수 PASS 3 / FAIL 0 / UNVERIFIED 1 / N/A 0.
-- 신규 발견 0 / 해결 0 / 미해결 0 / P0~P3 각각 0 / 오탐 0.
-- 발견 경로 PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0. 앞 절 F01·F02는 기존 로컬 검증에서 해결했다.
+- 신규 발견 1 / 해결 1 / 미해결 0 / P0 0 / P1 0 / P2 1 / P3 0 / 오탐 0.
+- 발견 경로 PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 1. 앞 절 F01·F02는 기존 로컬 검증에서 해결했다.
 - P4는 병합 후 PR 본문에 최종 증거를 연결한다.
+
+## 추가 점검 문제
+
+| 문제 ID | 심각도·유형·유입 | 발견 경로 | 상태 | 근거와 조치 |
+| --- | --- | --- | --- | --- |
+| `2026-12-08-show-reservation-response-handoff-dev-F01` | P2 · TEST · INTRODUCED | EXTERNAL | FIXED | [CodeQL](https://github.com/woowacourse-teams/2026-yesulin/runs/147397071593)이 권한 제한 임시 SQL에 합성 비밀번호를 평문으로 적는 코드를 확인했다. 초기화 단계에서 TCP를 닫고 전용 UNIX 소켓의 표준 입력으로 SQL을 전달한다. 인증을 설정한 뒤에만 루프백 TCP를 연다. |
+
+| 사건 ID | 문제 ID | 사건 | 발생 시각(KST) | 최초 기록 PR | 근거 |
+| --- | --- | --- | --- | --- | --- |
+| DEV-F01-E01 | `2026-12-08-show-reservation-response-handoff-dev-F01` | CONFIRMED | 2026-12-08T19:46:11+09:00 | #675 | 최초 CodeQL 검사에서 평문 파일 기록 확인 |
+| DEV-F01-E02 | `2026-12-08-show-reservation-response-handoff-dev-F01` | FIXED | 2026-12-08T19:47:55+09:00 | #675 | 임시 SQL 파일 제거. 소켓 전용 초기화 후 같은 201 응답·예매번호, 잔여석 3→2→2, 최종 1건·1매, 세 포트와 임시 데이터 정리를 재검증 |
 
 ## 최초 PR 연결
 
