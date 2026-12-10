@@ -25,6 +25,28 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("PostHog 수집 경계", () => {
+  it("전체 방문 이벤트는 관리자와 분석 거부를 제외하고 주소를 보내지 않는다", async () => {
+    const { captureSiteVisit, startProductAnalytics } = await import("./product-analytics");
+    window.history.replaceState(null, "", "/community?src=kakao_openchat&private=secret");
+    expect(await startProductAnalytics()).toBe(true);
+    expect(captureSiteVisit()).toBe(true);
+    const properties = {
+      environment: "development", internal: false, actor: "anonymous", test_object: false, schema_version: 1,
+    };
+    expect(sdk.capture.mock.calls).toEqual([["site_visited", properties]]);
+    const clean = init.mock.calls[0][1].before_send({ event: "site_visited", properties: {
+      ...properties, $pathname: "/community", $current_url: window.location.href, $title: "private",
+    } });
+    expect(clean.properties).toEqual(properties);
+
+    window.history.replaceState(null, "", "/admin/posts");
+    expect(captureSiteVisit()).toBe(false);
+    window.history.replaceState(null, "", "/");
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    expect(captureSiteVisit()).toBe(false);
+    expect(sdk.capture).toHaveBeenCalledTimes(1);
+  });
+
   it("커뮤니티 카톡 유입은 환경·내부 구분만 적용하며 분석 거부를 존중한다", async () => {
     window.history.replaceState(null, "", "/community/7?src=kakao_openchat");
     localStorage.setItem("yesulin:analytics-internal:v1", "true");
