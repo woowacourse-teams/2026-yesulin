@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class AuditServiceTest {
@@ -127,6 +128,44 @@ class AuditServiceTest {
         assertThrows(BusinessException.class,
                 () -> service.updateMemo(OWNER, review.id(), uploaded.id(), "가".repeat(501)));
         assertEquals("", service.find(OWNER, review.id()).entries().get(0).memo());
+    }
+
+    @Test
+    @DisplayName("판정과 되돌리기는 최신 메모와 제목 및 배역을 유지한다")
+    void decisionChangesPreserveLatestMemoAndOtherFields() {
+        AuditDetail review = service.create(OWNER, "심사", List.of("주연"));
+        AuditApplicantView entry = uploadEntry(review.id());
+        String roleId = review.roles().getFirst().id();
+        service.renameEntry(OWNER, review.id(), entry.id(), "변경 제목");
+        service.assignRoles(OWNER, review.id(), List.of(entry.id()), roleId);
+        service.updateMemo(OWNER, review.id(), entry.id(), "다른 탭의 새 메모");
+        assertDecisionAndMemo(entry, review, AuditDecision.PASS, "다른 탭의 새 메모", roleId);
+        service.updateMemo(OWNER, review.id(), entry.id(), "판정 이후의 새 메모");
+        assertDecisionAndMemo(entry, review, AuditDecision.PENDING, "판정 이후의 새 메모", roleId);
+    }
+
+    private void assertDecisionAndMemo(AuditApplicantView entry, AuditDetail review, AuditDecision decision,
+                                       String memo, String roleId) {
+        service.updateDecision(OWNER, review.id(), entry.id(), decision);
+        AuditApplicantView saved = service.find(OWNER, review.id()).entries().getFirst();
+        assertEquals(decision, saved.decision());
+        assertEquals(memo, saved.memo());
+        assertEquals(roleId, saved.roleId());
+        assertEquals("변경 제목", saved.title());
+    }
+
+    @Test
+    @DisplayName("판정 변경은 다른 소유자나 심사의 항목과 누락 판정을 거절한다")
+    void decisionChangeRejectsForeignEntriesAndMissingDecision() {
+        AuditDetail review = service.create(OWNER, "심사", List.of());
+        AuditDetail other = service.create(OWNER, "다른 심사", List.of());
+        AuditApplicantView entry = uploadEntry(review.id());
+        assertThrows(BusinessException.class,
+                () -> service.updateDecision(OTHER_OWNER, review.id(), entry.id(), AuditDecision.PASS));
+        assertThrows(BusinessException.class,
+                () -> service.updateDecision(OWNER, other.id(), entry.id(), AuditDecision.PASS));
+        assertThrows(BusinessException.class, () -> service.updateDecision(OWNER, review.id(), entry.id(), null));
+        assertEquals(AuditDecision.PENDING, service.find(OWNER, review.id()).entries().getFirst().decision());
     }
 
     @Test

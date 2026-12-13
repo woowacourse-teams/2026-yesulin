@@ -72,11 +72,11 @@ function FocusReviewContent({ applicant, rows, index, onMove, documentExpanded, 
   }, [saving, reviewLocked, flush]);
   const save = useCallback((status: DecidedStatus, input: ReviewInput = "button") => runDecision(async () => {
     onBasicAction?.(applicant.id, "decision_save", input);
-    const updated = await withStamp(documentExpanded, status, setStamp, () => reviewFocused(applicant.id, status, undefined, draft.memo));
+    const updated = await withStamp(documentExpanded, status, setStamp, () => reviewFocused(applicant.id, status));
     if (!updated) return;
     onLastDecisionChange({ id: applicant.id, previous: applicant.review.status });
     if (!updated.applicants.some(row => row.id === applicant.id) && updated.applicants.length) onMove(updated.applicants[Math.min(index, updated.applicants.length - 1)].id);
-  }), [runDecision, onBasicAction, applicant.id, applicant.review.status, documentExpanded, reviewFocused, draft.memo, onLastDecisionChange, index, onMove]);
+  }), [runDecision, onBasicAction, applicant.id, applicant.review.status, documentExpanded, reviewFocused, onLastDecisionChange, index, onMove]);
   const undo = useCallback((input: ReviewInput) => runDecision(async () => {
     if (!lastDecision) return;
     onBasicAction?.(lastDecision.id, "decision_undo", input);
