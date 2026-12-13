@@ -40,15 +40,24 @@ it('메모 저장 실패는 이동을 막고 재시도한 뒤에만 다음 지�
   expect(host.textContent).toContain('저장하지 못했어요'); expect(host.querySelector('textarea')?.value).toBe('확인할 내용');
   expect(host.querySelector('[data-job-id]')?.getAttribute('data-job-id')).toBe('job-a');
   await button('다음 지원서');
-  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'PENDING',memo:'확인할 내용' },'memo');
+  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ memo:'확인할 내용' });
   expect(host.querySelector('[data-job-id]')?.getAttribute('data-job-id')).toBe('job-b');
 });
 it('판정하기 전에 메모 저장을 완료하고 판정과 함께 다음 지원서로 간다', async () => {
   mocks.save.mockImplementation(async (_review,id,change)=>({...entries[0],id,...change}));
   await act(async () => root.render(<Harness />)); await memo('작성 중'); await button('합격');
-  expect(mocks.save.mock.calls.map(call => call[3])).toEqual(['memo','decision']);
-  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'PASS',memo:'작성 중' },'decision');
+  expect(mocks.save.mock.calls).toEqual([
+    ['review', 'a', { memo: '작성 중' }],
+    ['review', 'a', { decision: 'PASS' }],
+  ]);
   expect(host.querySelector('[data-job-id]')?.getAttribute('data-job-id')).toBe('job-b');
+});
+
+it('기존 메모를 띄운 상태에서 합격을 눌러도 판정만 전송한다', async () => {
+  mocks.save.mockResolvedValueOnce({ ...entries[0], decision: 'PASS', memo: '다른 탭에서 저장한 메모' });
+  await act(async () => root.render(<Harness />));
+  await button('합격');
+  expect(mocks.save.mock.calls).toEqual([['review', 'a', { decision: 'PASS' }]]);
 });
 it('배역 저장 실패는 기존 값을 유지하고 다시 선택해서 저장할 수 있다', async () => {
   mocks.role.mockRejectedValueOnce(new Error('배역 실패')).mockResolvedValueOnce([{...entries[0],roleId:'lead',matchStatus:'MATCHED'}]);
@@ -75,7 +84,7 @@ it('판정 뒤 되돌리기 알림 없이 Z로 이전 판정에 다시 저장하
   expect(host.textContent).not.toContain('저장했어요');
   expect(host.querySelector('[aria-label="되돌리기 (Z)"]')).toBeNull();
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ' })); });
-  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'PENDING',memo:'' },'decision');
+  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'PENDING' });
   expect(host.querySelector('[data-job-id]')?.getAttribute('data-job-id')).toBe('job-a');
 });
 
@@ -83,9 +92,9 @@ it('Z 단축키로 직전 판정을 되돌리고 되돌린 뒤에는 다시 눌�
   mocks.save.mockImplementation(async (_review,id,change)=>({...entries.find(entry=>entry.id===id)!,...change}));
   await act(async () => root.render(<Harness />));
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA' })); });
-  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'FAIL',memo:'' },'decision');
+  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'FAIL' });
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ㅋ', code: 'KeyZ' })); });
-  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'PENDING',memo:'' },'decision');
+  expect(mocks.save).toHaveBeenLastCalledWith('review','a',{ decision:'PENDING' });
   const calls = mocks.save.mock.calls.length;
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ' })); });
   expect(mocks.save).toHaveBeenCalledTimes(calls);

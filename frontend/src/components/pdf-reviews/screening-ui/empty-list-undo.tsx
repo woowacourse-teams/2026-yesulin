@@ -4,8 +4,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { trackReviewAction } from "@/features/analytics/review-actions";
 import { isUnauthorized, updatePdfReviewEntry } from "@/features/pdf-reviews/api";
 import { reportReviewError } from "@/features/pdf-reviews/report-review-error";
-import type { ReviewStatus } from "@/features/pdf-reviews/screening-types";
-import { sameKey, type ReviewDecision, type ReviewDetail, type ReviewEntry } from "@/features/pdf-reviews/types";
+import { toReviewDecision } from "@/features/pdf-reviews/screening-adapter";
+import { sameKey, type ReviewDetail, type ReviewEntry } from "@/features/pdf-reviews/types";
 import type { LastDecision } from "./fullscreen-dock";
 
 type Props = {
@@ -21,7 +21,10 @@ export function EmptyListUndo({ review, last, onSaved, onDone, onUnauthorized }:
     if (!entry || pending.current) return;
     pending.current = true; setError("");
     trackReviewAction(String(review.id), last.id, "decision_undo", "shortcut");
-    try { onSaved(await updatePdfReviewEntry(review.id, entry.id, { decision: toDecision(last.previous), memo: entry.memo ?? "" })); onDone(); }
+    try {
+      onSaved(await updatePdfReviewEntry(review.id, entry.id, { decision: toReviewDecision(last.previous) }));
+      onDone();
+    }
     catch (cause) { reportUndoFailure(cause, onUnauthorized); setError("되돌리지 못했습니다. 다시 시도해 주세요."); }
     finally { pending.current = false; }
   };
@@ -32,11 +35,6 @@ export function EmptyListUndo({ review, last, onSaved, onDone, onUnauthorized }:
   }, []);
   if (!error) return null;
   return <p role="alert" className="mb-6 text-sm text-fail">{error}</p>;
-}
-
-function toDecision(status: ReviewStatus): ReviewDecision {
-  if (status === "ETC") return "HOLD";
-  return status;
 }
 
 function undoShortcut(event: KeyboardEvent) {

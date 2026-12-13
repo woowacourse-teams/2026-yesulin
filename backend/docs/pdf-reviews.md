@@ -19,8 +19,9 @@ Active Producer 세션을 요구하고 쓰기는 CSRF, 응답은 `Cache-Control:
 | GET | `/api/v1/pdf-reviews/{id}` | ReviewDetail |
 | GET | `/api/v1/pdf-reviews/{id}/progress` | `{total,uploading,waiting,completed,partial,failed,complete,pdf,ai,preview}` |
 | POST | `/api/v1/pdf-reviews/{id}/uploads` | `{originalFilename,size,sha256}` → 신규 201 / 기존 원본 재사용 200 PreparedUpload |
-| PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}` | `{memo,decision}` → 200 EntryView |
+| PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}` | 구버전 호환용. `{memo,decision}` → 200 EntryView. 두 필드를 함께 변경 |
 | PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}/memo` | `{memo}`(필수 문자열、0~500자) → 200 EntryView. 판정·배역·제목 유지 |
+| PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}/decision` | `{decision}`(필수, PENDING·PASS·HOLD·FAIL) → 200 EntryView. 메모·배역·제목 유지. 판정 되돌리기도 같은 경로 |
 | PATCH | `/api/v1/pdf-reviews/{id}/entries/{entryId}/title` | `{title}`(0~255자, 공백 정규화) → 200 EntryView |
 | PATCH | `/api/v1/pdf-reviews/{id}/role-assignments` | `{entryIds:[UUID],roleId:UUID 또는 null}` → 200 EntryView[] |
 
@@ -43,8 +44,8 @@ Active Producer 세션을 요구하고 쓰기는 CSRF, 응답은 `Cache-Control:
 - PDF는 항상 허용한다. 변환 워커를 연결한 환경에서 `YESULIN_REVIEW_DOCUMENT_EXTENSIONS`에 `docx,pptx,hwp,hwpx` 중 검증한 형식만 쉼표로 지정한다. 기본은 빈 값이다. HWP·HWPX는 공연사 실제 양식의 원본 앱 기준 PDF와 배역 표·사진 배치를 검수한 뒤 활성화한다.
   비PDF 접수는 `originals/{reviewId}/{jobId}/source.<확장자>`에 보관한다. 완성된 `previews/{reviewId}/{jobId}/preview.pdf`의 SHA를 확인한 후 같은 바이트를 추출 입력에 게시한다.
   원본 SHA는 접수 중복에, 변환본 SHA는 추출 완료 검증에 쓴다. 변환이 실패하면 항목은 처리 실패로 종결하고 원본 다운로드와 수동 심사를 유지한다.
-- PATCH는 `memo`(필수, 빈 문자열 가능, 2000자 이하)와 `decision`(필수)을 모두 받는다. 항목 행을 잠근 뒤 바꾸므로
-  같은 항목에 대한 자동 반영과 겹쳐도 서로의 값을 덮어쓰지 않는다.
+- 구버전 호환 PATCH는 `memo`(필수, 빈 문자열 가능, 2000자 이하)와 `decision`(필수)을 모두 받아 함께 바꾼다.
+  메모와 판정 전용 PATCH는 소유권을 확인하고 항목 행을 잠근 뒤 요청한 필드만 변경한다.
 - 오류: 형식·길이·중복 배역 `400 INVALID_REQUEST` 또는 `400 INVALID_PDF_REVIEW`, 없는 심사·항목 `404`.
 
 ### 시연 기간 AI 정리 끄기 (dev 전용, 2026-11-20 전시회까지)
@@ -105,11 +106,17 @@ PDF.js 공용 뷰어는 전체 페이지를 연속 스크롤로 표시한다. �
 
 제목·메모는 입력이 800ms 멈추거나 포커스를 벗어나면 직렬 자동 저장한다. 한글 조합 중에는 전송을 기다린다. 지원서 이동·필터·보기·배역 변경·판정 전에는 최신 입력 저장이 성공해야 진행한다. 실패하면 현재 입력을 유지하고 이동을 막으며 재시도할 수 있다. 서버 도착 여부를 모르는 실패도 미저장 상태를 유지한다. 요청 중 이전 값으로 복원해도 마지막 값 저장 전에는 이탈 보호를 해제하지 않는다. 탭 종료 자체의 저장 보장은 없으며 미저장 시 브라우저 확인을 사용한다.
 
-메모 전용 PATCH는 제목과 같은 소유권·CSRF·행 잠금·no-store 정책을 적용한다. 빈 메모는 허용하고 null/누락/500자 초과는400, 다른 소유자·다른 심사 항목은404다. 현재 서버 판정을 보존하므로 자동 메모 저장이 예전 판정을 재전송하지 않는다. 판정은 기존 메모+판정 PATCH를 사용한다. 화면에는 합격·보류·불합격만 두고 대기 복원 버튼은 표시하지 않는다(기존 API의 PENDING은 유지).
+메모와 판정 전용 PATCH는 제목과 같은 소유권·CSRF·행 잠금·no-store 정책을 적용한다.
+메모 저장은 현재 판정을, 판정 및 되돌리기는 현재 메모를 유지한다. 빈 메모는 허용하고 메모의 null·누락·500자 초과나
+판정 누락은 400, 다른 소유자·다른 심사 항목은 404다. 화면에서 합격·보류·불합격을 선택하고, 직전 판정은
+되돌리기로 복원한다. 이전 상태가 미판정이면 `PENDING`을 보낸다.
 
 ## 간소화한 이름·메모와 QR (2026-11-05, 로컬 검토)
 
-심사 화면의 지원서 제목은 기존 수동 제목 또는 원본 파일명이다. 연락처와 일정 명단의 배우 이름에는 기본 파일명을 쓰지 않는다. 이름이 비어 있어도 열람·판정·이동은 가능하다. 새 메모/변경한 메모는500자 이하이며 저장 컬럼은 기존2000자를 유지한다. 이미500자를 넘는 메모는 잘라내지 않는다. 메모를 바꾸지 않은 판정 요청은 허용하고 새로 고치는 경우500자 이하로 작성한다. 메모 전용 PATCH는 최대500자, 기존 메모+판정 PATCH의 DTO2000자 수신은 기존 메모 보존 호환을 위해 유지하며 변경된 값은 도메인에서500자로 검사한다.
+심사 화면의 지원서 제목은 기존 수동 제목 또는 원본 파일명이다. 연락처와 일정 명단의 배우 이름에는 기본 파일명을 쓰지 않는다.
+이름이 비어 있어도 열람·판정·이동은 가능하다. 새 메모나 변경한 메모는 500자 이하이며 저장 컬럼은 기존 2000자를 유지한다.
+이미 500자를 넘는 메모는 잘라내지 않는다. 판정 전용 PATCH는 메모를 받지 않는다. 구버전 호환 PATCH는 기존 메모 보존을 위해
+최대 2000자를 수신하되 변경된 메모는 도메인에서 500자 이하로 검사한다.
 
 연락처 진입은 합격 탭에서만 표시한다. 중복 상단 집계·정상 저장 문구·메모 크기 조절 손잡이는 제거하고 실패와 재시도만 표시한다. 자동 저장 성공 지점과 분석 이벤트 계약은 유지한다.
 

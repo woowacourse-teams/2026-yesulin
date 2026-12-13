@@ -85,6 +85,7 @@ UNKNOWN은 자동 재전송하지 않는다. FAILED 중 code=RETRIED는 후속 �
 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/title`은 Active Producer가 자기 지원서의 표시 제목만 수정한다. `{title}`과 EntryView 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/memo`는 메모만 자동 저장하며 현재 판정·제목·배역을 유지한다. `{memo}`(빈 문자열 허용, 필수, 최대500자)와 소유권/오류 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
+`PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/decision`은 판정과 되돌리기에 쓰며 `{decision}`만 저장한다. 현재 메모·제목·배역을 유지하며, 두 필드를 함께 수정하는 구버전 경로는 호환용으로 남긴다.
 `GET /api/v1/pdf-reviews/{reviewId}/progress`는 본인 심사의 DB 작업 상태만 집계한
 `{total,uploading,waiting,completed,partial,failed,complete,pdf,ai,preview}`를 반환한다. PDF·S3·모델은 조회하지 않는다.
 `pdf`는 `{uploading,queued,completed,partial,failed}`, `ai`는 `{notQueued,pending,running,completed,failed,skipped}` 건수다.

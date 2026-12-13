@@ -109,6 +109,18 @@ public class AuditController {
                         request.memo()));
     }
 
+    @PatchMapping("/{reviewId}/entries/{entryId}/decision")
+    public ResponseEntity<AuditApplicantView> updateDecision(
+            @LoginMember(roles = MemberType.PRODUCER, statuses = MemberStatus.ACTIVE) MemberPrincipal principal,
+            @PathVariable UUID reviewId,
+            @PathVariable UUID entryId,
+            @Valid @RequestBody UpdateAuditDecisionRequest request
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.updateDecision(principal.memberId(), reviewId.toString(), entryId.toString(),
+                        request.decision()));
+    }
+
     @PatchMapping("/{reviewId}/entries/{entryId}/title")
     public ResponseEntity<AuditApplicantView> renameEntry(
             @LoginMember(roles = MemberType.PRODUCER, statuses = MemberStatus.ACTIVE) MemberPrincipal principal,

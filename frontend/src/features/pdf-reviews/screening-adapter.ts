@@ -2,11 +2,16 @@ import { roleId, submissionId } from "../auditions/types";
 import type { PdfExtractionJob, PdfExtractionResult } from "../pdf-extractions/types";
 import { awaitingOriginal } from "./preview-readiness";
 import { displayAge } from "./profile-display";
-import { reviewEntryTitle, sameKey, applicantProcessingLabels, type ReviewDetail, type ReviewEntry } from "./types";
-import type { Applicant } from "./screening-types";
+import { reviewEntryTitle, sameKey, applicantProcessingLabels, type ReviewDecision, type ReviewDetail, type ReviewEntry } from "./types";
+import type { Applicant, ReviewStatus } from "./screening-types";
 import { extractedSocialLinks } from "./social-links";
 
 export const UNASSIGNED_ROLE = "미배정";
+
+export function toReviewDecision(status: ReviewStatus): ReviewDecision {
+  if (status === "ETC") return "HOLD";
+  return status;
+}
 
 const socialCache = new WeakMap<PdfExtractionResult, string[]>();
 function linksFor(result: PdfExtractionResult | null | undefined): string[] {
