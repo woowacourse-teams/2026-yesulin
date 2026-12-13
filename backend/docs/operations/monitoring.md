@@ -32,6 +32,10 @@ DEBUG에서 응답 원문(`aiResponse`)·종료 사유·토큰 수도 기록하�
 `PDF_AI_RESILIENCE`는 dev/prod 공통 INFO 이벤트로 수집한다. 작업 ID·세대·모델·결과·지연·토큰 수만 포함하며
 원문·응답·비밀은 넣지 않는다. 이는 일반 JSON 로그이며 custom metric/EMF/새 공개 endpoint는 추가하지 않는다.
 지표 정의와 집계 쿼리는 [모델 보호 평가 기록](../../src/main/java/art/yesulin/pdfextraction/docs/reviews/2026-10-31-model-resilience.md)을 따른다.
+`AUDITION_LIST_FETCH`는 OTR 목록 조회마다 한 번 남는 일반 JSON 로그다. `result`와 `elapsedMs`를 공통으로 남기고,
+성공이면 `fetchedCount`, 실패면 `errorType`과 확인 가능한 `httpStatus`만 추가한다. `fetchedCount`는 목록에서 읽은 공고 수이며
+신규 등록이나 Slack 발송 건수가 아니다. OTR 자동 수집은 운영에서만 실행된다. 이 이벤트를 다음 실행 시각과 비교해 목록 조회
+복구를 판단하며, 스케줄러 `SLOW_SERVICE`의 `SUCCESS`는 목록 조회 성공 근거로 사용하지 않는다.
 필터는 다음 백엔드 배포의 monitoring hook에서 갱신되며, 과거 수집에서 제외한 로그는 CloudWatch에 소급 반영되지 않는다.
 파일의 ISO 시각대 `+09:00`을 해석하기 위해 Agent 서비스에만 `TZ=Asia/Seoul`을 설정하고 Local timestamp를 쓴다.
 기존 backend 로그 그룹 보관 설정은 바꾸지 않는다. 현재 DEV 30일, PROD 14일이며 새 그룹은 별도로 보관 기간을 지정한다.

@@ -6,14 +6,20 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
+import org.jsoup.HttpStatusException;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
+import org.slf4j.spi.LoggingEventBuilder;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 public class OtrAuditionSource implements AuditionSource {
 
@@ -31,7 +37,37 @@ public class OtrAuditionSource implements AuditionSource {
 
     @Override
     public List<AuditionContent> fetchRecent() {
-        Document document = fetch(AUDITION_URL);
+        long started = System.nanoTime();
+        List<AuditionContent> contents;
+        try {
+            contents = parseRecent(fetch(AUDITION_URL));
+        } catch (RuntimeException exception) {
+            logListFailure(started, exception);
+            throw exception;
+        }
+        logListResult(log.atInfo(), "SUCCESS", started).addKeyValue("fetchedCount", contents.size())
+                .log("OTR 공고 목록 조회 성공");
+        return contents;
+    }
+
+    private void logListFailure(long started, RuntimeException exception) {
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(exception);
+        var event = logListResult(log.atWarn(), "FAILURE", started)
+                .addKeyValue("errorType", cause.getClass().getSimpleName());
+        if (cause instanceof HttpStatusException httpError) {
+            event.addKeyValue("httpStatus", httpError.getStatusCode());
+        }
+        event.log("OTR 공고 목록 조회 실패");
+    }
+
+    private LoggingEventBuilder logListResult(LoggingEventBuilder event, String result, long started) {
+        return event.addKeyValue("event", "AUDITION_LIST_FETCH")
+                .addKeyValue("source", getSource())
+                .addKeyValue("result", result)
+                .addKeyValue("elapsedMs", TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+    }
+
+    private List<AuditionContent> parseRecent(Document document) {
         Elements rows = document.select("tr[id^=mb_audition_tr_]");
         if (rows.isEmpty()) {
             throw new IllegalStateException("OTR 공고 목록을 찾을 수 없습니다.");
