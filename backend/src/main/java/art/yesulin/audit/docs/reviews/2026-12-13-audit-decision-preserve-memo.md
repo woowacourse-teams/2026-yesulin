@@ -34,18 +34,22 @@
 
 | 문제 ID | 심각도·유형·유입 | 발견 경로 | 최초 확정 시각 / 최초 PR | 해결 시각 | 상태 및 근거 |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-13-audit-memo-tabs-F01 | P1·FLOW·EXISTING | PRECHECK | 2026-12-13T16:11:23+09:00 / PENDING | 2026-12-13T16:21:55+09:00 | FIXED. 선행 두 탭 진단 ID를 재사용한다. R1·R2로 검증했다. |
-| 2026-12-13-audit-decision-preserve-memo-F02 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-12-13T16:20:00+09:00 / PENDING | 2026-12-13T16:21:00+09:00 | FIXED. 백엔드와 프론트 정본 문서가 판정에 복합 PATCH를 쓰는 것으로 설명했다. 판정 전용 경로와 호환용 경로를 분리해 문서의 표와 본문을 맞췄다. |
-| 2026-12-13-audit-decision-preserve-memo-F03 | P1·CODE·INTRODUCED | POST_FIX_CHECK | 2026-12-13T16:22:00+09:00 / PENDING | 2026-12-13T16:23:00+09:00 | FIXED. 저장 종류 추론 결과가 일반 문자열로 확장돼 타입 검사를 막았다. 리터럴 반환 타입을 지정한 뒤 타입 검사와 전체 프론트 테스트를 다시 통과했다. |
+| 2026-12-13-audit-memo-tabs-F01 | P1·FLOW·EXISTING | PRECHECK | 2026-12-13T16:11:23+09:00 / #677 | 2026-12-13T16:21:55+09:00 | FIXED. 선행 두 탭 진단 ID를 재사용한다. R1·R2로 검증했다. |
+| 2026-12-13-audit-decision-preserve-memo-F02 | P3·DOC·INTRODUCED | INDEPENDENT_REVIEW | 2026-12-13T16:20:00+09:00 / #677 | 2026-12-13T16:21:00+09:00 | FIXED. 백엔드와 프론트 정본 문서가 판정에 복합 PATCH를 쓰는 것으로 설명했다. 판정 전용 경로와 호환용 경로를 분리해 문서의 표와 본문을 맞췄다. |
+| 2026-12-13-audit-decision-preserve-memo-F03 | P1·CODE·INTRODUCED | POST_FIX_CHECK | 2026-12-13T16:22:00+09:00 / #677 | 2026-12-13T16:23:00+09:00 | FIXED. 저장 종류 추론 결과가 일반 문자열로 확장돼 타입 검사를 막았다. 리터럴 반환 타입을 지정한 뒤 타입 검사와 전체 프론트 테스트를 다시 통과했다. |
 
 | 사건 ID | 문제 ID | 종류 | 시각 | 근거 / PR |
 | --- | --- | --- | --- | --- |
-| E01 | 2026-12-13-audit-memo-tabs-F01 | CONFIRMED | 2026-12-13T16:11:23+09:00 | 변경 전 Chrome 요청과 MySQL 조회 / PENDING |
-| E02 | 2026-12-13-audit-memo-tabs-F01 | FIXED | 2026-12-13T16:21:55+09:00 | 판정만 보내도록 수정하고 로컬 MySQL에서 보존 확인 / PENDING |
-| E03 | 2026-12-13-audit-decision-preserve-memo-F02 | CONFIRMED | 2026-12-13T16:20:00+09:00 | 독립 평가에서 API 정본과의 불일치 확인 / PENDING |
-| E04 | 2026-12-13-audit-decision-preserve-memo-F02 | FIXED | 2026-12-13T16:21:00+09:00 | 백엔드·프론트 문서 계약 재대조 / PENDING |
-| E05 | 2026-12-13-audit-decision-preserve-memo-F03 | CONFIRMED | 2026-12-13T16:22:00+09:00 | 프론트 타입 검사에서 저장 종류 불일치 검출 / PENDING |
-| E06 | 2026-12-13-audit-decision-preserve-memo-F03 | FIXED | 2026-12-13T16:23:00+09:00 | 명시적 반환 타입 적용 후 타입 검사·프론트 회귀 검사 통과 / PENDING |
+| E01 | 2026-12-13-audit-memo-tabs-F01 | CONFIRMED | 2026-12-13T16:11:23+09:00 | 변경 전 Chrome 요청과 MySQL 조회 / #677 |
+| E02 | 2026-12-13-audit-memo-tabs-F01 | FIXED | 2026-12-13T16:21:55+09:00 | 판정만 보내도록 수정하고 로컬 MySQL에서 보존 확인 / #677 |
+| E03 | 2026-12-13-audit-decision-preserve-memo-F02 | CONFIRMED | 2026-12-13T16:20:00+09:00 | 독립 평가에서 API 정본과의 불일치 확인 / #677 |
+| E04 | 2026-12-13-audit-decision-preserve-memo-F02 | FIXED | 2026-12-13T16:21:00+09:00 | 백엔드·프론트 문서 계약 재대조 / #677 |
+| E05 | 2026-12-13-audit-decision-preserve-memo-F03 | CONFIRMED | 2026-12-13T16:22:00+09:00 | 프론트 타입 검사에서 저장 종류 불일치 검출 / #677 |
+| E06 | 2026-12-13-audit-decision-preserve-memo-F03 | FIXED | 2026-12-13T16:23:00+09:00 | 명시적 반환 타입 적용 후 타입 검사·프론트 회귀 검사 통과 / #677 |
 
 - 현재 작업 필수 PASS 5 / FAIL 0 / UNVERIFIED 0 / N/A 0. Docker 전용 업로드 복구 테스트와 AWS·dev 배포는 별도 범위다.
 - 신규 확정 2 / 해결 2 / 미해결 0. P0 0 / P1 1 / P2 0 / P3 1. 발견 경로 PRECHECK 0 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 1 / EXTERNAL 0. 오탐 0. 별도 선행 진단 1건은 신규 수에서 제외했다.
+
+## 최초 PR 연결
+
+- [#677](https://github.com/woowacourse-teams/2026-yesulin/pull/677)에서 처음 게시했다. 개발 서버 검증은 CI 통과와 병합 뒤 별도로 실시한다.
