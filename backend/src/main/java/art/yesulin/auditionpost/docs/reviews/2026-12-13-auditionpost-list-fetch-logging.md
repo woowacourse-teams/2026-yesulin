@@ -30,14 +30,18 @@
 
 | 문제 ID | 심각도 · 유형 · 유입 | 발견 경로 · 최초 기록 PR | 근거와 조치 | 상태 · 재검증 |
 | --- | --- | --- | --- | --- |
-| 2026-12-13-auditionpost-list-fetch-logging-F01 | P2 · TEST · INTRODUCED | PRECHECK · PENDING | 첫 실험의 상대 링크가 OTR에 맞는 형태가 아니어서 실제 상세 읽기로 이어졌다. 이 실행은 비교에서 제외했다. 합성 HTML에 올바른 절대 링크를 넣고 테스트는 목록 연결 이외의 모든 연결을 실패시키도록 바꿨다. | FIXED · 동일한 루프백 실험으로 변경 전후 재검증 |
-| 2026-12-13-auditionpost-list-fetch-logging-F02 | P3 · DOC · INTRODUCED | INDEPENDENT_REVIEW · PENDING | 이 기록의 모니터링 문서 상대 경로가 한 단계 부족했다. 경로를 수정했다. | FIXED · 상대 링크 존재 확인 |
+| 2026-12-13-auditionpost-list-fetch-logging-F01 | P2 · TEST · INTRODUCED | PRECHECK · [#678](https://github.com/woowacourse-teams/2026-yesulin/pull/678) | 첫 실험의 상대 링크가 OTR에 맞는 형태가 아니어서 실제 상세 읽기로 이어졌다. 이 실행은 비교에서 제외했다. 합성 HTML에 올바른 절대 링크를 넣고 테스트는 목록 연결 이외의 모든 연결을 실패시키도록 바꿨다. | FIXED · 동일한 루프백 실험으로 변경 전후 재검증 |
+| 2026-12-13-auditionpost-list-fetch-logging-F02 | P3 · DOC · INTRODUCED | INDEPENDENT_REVIEW · [#678](https://github.com/woowacourse-teams/2026-yesulin/pull/678) | 이 기록의 모니터링 문서 상대 경로가 한 단계 부족했다. 경로를 수정했다. | FIXED · 상대 링크 존재 확인 |
 
 | 사건 ID | 문제 ID | 사건 | 기록 시각 | 근거 · PR |
 | --- | --- | --- | --- | --- |
-| F01-E01 | 2026-12-13-auditionpost-list-fetch-logging-F01 | CONFIRMED | 2026-12-13T21:06:27+09:00 | 외부 연결을 거절하도록 바꾼 테스트에서 상세 URL 호출이 드러남 · PENDING |
-| F01-E02 | 2026-12-13-auditionpost-list-fetch-logging-F01 | FIXED | 2026-12-13T21:07:36+09:00 | 변경 전후 모두 같은 루프백 시나리오로 재검증 · PENDING |
-| F02-E01 | 2026-12-13-auditionpost-list-fetch-logging-F02 | CONFIRMED | 2026-12-13T21:08:28+09:00 | 독립 검토의 끊어진 링크 확인 · PENDING |
-| F02-E02 | 2026-12-13-auditionpost-list-fetch-logging-F02 | FIXED | 2026-12-13T21:08:28+09:00 | 수정된 상대 경로 존재 확인 · PENDING |
+| F01-E01 | 2026-12-13-auditionpost-list-fetch-logging-F01 | CONFIRMED | 2026-12-13T21:06:27+09:00 | 외부 연결을 거절하도록 바꾼 테스트에서 상세 URL 호출이 드러남 · [#678](https://github.com/woowacourse-teams/2026-yesulin/pull/678) |
+| F01-E02 | 2026-12-13-auditionpost-list-fetch-logging-F01 | FIXED | 2026-12-13T21:07:36+09:00 | 변경 전후 모두 같은 루프백 시나리오로 재검증 · [#678](https://github.com/woowacourse-teams/2026-yesulin/pull/678) |
+| F02-E01 | 2026-12-13-auditionpost-list-fetch-logging-F02 | CONFIRMED | 2026-12-13T21:08:28+09:00 | 독립 검토의 끊어진 링크 확인 · [#678](https://github.com/woowacourse-teams/2026-yesulin/pull/678) |
+| F02-E02 | 2026-12-13-auditionpost-list-fetch-logging-F02 | FIXED | 2026-12-13T21:08:28+09:00 | 수정된 상대 경로 존재 확인 · [#678](https://github.com/woowacourse-teams/2026-yesulin/pull/678) |
 
 독립 평가 1회. 추가 미사용 파일·코드·설정·의존성·옛 문서 문제는 없었다. 필수 PASS 5 / FAIL 0 / UNVERIFIED 0. 전체 N/A 1. 발견 2 / 해결 2 / 미해결 0 / P0 0 / P1 0 / P2 1 / P3 1. PRECHECK 1 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 0 / EXTERNAL 0. 오탐 0.
+
+## 최초 PR 연결
+
+[PR #678](https://github.com/woowacourse-teams/2026-yesulin/pull/678)에 최초 기록했다.
