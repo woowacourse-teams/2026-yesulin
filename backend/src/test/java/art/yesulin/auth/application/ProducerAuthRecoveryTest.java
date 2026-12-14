@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -28,6 +29,8 @@ import art.yesulin.producer.application.ProducerSignUpService;
 import art.yesulin.producer.application.SignUpProducerCommand;
 import art.yesulin.producer.domain.ProducerRepository;
 import art.yesulin.support.ObjectStorageTestConfiguration;
+import jakarta.mail.internet.InternetAddress;
+import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -37,8 +40,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -47,6 +54,8 @@ import org.springframework.mail.MailSendException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:producer-auth-recovery;MODE=MySQL;DB_CLOSE_DELAY=-1",
@@ -76,6 +85,8 @@ class ProducerAuthRecoveryTest {
     private MemberRepository memberRepository;
     @Autowired
     private ProducerRepository producerRepository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
     @MockitoBean
     private MailSender mailSender;
     @Autowired
@@ -166,6 +177,190 @@ class ProducerAuthRecoveryTest {
                 .andExpect(jsonPath("$.message").value("인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."));
         adminResend(producer.memberId()).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("본인과 관리자 재전송 모두 메일 거절 시 기존 인증 기록을 보존한다")
+    void preservesThePreviousCodeWhenTheMailServerRejectsResend(boolean admin) {
+        long memberId = signUpService.signUp(command()).memberId();
+        assertThatThrownBy(() -> verificationService.verifyCode(memberId, new VerificationCode("999999")))
+                .isInstanceOf(BusinessException.class);
+        EmailVerification previous = verifications.findByMemberId(memberId).orElseThrow();
+        prepareResend(rejectedMail());
+
+        assertThat(resultOf(resendRequest(memberId, admin))).isEqualTo("AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED");
+        assertThat(verifications.findByMemberId(memberId)).contains(previous);
+        assertThat(verificationService.verifyCode(memberId, new VerificationCode("000123")).status())
+                .isEqualTo(MemberStatus.ACTIVE);
+    }
+
+    private Runnable resendRequest(long memberId, boolean admin) {
+        if (admin) {
+            return () -> verificationService.resendVerificationByAdmin(ADMIN.memberId(), memberId);
+        }
+        return () -> verificationService.resendVerification(memberId);
+    }
+
+    private MailSendException rejectedMail() {
+        return new MailSendException("rejected",
+                new SMTPAddressFailedException(new InternetAddress(), "RCPT TO", 550, "550 rejected"));
+    }
+
+    @Test
+    @DisplayName("타임아웃은 발송 미확인으로 응답하고 기존 인증번호와 재전송 간격을 유지한다")
+    void keepsThePreviousCodeWhenDeliveryAcceptanceIsUnknown() throws Exception {
+        long memberId = signUpService.signUp(command()).memberId();
+        final EmailVerification previous = verifications.findByMemberId(memberId).orElseThrow();
+        prepareResend(new MailSendException("unconfirmed", new SocketTimeoutException("mail timeout")));
+
+        adminResend(memberId).andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED"))
+                .andExpect(jsonPath("$.message").value("인증 메일 발송 여부를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(120));
+        assertThat(resultOf(resendRequest(memberId, false))).isEqualTo("AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON");
+        assertThat(verifications.findByMemberId(memberId)).contains(previous);
+        verify(mailSender, times(2)).send(any());
+    }
+
+    @Test
+    @DisplayName("메일이 지연되는 동안에도 기존 번호를 쓸 수 있고 다른 재전송은 차단한다")
+    void reservesResendWhileExistingCodeCanStillBeVerified() throws Exception {
+        long memberId = startDelayedResend();
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        delayMail(sending, release);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<String> resend = executor.submit(() -> resultOf(resendRequest(memberId, false)));
+            verifyDuringResend(executor, memberId, sending, release);
+            assertThat(resend.get(10, TimeUnit.SECONDS)).isEqualTo("AUTH_INVALID_EMAIL_VERIFICATION");
+        }
+        assertThat(verifications.findByMemberId(memberId)).isEmpty();
+        verify(mailSender, times(2)).send(any());
+    }
+
+    private void verifyDuringResend(
+            ExecutorService executor, long memberId, CountDownLatch sending, CountDownLatch release
+    ) throws Exception {
+        try {
+            assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<String> blocked = executor.submit(() -> resultOf(resendRequest(memberId, true)));
+            assertThat(blocked.get(5, TimeUnit.SECONDS)).isEqualTo("AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON");
+            Future<MemberPrincipal> verified = executor.submit(
+                    () -> verificationService.verifyCode(memberId, new VerificationCode("000123")));
+            assertThat(verified.get(5, TimeUnit.SECONDS).status()).isEqualTo(MemberStatus.ACTIVE);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    @DisplayName("이전 재전송의 늦은 성공 응답은 더 최근에 발급한 번호를 덮어쓰지 않는다")
+    void lateMailAcceptanceCannotOverwriteNewerResend() throws Exception {
+        long memberId = startDelayedResend();
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        delayMail(sending, release);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<String> old = executor.submit(() -> resultOf(resendRequest(memberId, false)));
+            issueNewerResend(executor, memberId, sending, release);
+            assertThat(old.get(10, TimeUnit.SECONDS)).isEqualTo("AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON");
+        }
+        assertThat(verificationService.verifyCode(memberId, new VerificationCode("789012")).status())
+                .isEqualTo(MemberStatus.ACTIVE);
+    }
+
+    private void issueNewerResend(
+            ExecutorService executor, long memberId, CountDownLatch sending, CountDownLatch release
+    ) throws Exception {
+        try {
+            assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
+            when(clock.instant()).thenReturn(NOW.plusSeconds(121));
+            when(codeGenerator.generate()).thenReturn(new VerificationCode("789012"));
+            Future<String> newer = executor.submit(() -> resultOf(resendRequest(memberId, true)));
+            assertThat(newer.get(5, TimeUnit.SECONDS)).isEqualTo("SUCCESS");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    @DisplayName("동시에 저장된 비밀번호 변경이 재전송 예약을 덮어쓰지 않는다")
+    void passwordUpdateDoesNotOverwriteTheResendReservation() throws Exception {
+        long memberId = startDelayedResend();
+        CountDownLatch memberRead = new CountDownLatch(1);
+        CountDownLatch writePassword = new CountDownLatch(1);
+        CountDownLatch sending = new CountDownLatch(1);
+        CountDownLatch releaseMail = new CountDownLatch(1);
+        delayMail(sending, releaseMail);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<?> password = changePasswordAfterReservation(executor, memberId, memberRead, writePassword);
+            Future<String> resend = overlapPasswordUpdate(
+                    executor, memberId, memberRead, sending, password, writePassword, releaseMail);
+            assertThat(resend.get(10, TimeUnit.SECONDS)).isEqualTo("SUCCESS");
+        }
+        assertThat(memberRepository.findById(memberId).orElseThrow().getPassword())
+                .isEqualTo("synthetic-password-hash");
+        assertThat(verificationService.verifyCode(memberId, new VerificationCode("456789")).status())
+                .isEqualTo(MemberStatus.ACTIVE);
+    }
+
+    private Future<?> changePasswordAfterReservation(
+            ExecutorService executor, long memberId, CountDownLatch memberRead, CountDownLatch writePassword
+    ) {
+        return executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Member member = memberRepository.findById(memberId).orElseThrow();
+            memberRead.countDown();
+            await(writePassword);
+            member.changePassword("synthetic-password-hash");
+        }));
+    }
+
+    private Future<String> overlapPasswordUpdate(
+            ExecutorService executor, long memberId, CountDownLatch memberRead, CountDownLatch sending,
+            Future<?> password, CountDownLatch writePassword, CountDownLatch releaseMail
+    ) throws Exception {
+        try {
+            await(memberRead);
+            final Future<String> resend = executor.submit(() -> resultOf(resendRequest(memberId, false)));
+            await(sending);
+            writePassword.countDown();
+            password.get(5, TimeUnit.SECONDS);
+            return resend;
+        } finally {
+            writePassword.countDown();
+            releaseMail.countDown();
+        }
+    }
+
+    private void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("동시성 검증을 중단했습니다.", exception);
+        }
+    }
+
+    private long startDelayedResend() {
+        long memberId = signUpService.signUp(command()).memberId();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        when(codeGenerator.generate()).thenReturn(new VerificationCode("456789"));
+        return memberId;
+    }
+
+    private void delayMail(CountDownLatch sending, CountDownLatch release) {
+        doAnswer(invocation -> {
+            sending.countDown();
+            assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
+            return null;
+        }).when(mailSender).send(argThat(mail -> mail.textContent().contains("456789")));
+    }
+
+    private void prepareResend(MailSendException failure) {
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        when(codeGenerator.generate()).thenReturn(new VerificationCode("456789"));
+        doThrow(failure).when(mailSender).send(any());
     }
 
     private ResultActions adminResend(long memberId) throws Exception {

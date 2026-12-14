@@ -24,12 +24,19 @@ class VerificationMailSender {
         try {
             mailSender.send(message);
         } catch (RuntimeException exception) {
-            reportFailure(attempt, exception, MailDeliveryFailure.from(exception));
+            MailDeliveryFailure failure = MailDeliveryFailure.from(exception);
+            reportFailure(attempt, exception, failure);
             if (attempt != Attempt.INITIAL) {
-                throw new BusinessException(AuthErrorCode.EMAIL_VERIFICATION_DELIVERY_FAILED,
-                        "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.");
+                throw new BusinessException(AuthErrorCode.EMAIL_VERIFICATION_DELIVERY_FAILED, failureMessage(failure));
             }
         }
+    }
+
+    private String failureMessage(MailDeliveryFailure failure) {
+        if ("SMTP_TIMEOUT".equals(failure.reason())) {
+            return "인증 메일 발송 여부를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+        }
+        return "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.";
     }
 
     void reportInitialIssueFailure(RuntimeException exception) {

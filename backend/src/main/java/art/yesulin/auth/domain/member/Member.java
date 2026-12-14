@@ -3,6 +3,7 @@ package art.yesulin.auth.domain.member;
 import static art.yesulin.global.validation.DomainValidator.requireNonNull;
 import static art.yesulin.global.validation.DomainValidator.requireText;
 
+import art.yesulin.auth.domain.EmailVerification;
 import art.yesulin.auth.domain.member.converter.MemberStatusConverter;
 import art.yesulin.auth.domain.member.converter.MemberTypeConverter;
 import art.yesulin.auth.domain.member.event.ProducerSignedUpEvent;
@@ -19,10 +20,12 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.domain.AbstractAggregateRoot;
 
 @Getter
 @Entity
+@DynamicUpdate
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "members")
 public class Member extends AbstractAggregateRoot<Member> {
@@ -48,6 +51,14 @@ public class Member extends AbstractAggregateRoot<Member> {
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Getter(AccessLevel.NONE)
+    @Column(name = "verification_resend_token", length = 64)
+    private String verificationResendToken;
+
+    @Getter(AccessLevel.NONE)
+    @Column(name = "verification_resend_requested_at")
+    private Instant verificationResendRequestedAt;
 
     public Member(String email, String password, MemberType type, MemberStatus status) {
         this.email = email;
@@ -101,7 +112,23 @@ public class Member extends AbstractAggregateRoot<Member> {
         if (type == MemberType.ADMIN) {
             throw new BusinessException(MemberErrorCode.STATUS_CHANGE_NOT_ALLOWED, "운영자 계정의 상태는 바꿀 수 없습니다.");
         }
+        if (status != target) {
+            verificationResendToken = null;
+        }
         this.status = target;
+    }
+
+    public boolean canReserveVerificationResendAt(Instant now) {
+        return EmailVerification.canResendAfter(verificationResendRequestedAt, now);
+    }
+
+    public void reserveVerificationResend(String token, Instant requestedAt) {
+        verificationResendToken = token;
+        verificationResendRequestedAt = requestedAt;
+    }
+
+    public boolean ownsVerificationResend(String token) {
+        return token.equals(verificationResendToken);
     }
 
     public void replacePassword(String encodedPassword) {

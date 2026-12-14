@@ -33,15 +33,14 @@ public class EmailVerificationService {
 
     public void sendInitialVerification(String email) {
         try {
-            issueVerification(requirePendingProducer(memberRepository.findByEmail(email)),
-                    VerificationMailSender.Attempt.INITIAL);
+            issueInitialVerification(requirePendingProducer(memberRepository.findByEmail(email)));
         } catch (RuntimeException exception) {
             mailSender.reportInitialIssueFailure(exception);
         }
     }
 
     public void resendVerification(long memberId) {
-        issueVerification(requirePendingProducer(memberRepository.findById(memberId)),
+        deliverResentCode(requirePendingProducer(memberRepository.findById(memberId)),
                 VerificationMailSender.Attempt.RESEND);
     }
 
@@ -51,7 +50,7 @@ public class EmailVerificationService {
                 .addKeyValue("actorMemberId", adminId)
                 .addKeyValue("targetMemberId", memberId)
                 .log("ADMIN_VERIFICATION_RESEND_REQUESTED");
-        issueVerification(member, VerificationMailSender.Attempt.ADMIN_RESEND);
+        deliverResentCode(member, VerificationMailSender.Attempt.ADMIN_RESEND);
     }
 
     private Member requirePendingProducer(Optional<Member> member) {
@@ -59,12 +58,27 @@ public class EmailVerificationService {
                 .orElseThrow(() -> invalidVerification("인증할 기획사·제작사 계정을 찾을 수 없습니다."));
     }
 
-    private void issueVerification(Member member, VerificationMailSender.Attempt attempt) {
+    private void issueInitialVerification(Member member) {
         Instant now = clock.instant();
         VerificationCode code = codeGenerator.generate();
         EmailVerification verification = createCodeVerification(member, code, now);
         verificationRepository.save(verification, now);
-        mailSender.send(mailFactory.create(member.getEmail(), code.value(), verification.expiresAt()), attempt);
+        sendCode(verification, code, VerificationMailSender.Attempt.INITIAL);
+    }
+
+    private void deliverResentCode(Member member, VerificationMailSender.Attempt attempt) {
+        Instant now = clock.instant();
+        VerificationCode code = codeGenerator.generate();
+        EmailVerification candidate = createCodeVerification(member, code, now);
+        Optional<String> previousToken = verificationRepository.reserveResend(candidate, now);
+        sendCode(candidate, code, attempt);
+        verificationRepository.confirmResend(candidate, previousToken, clock.instant());
+    }
+
+    private void sendCode(
+            EmailVerification verification, VerificationCode code, VerificationMailSender.Attempt attempt
+    ) {
+        mailSender.send(mailFactory.create(verification.email(), code.value(), verification.expiresAt()), attempt);
     }
 
     private EmailVerification createCodeVerification(Member member, VerificationCode code, Instant now) {
