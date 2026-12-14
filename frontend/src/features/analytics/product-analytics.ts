@@ -13,11 +13,12 @@ let client: PostHog | undefined;
 let starting: Promise<boolean> | undefined;
 let context: AnalyticsContext | undefined;
 let generation = 0;
-let instagramProfileLandingPending: boolean | undefined;
+type HomeLanding = "instagram_profile_landed" | "email_signature_landed";
+let pendingHomeLanding: HomeLanding | false | undefined;
 const pending = new Set<string>();
 const VIEW_HISTORY = "yesulin:posthog:visit:v1";
 const OPENCHAT_ENTRY = "yesulin:posthog:openchat-entry:v1";
-const INSTAGRAM_CONTEXT_RETRY_DELAY_MS = 1_000;
+const LANDING_CONTEXT_RETRY_DELAY_MS = 1_000;
 
 /** 주소 정리·OTR 리디렉션보다 먼저, 해당 공고에 한정한 출처를 잠시 보관한다. */
 export function rememberOpenchatEntry(kind: "post" | "otr", id: string) {
@@ -46,7 +47,7 @@ function enabled() {
 
 /** 분석 거부·로그아웃 시 대기 중인 전송도 중단한다. */
 export function resetProductAnalytics() {
-  instagramProfileLandingPending = false;
+  pendingHomeLanding = false;
   clearAcquisition();
   refreshProductContext();
   client?.reset(true);
@@ -62,20 +63,30 @@ export function refreshProductContext() {
   pending.clear();
 }
 
+function homeLanding(): HomeLanding | false {
+  if (window.location.pathname !== "/") return false;
+  const query = new URLSearchParams(window.location.search);
+  if (query.get("src") === "instagram") return "instagram_profile_landed";
+  if (query.has("src")) return false;
+  const tags = { utm_source: "gmail", utm_medium: "email", utm_campaign: "signature" };
+  const matches = Object.entries(tags).every(([key, value]) => query.getAll(key).length === 1 && query.get(key) === value);
+  if (matches) return "email_signature_landed";
+  return false;
+}
+
 async function fetchProductContext(version: number) {
   const request = () => fetch("/api/analytics/context", { credentials: "same-origin", cache: "no-store" });
   const response = await request().catch(() => undefined);
   if (response?.ok || (response && response.status < 500)) return response;
-  if (!instagramProfileLandingPending || version !== generation || !enabled()) return response;
-  await new Promise<void>(resolve => window.setTimeout(resolve, INSTAGRAM_CONTEXT_RETRY_DELAY_MS));
+  if (!pendingHomeLanding || version !== generation || !enabled()) return response;
+  await new Promise<void>(resolve => window.setTimeout(resolve, LANDING_CONTEXT_RETRY_DELAY_MS));
   if (version !== generation || !enabled()) return;
   return request();
 }
 
 export async function startProductAnalytics() {
   if (!enabled()) return false;
-  instagramProfileLandingPending ??= window.location.pathname === "/"
-    && new URLSearchParams(window.location.search).get("src") === "instagram";
+  pendingHomeLanding ??= homeLanding();
   observeAcquisition();
   if (starting) return starting;
   const version = generation;
@@ -119,9 +130,9 @@ export async function startProductAnalytics() {
     if (identified && identified !== next.identity) client.reset(true);
     // 식별자는 서버 HMAC이다. 이름·이메일·원문 회원 ID를 보내지 않는다.
     if (next.identity) client.identify(next.identity);
-    if (instagramProfileLandingPending) {
-      captureProductEvent(client, next, "instagram_profile_landed", {});
-      instagramProfileLandingPending = false;
+    if (pendingHomeLanding) {
+      captureProductEvent(client, next, pendingHomeLanding, {});
+      pendingHomeLanding = false;
     }
     return true;
   })().catch(() => false);

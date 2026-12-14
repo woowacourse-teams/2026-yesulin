@@ -121,6 +121,9 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
         table("인스타그램 프로필 링크로 몇 명이 들어오나요?", `SELECT uniqExact(person_id) AS \`프로필 링크 방문자\`
           FROM events WHERE event = 'instagram_profile_landed' AND ${base} AND {filters}`,
           "선택 기간에 프로필용 링크(yesulin.art/?src=instagram)로 홈에 도착한 고유 방문자입니다. 반복 방문은 한 명으로 세며, 같은 링크를 다른 곳에 공유하면 그 방문도 포함됩니다. 새 이벤트 수집이 시작된 뒤의 방문부터 집계합니다.", "-30d"),
+        table("이메일 서명 링크로 몇 명이 들어오나요?", `SELECT uniqExact(person_id) AS \`고유 방문자\`, count() AS \`도착 횟수\`
+          FROM events WHERE event = 'email_signature_landed' AND ${base} AND {filters}`,
+          "로고와 주소를 합쳐 메일 서명으로 홈에 도착한 고유 방문자와 전체 도착 횟수를 셉니다. 새로고침과 전달된 링크도 포함됩니다. 프론트 배포 이후부터 집계합니다.", "-30d"),
       ],
     },
     {
