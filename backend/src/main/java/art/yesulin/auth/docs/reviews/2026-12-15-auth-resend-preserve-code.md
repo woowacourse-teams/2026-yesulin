@@ -68,3 +68,8 @@ MySQL에서는 테스트 설정의 데이터소스만 루프백으로 바꾸고 
 확인했다. H2와 MySQL 모두 메일 발송은 테스트 대역이다. SMTP 전송 중 다른 트랜잭션이 끝나는지 래치로 검증했다.
 필수 PASS 6 / FAIL 0 / UNVERIFIED 0, 선택 N/A 1. 발견 2 / 해결 2 / 미해결 0, P0 0 · P1 0 · P2 2 · P3 0.
 PRECHECK 1 · INDEPENDENT_REVIEW 1 · POST_FIX_CHECK 0 · EXTERNAL 0, 오탐 0.
+
+## 최초 PR 연결
+
+F01·F02의 최초 게시 PR은 [#681](https://github.com/woowacourse-teams/2026-yesulin/pull/681)이다.
+위 PENDING은 로컬 검증 기록 작성 당시의 상태이며 기존 확정·해결 사건의 시각은 유지한다.
