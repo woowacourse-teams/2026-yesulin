@@ -24,6 +24,72 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+describe("이메일 서명 홈 도착", () => {
+  const url = "/?utm_source=gmail&utm_medium=email&utm_campaign=signature";
+
+  it("서명 링크 도착은 이동·동시 초기화·재조회에도 한 번만 기록한다", async () => {
+    window.history.replaceState(null, "", url + "&private=secret");
+    localStorage.setItem("yesulin:analytics-internal:v1", "true");
+    const { startProductAnalytics, refreshProductContext } = await import("./product-analytics");
+    const first = startProductAnalytics();
+    window.history.replaceState(null, "", "/auditions");
+    await Promise.all([first, startProductAnalytics()]);
+    refreshProductContext();
+    await startProductAnalytics();
+    const properties = {
+      acquisition_channel: "other_tagged", attribution_version: 1,
+      environment: "development", internal: true, actor: "anonymous", test_object: false, schema_version: 1,
+    };
+    expect(sdk.capture.mock.calls).toEqual([["email_signature_landed", properties]]);
+    const beforeSend = init.mock.calls[0][1].before_send;
+    const result = beforeSend({ event: "email_signature_landed", properties: {
+      ...properties, $current_url: url, $referrer: "private", utm_source: "gmail", utm_content: "secret",
+    } });
+    expect(result.properties).toEqual(properties);
+  });
+
+  it.each([
+    "/posts/1" + url.slice(1), url.replace("gmail", "other"), url.replace("email", "newsletter"),
+    url.replace("signature", "newsletter"), url.replace("&utm_campaign=signature", ""),
+    url + "&utm_campaign=other", url + "&utm_source=gmail", url + "&src=kakao_openchat",
+  ])("서명과 다른 주소 %s는 제외한다", async path => {
+    window.history.replaceState(null, "", path);
+    const { startProductAnalytics } = await import("./product-analytics");
+    expect(await startProductAnalytics()).toBe(true);
+    expect(sdk.capture).not.toHaveBeenCalled();
+  });
+
+  it("컨텍스트 실패 후 주소가 바뀌어도 재시도에 성공하면 한 번 기록한다", async () => {
+    window.history.replaceState(null, "", url);
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const { startProductAnalytics } = await import("./product-analytics");
+    const ready = startProductAnalytics();
+    window.history.replaceState(null, "", "/auditions");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await ready).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sdk.capture).toHaveBeenCalledExactlyOnceWith("email_signature_landed", expect.objectContaining({ internal: false }));
+  });
+
+  it("분석 거부와 환경 불일치에서는 초기화하지 않고 거부 시 대기도 취소한다", async () => {
+    window.history.replaceState(null, "", url);
+    const { startProductAnalytics, resetProductAnalytics } = await import("./product-analytics");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENV", "production");
+    expect(await startProductAnalytics()).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENV", "development");
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    expect(await startProductAnalytics()).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    localStorage.removeItem("yesulin:analytics-consent:v1");
+    const pending = startProductAnalytics();
+    resetProductAnalytics();
+    expect(await pending).toBe(false);
+    expect(await startProductAnalytics()).toBe(true);
+    expect(sdk.capture).not.toHaveBeenCalled();
+  });
+});
+
 describe("PostHog 수집 경계", () => {
   it("전체 방문 이벤트는 관리자와 분석 거부를 제외하고 주소를 보내지 않는다", async () => {
     const { captureSiteVisit, startProductAnalytics } = await import("./product-analytics");
