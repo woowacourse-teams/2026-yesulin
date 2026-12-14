@@ -218,13 +218,14 @@ status,warnings,pages[number,text,needsOcr,images[status,key]]`)다. 소유자�
 기획사/제작사 가입과 재전송은 5분 유효한 숫자 6자리 인증번호를 메일로 보낸다. PATCH는 로그인한 본인의
 인증번호만 검증하고, 성공하면 코드 발급 정보를 삭제한 뒤 세션을 ACTIVE로 바꾼다. 원문 대신 해시를 저장한다.
 오입력은 발급당 5회까지 DB에 누적하며 5회째부터 `409 AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED`다.
-재전송은 발급 후 60초가 지나야 가능하며, 이르면 `409 AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON`이다.
-재전송은 이전 발급 정보를 교체하고 실패 횟수를 초기화한다. 만료는 `400 AUTH_EXPIRED_EMAIL_VERIFICATION`,
+재전송은 최초 발급 또는 마지막 재전송 요청 후 60초가 지나야 가능하며, 이르면 `409 AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON`이다.
+SMTP 수락을 확인하고 새 번호가 적용됐을 때만 기존 발급 정보를 교체하고 실패 횟수를 초기화한다. 만료는 `400 AUTH_EXPIRED_EMAIL_VERIFICATION`,
 코드 불일치는 `400 AUTH_INVALID_EMAIL_VERIFICATION`이다. 흐름은 [인증 문서](../src/main/java/art/yesulin/auth/docs/README.md)를 따른다.
 전환 전 발급된 링크는 기존 만료까지 GET으로 호환하며 같은 회원의 기존 세션만 갱신한다. 새 코드 발급 정보는
 GET 링크로 검증할 수 없다. 신규 메일에는 URL이나 `redirectUri`를 넣지 않는다.
 가입이 커밋된 뒤 최초 메일 요청이 실패해도 가입은 201로 응답한다. 미인증 계정으로 로그인한 뒤 재전송할 수 있으며,
-재전송 발송 실패는 `502 AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED`다. DB에 이미 발급된 인증번호의 재발급 제한은 유지한다.
+재전송 발송 거절 또는 발송 결과 타임아웃은 `502 AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED`다. 기존 인증번호와 만료 시각,
+오입력 횟수는 유지하며, 실패한 재전송 요청도 60초 간격에 포함한다. 타임아웃은 발송 여부 미확인으로 안내한다.
 메일 전송 요청 성공이 수신함 도착을 보장하지는 않는다.
 
 비밀번호 재설정 메일 요청은 계정 존재 여부를 노출하지 않고 항상 204를 반환한다. 기획사/제작사 이메일 계정에만 5분
@@ -1334,8 +1335,9 @@ submission ID와 변경할 status·memo·note 중 하나 이상을 요구한다.
 같은 항목을 다시 제출하면 기존 작업의 상태를 돌려주고, `retryFailed: true`는 `FAILED`만 다시 예약한다.
 
 관리자 메일 재전송은 CSRF 검증을 거친 뒤 `PENDING` 기획사/제작사의 등록 주소에 새 코드를 보낸다.
-대상이 없거나 상태·유형이 다르면 `400 AUTH_INVALID_EMAIL_VERIFICATION`, 발급 후 60초 이내면
+대상이 없거나 상태·유형이 다르면 `400 AUTH_INVALID_EMAIL_VERIFICATION`, 최초 발급 또는 마지막 재전송 요청 후 60초 이내면
 `409 AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON`, 발송 실패는 `502 AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED`다.
+본인 재전송과 간격을 공유하며, 발송 거절·타임아웃 시 이전 번호와 만료 시각을 유지한다.
 유효한 대기 계정에 대한 관리자 요청은 애플리케이션 로그의 `ADMIN_VERIFICATION_RESEND_REQUESTED`로 남는다.
 
 `AdminOverview`는 회원·공연·공고·지원서, OTR 공고·지원서, 무료 공연·확정 예매 매수 집계와 최근 7일 신규 수만 담고

@@ -10,11 +10,26 @@ import java.util.Optional;
 class FakeEmailVerificationRepository implements EmailVerificationRepository {
 
     private final Map<String, EmailVerification> verifications = new HashMap<>();
+    private final Map<Long, String> resendTokens = new HashMap<>();
 
     @Override
     public void save(EmailVerification verification, Instant now) {
         verifications.values().removeIf(current -> current.memberId() == verification.memberId());
         verifications.put(verification.token(), verification);
+    }
+
+    @Override
+    public Optional<String> reserveResend(EmailVerification candidate, Instant now) {
+        resendTokens.put(candidate.memberId(), candidate.token());
+        return findByMemberId(candidate.memberId()).map(EmailVerification::token);
+    }
+
+    @Override
+    public void confirmResend(EmailVerification candidate, Optional<String> previousToken, Instant now) {
+        Optional<String> current = findByMemberId(candidate.memberId()).map(EmailVerification::token);
+        if (resendTokens.remove(candidate.memberId(), candidate.token()) && current.equals(previousToken)) {
+            save(candidate, now);
+        }
     }
 
     @Override
