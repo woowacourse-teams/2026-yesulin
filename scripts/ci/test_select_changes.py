@@ -36,7 +36,12 @@ class PathRulesTest(unittest.TestCase):
             "ops/document-preview-lambda/Dockerfile": {"backend"},
             "ops/document-preview-lambda/tests/test_worker.py": {"backend"},
             "ops/document-preview-lambda/renderer.py": {"backend"},
-            "ops/pdf-extraction-lambda/src/s3_handler.py": set(),
+            "ops/pdf-extraction-lambda/README.md": set(),
+            "ops/pdf-extraction-lambda/src/s3_handler.py": {"pdf_extraction"},
+            "ops/pdf-extraction-lambda/tests/application/test_completion.py": {"pdf_extraction"},
+            "ops/pdf-extraction-lambda/tests/fixtures/applicant-quality.json": {"pdf_extraction"},
+            "ops/pdf-extraction-lambda/requirements-lock-linux-arm64.txt": {"pdf_extraction"},
+            "ops/pdf-extraction-lambda/scripts/build.py": {"pdf_extraction"},
             "ops/poster-thumbnails/README.md": set(),
             "ops/poster-thumbnails/home-2026-11-17.json": set(),
             "config-version.txt": set(),
@@ -52,7 +57,13 @@ class PathRulesTest(unittest.TestCase):
                 self.assertEqual(expected, ci.classify([path], self.rules))
 
     def test_multiple_changes_and_empty_diff(self):
-        self.assertEqual(ci.CHECKS, ci.classify(["frontend/public/icon.svg", "backend/gradlew"], self.rules))
+        frontend = "frontend/public/icon.svg"
+        backend = "backend/gradlew"
+        pdf = "ops/pdf-extraction-lambda/tests/application/test_completion.py"
+        self.assertEqual({"frontend", "backend"}, ci.classify([frontend, backend], self.rules))
+        self.assertEqual({"frontend", "pdf_extraction"}, ci.classify([frontend, pdf], self.rules))
+        self.assertEqual({"backend", "pdf_extraction"}, ci.classify([backend, pdf], self.rules))
+        self.assertEqual(ci.CHECKS, ci.classify([frontend, backend, pdf], self.rules))
         self.assertEqual(set(), ci.classify([], self.rules))
 
     def test_unknown_paths_fail_even_with_known_changes(self):
@@ -102,6 +113,16 @@ class GitComparisonTest(unittest.TestCase):
         with patch.object(ci, "ROOT", self.root):
             self.assertCountEqual(["frontend/공고\n목록.tsx", "backend/moved.tsx"], ci.changed_paths(self.base, head))
             self.assertEqual(["backend/moved.tsx"], ci.changed_paths(head, latest))
+
+    def test_move_out_of_pdf_scope_still_selects_worker(self):
+        path = "ops/pdf-extraction-lambda/src/moved.py"
+        base = self.commit(path)
+        self.git("mv", path, "frontend/moved.py")
+        head = self.commit_all()
+        with patch.object(ci, "ROOT", self.root):
+            paths = ci.changed_paths(base, head)
+        rules = ci.load_rules(ci.ROOT / ".github/ci-paths.json")
+        self.assertEqual({"frontend", "pdf_extraction"}, ci.classify(paths, rules))
 
     def test_pr_compares_base_with_the_actual_test_merge(self):
         self.git("checkout", "-b", "feature")
@@ -157,11 +178,20 @@ class GitComparisonTest(unittest.TestCase):
 
 
 class BenchmarkSelectionTest(unittest.TestCase):
-    def test_full_mode_runs_both_but_keeps_original_selection(self):
+    def test_full_mode_runs_all_but_keeps_original_selection(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "out"
             summary = Path(temporary) / "summary"
             with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)):
                 ci.write_result("full", {"frontend"}, ["frontend/a.tsx"], "1" * 40, "2" * 40)
-            self.assertEqual("backend=true\nfrontend=true\n", output.read_text(encoding="utf-8"))
+            self.assertEqual("backend=true\nfrontend=true\npdf_extraction=true\n", output.read_text(encoding="utf-8"))
             self.assertIn("Selected: frontend\n", summary.read_text(encoding="utf-8"))
+
+    def test_worker_only_writes_false_for_frontend_and_java(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "out"
+            summary = Path(temporary) / "summary"
+            path = "ops/pdf-extraction-lambda/src/s3_handler.py"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)):
+                ci.write_result("selective", {"pdf_extraction"}, [path], "1" * 40, "2" * 40)
+            self.assertEqual("backend=false\nfrontend=false\npdf_extraction=true\n", output.read_text(encoding="utf-8"))

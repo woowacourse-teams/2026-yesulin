@@ -62,7 +62,7 @@ presentation·infrastructure 기존 테스트는 지우지 않는다. 변경으�
 
 ## 5. 언제 실행되나
 
-- `dev`·`main`으로 가는 PR과 push마다 CI가 `./gradlew build`(테스트와 Checkstyle)와 배포 스크립트 테스트를 실행한다.
+- `dev`·`main`으로 가는 PR과 push에서 서버 경로가 선택되면 CI가 `./gradlew build`(테스트와 Checkstyle)와 배포 스크립트 테스트를 실행한다.
   Flyway 마이그레이션 순서·계약 검사는 PR에서만 실행한다 (`.github/workflows/ci.yml`).
 - Git hook에서는 테스트를 돌리지 않는다. 테스트는 CI에서 확인한다.
 
@@ -75,7 +75,7 @@ Java 밖 코드에 대해서만 덧붙인다.
 
 - 배포 스크립트(`backend/deploy/scripts/`)는 셸 테스트로 확인하고 CI에서 실행한다.
 - PDF 추출 Lambda(`ops/pdf-extraction-lambda/`)는 Python `unittest`로 결과 처리와 이미지 분류를 확인한다.
-  CI에는 아직 넣지 않았고 로컬에서 실행한다.
+  워커 변경 시 필수 `Backend` 체크에서 Python 3.12와 잠긴 의존성 버전으로 전체 application 테스트를 실행한다.
 
 기준이 드러난 테스트 코드:
 
@@ -104,4 +104,3 @@ Java 밖 코드에 대해서만 덧붙인다.
   전에 썼지만, 규칙 뒤에 추가된 것도 3개 있다(`AdminShowManagementControllerTest`, `FeedbackControllerTest`,
   `FeedbackWebhookFallbackTest`). 규칙이 지켜지는지 확인하는 장치는 없다.
 - **운영과 연결되지 않은 `dormant` 기능의 테스트가 74개로 전체의 약 30%다.** 빌드 시간에는 들어가지만 운영 위험은 지키지 않는다.
-- **PDF 추출 Lambda 테스트는 CI에서 돌지 않는다.** 로컬에서 실행하지 않으면 깨진 것을 모른 채 배포될 수 있다.
