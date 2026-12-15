@@ -47,4 +47,8 @@
 
 읽기 전용 독립 평가 1회. 같은 트랜잭션의 예약·롤백, 외부 요청과 완료 기록의 경계, 즉시 정리와 스케줄러의 중복 처리, 미사용 코드·설정과 이전 문서 참조를 확인했다. 추가 확정 문제는 없었다. 즉시 실행이 빠진 경우 기존 매일 05:00 배치가 한 번에 최대 200개의 대기 작업을 읽으며 복구 완료 시간은 확인하지 않았다. 동일 사본의 정리가 겹치면 CDN 무효화 요청은 반복될 수 있다.
 
-필수 PASS 6 / FAIL 0 / UNVERIFIED 0, 선택 N/A 1. 발견 1 / 해결 1 / 미해결 0. P0 0 · P1 0 · P2 1 · P3 0. PRECHECK 1 · INDEPENDENT_REVIEW 0 · POST_FIX_CHECK 0 · EXTERNAL 0. 오탐 0. 현재 PR 없음.
+필수 PASS 6 / FAIL 0 / UNVERIFIED 0, 선택 N/A 1. 발견 1 / 해결 1 / 미해결 0. P0 0 · P1 0 · P2 1 · P3 0. PRECHECK 1 · INDEPENDENT_REVIEW 0 · POST_FIX_CHECK 0 · EXTERNAL 0. 오탐 0. 로컬 평가 기록 작성 당시 PR 없음.
+
+## 최초 PR 연결
+
+F01의 최초 게시 PR은 [#682](https://github.com/woowacourse-teams/2026-yesulin/pull/682)이다. 위 `PENDING`은 로컬 평가 기록 작성 시점이며 확정·해결 사건 기록은 유지한다.
