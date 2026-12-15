@@ -8,10 +8,6 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/**
- * 사진에 붙이지 않은 채 하루가 지난 배우 페이지 사진 사본 업로드와, 사진에서 떼어 냈지만 지우지 못한 사본을 매일 새벽에
- * 저장소에서 지운다. 모든 환경에서 실행한다.
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -23,7 +19,7 @@ public class PhotoPublicCopyCleanupScheduler {
     @SchedulerLock(name = "photoPublicCopyCleanup", lockAtLeastFor = "PT1M")
     public void cleanUp() {
         run("확정하지 않은 배우 페이지 사진 사본 업로드", publicCopyService::deleteUnclaimed);
-        run("지우지 못했던 배우 페이지 사진 사본", publicCopyService::retryFailedDeletions);
+        run("삭제 대기 중인 배우 페이지 사진 사본", publicCopyService::retryPendingDeletions);
     }
 
     private void run(String target, IntSupplier cleanup) {

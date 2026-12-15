@@ -56,8 +56,7 @@ public class ActorPageContentSync {
     }
 
     /**
-     * 변경 메서드 맨 끝에 호출한다. 공개 중인 페이지의 자동 비공개와 활동 시각을 맞추고, 쓰지 않게 된 공개 사진 사본을 커밋 뒤
-     * 지운다. 페이지 상태를 바꾸는 쓰기(배우의 비공개 전환, 운영자 잠금)도 이 메서드를 거쳐야 사본이 지워진다.
+     * 변경 메서드 맨 끝에 호출한다. 공개 중인 페이지의 자동 비공개와 활동 시각을 맞춘다.
      */
     public void synchronize(ActorPageContentState state) {
         ActorPage page = state.page();
@@ -79,7 +78,7 @@ public class ActorPageContentSync {
             photos.removePublicCopies();
         }
         Set<String> current = photos.publicCopyObjectKeys();
-        publicCopies.discardAfterCommit(state.publicCopiesBefore().stream()
+        publicCopies.scheduleDeletion(state.publicCopiesBefore().stream()
                 .filter(objectKey -> !current.contains(objectKey))
                 .toList());
     }

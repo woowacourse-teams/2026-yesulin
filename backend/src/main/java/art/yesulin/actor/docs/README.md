@@ -15,3 +15,4 @@
 - 배우 목록 검색 평가: [2026-11-12 목록 검색](reviews/2026-11-12-actor-list-search.md)
 - 배우 페이지 좋아요 평가: [2026-11-12 좋아요](reviews/2026-11-12-actor-page-like.md)
 - 배우 페이지 응원 글 평가: [2026-11-12 응원 글](reviews/2026-11-12-actor-page-cheer.md)
+- 배우 페이지 공개 사진 삭제 복구 평가: [2026-12-15 공개 사본 삭제 예약](reviews/2026-12-15-actor-photo-deletion-recovery.md)
