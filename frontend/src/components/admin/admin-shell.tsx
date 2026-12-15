@@ -91,6 +91,7 @@ export function AdminShell({ current, title, description, actions, badges = {}, 
                   </div>
                 ) : null}
                 <Link
+                  prefetch={false}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={`flex min-h-11 items-center justify-between gap-2 rounded-control px-3 text-sm font-semibold transition-colors ${
@@ -125,6 +126,7 @@ export function AdminShell({ current, title, description, actions, badges = {}, 
                 return (
                   <li key={item.id} className={item.id === "audit" ? "ml-3 border-l border-border pl-3" : undefined}>
                     <Link
+                      prefetch={false}
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={`flex min-h-11 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${
