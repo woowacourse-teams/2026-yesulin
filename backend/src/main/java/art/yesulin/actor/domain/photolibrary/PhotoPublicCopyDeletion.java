@@ -14,10 +14,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * 커밋 뒤 저장소에서 지우지 못한 공개 사본 한 건. 사진에서는 이미 떼어 냈지만 공개 주소로 계속 열리므로, 정리 작업이 지울
- * 때까지 키를 남겨 둔다.
- */
 @Entity
 @Table(name = "photo_public_copy_deletions")
 @Getter
@@ -36,6 +32,6 @@ public class PhotoPublicCopyDeletion {
 
     public PhotoPublicCopyDeletion(String objectKey, Instant createdAt) {
         this.objectKey = requireText(objectKey, "지울 공개 사본 키는 필수입니다.");
-        this.createdAt = requireNonNull(createdAt, "공개 사본 삭제 실패 시각은 필수입니다.");
+        this.createdAt = requireNonNull(createdAt, "공개 사본 삭제 예약 시각은 필수입니다.");
     }
 }
