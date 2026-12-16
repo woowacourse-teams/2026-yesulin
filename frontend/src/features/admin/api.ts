@@ -342,6 +342,9 @@ export async function fetchAuditionPosts(
     `/audition-posts${query && `?${query}`}`,
     "공고 목록을 불러오지 못했습니다.",
   );
+  if (createdVia && body.posts.some((post) => post.createdVia !== createdVia)) {
+    throw new Error("등록 경로 필터가 적용되지 않았어요. 전체 등록 경로로 전환하거나 잠시 후 다시 시도해 주세요.");
+  }
   return body.posts;
 }
 
