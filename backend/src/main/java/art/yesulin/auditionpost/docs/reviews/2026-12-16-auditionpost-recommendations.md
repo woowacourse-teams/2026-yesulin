@@ -1,6 +1,8 @@
 # 공고 상세 인기·마감 임박 추천 평가
 
-작업 ID `2026-12-16-auditionpost-recommendations` · 평가일 2026-12-16 · 공고 v1 · PR PENDING
+작업 ID `2026-12-16-auditionpost-recommendations` · 평가일 2026-12-16 · 공고 v1 · [PR #684](https://github.com/woowacourse-teams/2026-yesulin/pull/684)
+
+이 기록의 최초 게시 PR은 #684다. 이력의 `PENDING`은 PR 생성 전 당시의 값으로 보존한다.
 
 당시 구현의 검증 기록이다. 배포 호환·추천 API·집계 수정의 현재 근거는 [후속 평가](./2026-12-16-auditionpost-recommendations-followup.md)에 있다.
 
