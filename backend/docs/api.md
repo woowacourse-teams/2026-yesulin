@@ -503,10 +503,12 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 `unlinkedAuthors`는 기획사가 없는 원문 공고를 작성자별로 묶은 `source`, `sourceAuthorId`(번호가 없으면 null이고 닉네임으로만 묶음),
 `authorName`, `postCount`, `latestCreatedAt`를 공고가 많은 순서로 100명까지 담고, 자동 연결이 있는 작성자는 뺀다.
 
-공개 목록·상세·공연사 공고 목록과 기획사 `ProducerAuditionPostResult`의 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
+공개 목록·상세·공연사 공고 목록과 기획사 내 공고 목록의 공개 공고에서 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
 마지막으로 적은 공고 알림 카카오톡 오픈채팅방 인원이다. 인기순 목록과 홈 ‘많이 본 공고’의 순위 및 조회수에는 `viewCount`만 쓴다.
 그 외 공개 공고 카드와 상세, 기획사 내 공고 목록의 공개 중인 공고에는 오픈채팅방 확인 추정치와 실제 조회수 중 큰 값을 보여 준다.
 응답의 `viewCount`는 항상 실제 조회수다. 처음 적기 전에 올라왔거나 `postedAt`이 null인 공고는 기록 전 인원 109명이다.
+기획사 내 공고 목록에서 인원 이력 조회에 실패하면 `alertChatMembers`는 0이며 실측 조회수만 표시한다. 기획사의 올리기·수정
+응답과 검토 전·숨김 공고에도 추정치를 사용하지 않으므로 이 값은 0이다. 이력 장애는 공고 저장에 영향을 주지 않는다.
 `alert-chat-members` POST는 지금 인원(1~10,000)을 요청 시각으로 적고, 그 시각부터 올라오는 공고에만 적용한다. 이미 올라온 공고의
 인원은 바뀌지 않으며 기록은 고치거나 지우지 않는다. 범위 밖이거나 빠진 값은 `400 INVALID_REQUEST`다. 응답과 GET의
 `currentMemberCount`는 지금 적용하는 인원(기록이 없으면 109), `initialMemberCount`는 기록 전 인원, `history(id, memberCount, recordedAt)`는
@@ -521,8 +523,8 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 기획사 API는 자기가 올렸거나 운영자가 연결한 공고만 다룬다. 다른 기획사의 공고는 없는 공고처럼 `404 AUDITION_POST_NOT_FOUND`다.
 목록 항목과 올리기·수정 응답 `ProducerAuditionPostResult`는 `id`, `category`, `title`, `deadlineText`, `closed`, `status`, `viewCount`,
 `postedAt`, `alertChatMembers`, `createdAt`, `updatedAt`을 담는다. 목록은 검토 전·내린 공고도 포함해 최근 순 200건까지 반환한다.
-올리기는 바로 `PUBLISHED`로 만들고 작성자를 기획사 이름으로
-정한다. 요청에 작성자는 없다. 고치기는 작성자와 공개 상태를 바꾸지 않는다. 본문·첨부 규칙과 업로드는 운영자와 같고, 저장할 때
+올리기는 바로 `PUBLISHED`로 만들고 작성자를 기획사 이름으로 정한다. 요청에 작성자는 없다.
+고치기는 작성자와 공개 상태를 바꾸지 않는다. 본문·첨부 규칙과 업로드는 운영자와 같고, 저장할 때
 그 기획사가 올린 업로드만 확정한다. 올리기와 바뀐 항목이 있는 고치기는 커밋 뒤 공고 알림 Slack 채널로 알린다
 (`YESULIN_SLACK_WEBHOOK_URL`, 없으면 로그만 남긴다). 알림 실패는 저장 결과에 영향을 주지 않는다.
 

@@ -45,6 +45,13 @@ it("연결한 공고도 원문 게시 시각을 기준으로 공개 화면과 �
   expect(container.querySelector('a[target="_blank"][href="/posts/1"]')).not.toBeNull();
 });
 
+it("인원 이력을 읽지 못한 공개 공고는 추정 표시 없이 실측값을 보여 준다", async () => {
+  vi.mocked(fetchMyAuditionPosts).mockResolvedValue([{ ...post, alertChatMembers: 0 }]);
+  await act(async () => root.render(<ProducerAuditionPostList />));
+  expect(container.querySelector("dl")?.textContent).toContain("조회3회");
+  expect(container.textContent).toContain("공고 보기");
+});
+
 it.each(["PENDING", "HIDDEN"] as const)("%s 공고는 실측값을 유지하고 공개 상세 링크를 숨긴다", async (status) => {
   vi.mocked(fetchMyAuditionPosts).mockResolvedValue([{ ...post, status }]);
   await act(async () => root.render(<ProducerAuditionPostList />));

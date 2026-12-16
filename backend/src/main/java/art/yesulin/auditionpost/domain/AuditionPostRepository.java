@@ -160,6 +160,7 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
 
     List<AuditionPost> findAllByOrderByIdDesc(Pageable pageable);
 
+    @Transactional(readOnly = true)
     List<AuditionPost> findAllByOwnerIdOrderByIdDesc(long ownerId, Pageable pageable);
 
     @Query("select p from AuditionPost p where p.createdVia = :createdVia"

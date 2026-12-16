@@ -3,10 +3,10 @@ package art.yesulin.auditionpost.application;
 import art.yesulin.auditionpost.domain.AuditionPost;
 import art.yesulin.auditionpost.domain.AuditionPostContent;
 import art.yesulin.auditionpost.domain.AuditionPostStatus;
-import art.yesulin.auditionpost.domain.alertchat.AlertChatMembers;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.function.ToIntFunction;
 
 /** 기획사 내 공고 목록의 한 줄. 운영자가 숨긴 공고도 상태와 함께 보여 준다. */
 public record ProducerAuditionPostResult(
@@ -24,7 +24,7 @@ public record ProducerAuditionPostResult(
 ) {
 
     static ProducerAuditionPostResult from(
-            AuditionPost post, LocalDate today, ZoneId zone, AlertChatMembers members
+            AuditionPost post, LocalDate today, ZoneId zone, ToIntFunction<Instant> membersAt
     ) {
         AuditionPostContent content = post.getContent();
         Instant postedAt = content.postedAt(zone);
@@ -37,9 +37,16 @@ public record ProducerAuditionPostResult(
                 post.getStatus(),
                 post.getViewCount(),
                 postedAt,
-                members.at(postedAt),
+                memberCount(post, postedAt, membersAt),
                 post.getCreatedAt(),
                 post.getUpdatedAt()
         );
+    }
+
+    private static int memberCount(AuditionPost post, Instant postedAt, ToIntFunction<Instant> membersAt) {
+        if (!post.isPublished()) {
+            return 0;
+        }
+        return membersAt.applyAsInt(postedAt);
     }
 }
