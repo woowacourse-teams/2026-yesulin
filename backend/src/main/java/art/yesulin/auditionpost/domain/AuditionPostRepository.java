@@ -48,6 +48,19 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
             Pageable pageable
     );
 
+    @Query(
+            value = "select p from AuditionPost p where p.status = :status and " + CATEGORY_CONDITION
+                    + " and (:includeClosed = true or p.content.deadline is null or p.content.deadline >= :today)"
+                    + " order by p.viewCount desc, p.content.sourcePostedAt desc, p.id desc"
+    )
+    List<AuditionPost> findPublishedByPopularity(
+            @Param("status") AuditionPostStatus status,
+            @Param("today") LocalDate today,
+            @Param("includeClosed") boolean includeClosed,
+            @Param("category") String category,
+            Pageable pageable
+    );
+
     /** 모집 중 날짜 공고, 날짜 없는 공고, 마감 공고 순으로 정렬한 뒤 페이지를 나눈다. */
     @Query(
             value = "select p from AuditionPost p where p.status = :status and " + CATEGORY_CONDITION
@@ -65,6 +78,58 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
             @Param("category") String category,
             Pageable pageable
     );
+
+    @Query("select p.content.category as category, p.content.deadline as deadline"
+            + " from AuditionPost p where p.id = :id and p.status = :status")
+    Optional<RecommendationSource> findRecommendationSource(@Param("id") long id,
+                                                           @Param("status") AuditionPostStatus status);
+
+    String RECOMMENDATION_FIELDS = """
+            select p.id as id, p.category as category, p.title as title,
+                   p.deadline as deadline, p.deadline_text as deadlineText,
+                   (select f.object_key from audition_post_files f
+                    where f.audition_post_id = p.id and f.kind = 'IMAGE'
+                    order by f.file_order limit 1) as imageKey
+            from audition_posts p where p.status = 'PUBLISHED'
+            """;
+
+    @Query(value = RECOMMENDATION_FIELDS + """
+            and p.id <> :postId and (p.deadline is null or p.deadline >= :today)
+            order by case when p.category = :preferredCategory then 0 else 1 end,
+                     p.view_count desc, p.source_posted_at desc, p.id desc
+            limit 5
+            """, nativeQuery = true)
+    List<RecommendationCard> findPopularRecommendations(@Param("postId") long postId,
+                                                         @Param("today") LocalDate today,
+                                                         @Param("preferredCategory") String preferredCategory);
+
+    @Query(value = RECOMMENDATION_FIELDS + """
+            and p.id not in (:excludedIds) and p.deadline >= :today
+            order by p.deadline, p.source_posted_at desc, p.id desc
+            limit 3
+            """, nativeQuery = true)
+    List<RecommendationCard> findDeadlineRecommendations(@Param("excludedIds") List<Long> excludedIds,
+                                                          @Param("today") LocalDate today);
+
+    interface RecommendationSource {
+        String getCategory();
+
+        LocalDate getDeadline();
+    }
+
+    interface RecommendationCard {
+        Long getId();
+
+        String getCategory();
+
+        String getTitle();
+
+        LocalDate getDeadline();
+
+        String getDeadlineText();
+
+        String getImageKey();
+    }
 
     default AuditionPostCounts countPublishedPosts(AuditionPostStatus status, LocalDate today, String category) {
         PublishedPostCounts counts = countPublishedPostValues(status.name(), today, category);

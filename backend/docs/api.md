@@ -364,8 +364,9 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/public/audition-posts` | 공개 | `page`(0부터, 기본 0), `size`(1~48, 기본 12), `includeClosed`(기본 false), `category`(선택: 연극·퍼포먼스·뮤지컬·단원·기획사), `sort`(`latest` 기본 / `deadline`) query | `200 PublicAuditionPostPageResult(posts, page, size, totalPages, totalElements, openCount, allCount)` |
+| GET | `/api/v1/public/audition-posts` | 공개 | `page`(0부터, 기본 0), `size`(1~48, 기본 12), `includeClosed`(기본 false), `category`(선택: 연극·퍼포먼스·뮤지컬·단원·기획사), `sort`(`latest` 기본 / `deadline` / `popular`) query | `200 PublicAuditionPostPageResult(posts, page, size, totalPages, totalElements, openCount, allCount)` |
 | GET | `/api/v1/public/audition-posts/{postId}` | 공개 | 없음 | `200 PublicAuditionPostResult`, 공개 중이 아니면 `302 Location: {원문 주소}`, 원문 없는 공고는 `404` |
+| GET | `/api/v1/public/audition-posts/{postId}/recommendations` | 공개 | 없음 | `200 PublicAuditionPostRecommendations`, 비공개·없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/views` | 공개(CSRF 필요) | 선택 쿼리 `src=kakao` | `204`, 공개 중이 아니거나 없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/redirects` | 공개 | 없음 | `204`, 공개 중·없는 공고는 `404` |
 | GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`(선택) query | `200 AdminAuditionPostsResponse(posts)` |
@@ -396,6 +397,7 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 `sort=deadline`은 한국 날짜 기준 오늘을 포함한 모집 중 날짜 공고를 마감일 오름차순으로 먼저 보여 준다.
 날짜가 없는 상시 공고가 다음이며, `includeClosed=true`로 포함한 지난 마감 공고는 마지막에 최근 마감일부터 보여 준다.
 같은 마감일·날짜 없는 공고끼리는 원문 작성 시각 최신순, 같은 작성 시각은 ID 내림차순이다.
+`sort=popular`는 실제 누적 조회수 내림차순이며 동점이면 원문 작성 시각 최신순, 같은 작성 시각이면 ID 내림차순이다. 누적 조회수는 DB에 반영된 값을 사용한다.
 정렬과 분야·모집 상태 필터를 전체 공고에 적용한 뒤 페이지를 나눈다.
 기본은 모집 중(마감일이 없거나 한국 날짜로 오늘 이후)인 공고만 세고, `includeClosed=true`면 마감된 공고도 포함한다.
 `category`는 선택 사항이며 연극·퍼포먼스·뮤지컬·단원·기획사 중 하나다. 앞뒤 공백을 제거하고 비교한다.
@@ -416,6 +418,11 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 원문 이동 수는 프론트 서버가 공개 중이 아닌 공고를 원문으로 보내기 직전에 `redirects` POST를 한 번 보내 늘린다. 상세 GET은 세지 않는다.
 DB에서 1을 더하고 다시 가져와도 유지한다.
 page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_REQUEST`다.
+
+추천 응답은 `{ popular, deadline, category }`다. 카드는 `id, category, title, deadline, deadlineText, thumbnailUrl`을 반환한다.
+두 배열은 최대 인기 5개, 마감 임박 3개다. 추천은 공개·모집 중 공고에서 현재 공고를 제외하고, 마감 임박은 날짜가 있는
+후보만 마감일 순서로 반환하며 인기 영역에 들어간 공고를 뺀다. 마감 상세에서 같은 분야의 모집 공고가 추천에 있으면
+`category`로 분야를 준다. 그 외에는 `null`이다. 조회수를 증가시키지 않는다.
 
 공개 공고를 해당 탭에서 처음 열고 브라우저에서도 첫 오픈채팅 유입이면 `POST /views?src=kakao` 한 번으로
 조회수와 유입 수를 각각 1씩 올린다. 서버가 이 쿼리를 처리하면 `X-Audition-View-Source: kakao` 응답 헤더를 보낸다.
@@ -496,7 +503,8 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 `authorName`, `postCount`, `latestCreatedAt`를 공고가 많은 순서로 100명까지 담고, 자동 연결이 있는 작성자는 뺀다.
 
 공고 알림 오픈채팅방 인원: 공개 목록·상세·공연사 공고 목록의 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
-마지막으로 적은 공고 알림 카카오톡 오픈채팅방 인원이다. 프론트 공개 화면은 이 인원으로 알림을 보고 공고를 확인했을 인원을 추정해
+마지막으로 적은 공고 알림 카카오톡 오픈채팅방 인원이다. 인기순 목록과 홈 ‘많이 본 공고’의 순위 및 조회수에는 `viewCount`만 쓴다.
+그 외 공개 공고 카드와 상세에서는 이 인원으로 알림을 보고 공고를 확인했을 인원을 추정해
 실제 조회수와 큰 값을 보여 준다. 처음 적기 전에 올라왔거나 `postedAt`이 null인 공고는 기록 전 인원 109명이다.
 `alert-chat-members` POST는 지금 인원(1~10,000)을 요청 시각으로 적고, 그 시각부터 올라오는 공고에만 적용한다. 이미 올라온 공고의
 인원은 바뀌지 않으며 기록은 고치거나 지우지 않는다. 범위 밖이거나 빠진 값은 `400 INVALID_REQUEST`다. 응답과 GET의
