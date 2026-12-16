@@ -9,6 +9,7 @@ import type { EditableAuditionPost } from "@/features/audition-posts/editing";
 import { auditionPostRoutes } from "@/features/audition-posts/types";
 import { AdminActionButton, AdminActionLink, AdminEmptyState, AdminShell } from "./admin-shell";
 import { AdminSessionEnded } from "./admin-session-ended";
+import { AdminPostCopyButtons } from "./admin-post-copy-buttons";
 
 type State =
   | { readonly phase: "loading" }
@@ -48,6 +49,7 @@ export function AdminAuditionPostPreview({ postId }: { readonly postId: string }
       actions={(
         <>
           <AdminActionLink href={adminAuditionPostRoutes.list}>공고 목록</AdminActionLink>
+          {state.phase === "ready" && <AdminPostCopyButtons post={state.post} />}
           {state.phase === "ready" ? <AdminActionLink href={adminAuditionPostRoutes.edit(state.post.id)}>공고 수정</AdminActionLink> : null}
           {state.phase === "ready" && state.post.status === "PUBLISHED" ? (
             <AdminActionLink href={auditionPostRoutes.detail(state.post.id)} target="_blank">공개 화면<span className="sr-only"> (새 창, 조회수에 들어가요)</span></AdminActionLink>

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANALYTICS_CONSENT_STORAGE_KEY } from "@/features/analytics/consent";
 import { request } from "@/features/auditions/api-client";
+import { recordAuditionPostView } from "./api";
+import { isOpenChatSource } from "./openchat-reminder-tag";
 import { cleanOpenChatSource, OPENCHAT_COUNTED_PREFIX, openChatPostKey, recordOpenChatVisit } from "./openchat-visit";
 
 vi.mock("@/features/auditions/api-client", () => ({ request: vi.fn() }));
@@ -11,13 +13,21 @@ let replaceState: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(request).mockResolvedValue(undefined);
+  vi.mocked(request).mockImplementation(async (_path, _init, onSuccess) => {
+    onSuccess?.(new Headers({ "X-Audition-View-Source": "kakao" }));
+    return undefined as never;
+  });
   values = new Map();
   storage = {
     getItem: vi.fn((key: string) => values.get(key) ?? null),
     setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
     removeItem: vi.fn((key: string) => { values.delete(key); }),
   } as unknown as Storage;
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => values.get(key),
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  });
   replaceState = vi.fn();
   vi.stubGlobal("window", {
     localStorage: storage,
@@ -126,5 +136,85 @@ describe("공유용 출처 표시 정리", () => {
     window.location.href = "https://yesulin.art/posts/123?src=other";
     cleanOpenChatSource("123");
     expect(replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe("공개 공고 조회와 카카오 유입", () => {
+  const views = "/v1/public/audition-posts/123/views";
+  const tabKey = "yesulin:audition-post-viewed:123";
+  const chatKey = "otr:123";
+  const visit = () => recordAuditionPostView(123, chatKey);
+
+  it("첫 알림 클릭과 겹친 effect는 한 POST로 집계하고 같은 탭에서는 다시 보내지 않는다", async () => {
+    await Promise.all([visit(), visit()]);
+    expect(await visit()).toBe(false);
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith(views + "?src=kakao", { method: "POST" }, expect.any(Function));
+  });
+
+  it("다른 탭에서 알림을 다시 열면 조회만 보낸다", async () => {
+    await visit();
+    values.delete(tabKey);
+    expect(await visit()).toBe(true);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith(views, { method: "POST" });
+  });
+
+  it("같은 탭의 일반 조회 뒤 첫 알림이면 유입만 기록한다", async () => {
+    await recordAuditionPostView(123);
+    expect(request).toHaveBeenCalledWith(views, { method: "POST" });
+    expect(await visit()).toBe(false);
+    await visit();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith("/v1/public/audition-posts/123/openchat-visits",
+      { method: "POST", signal: expect.any(AbortSignal) });
+  });
+
+  it("분석을 거부하면 조회만 보내고 유입 표시는 남기지 않는다", async () => {
+    values.set(ANALYTICS_CONSENT_STORAGE_KEY, "denied");
+    await visit();
+    expect(request).toHaveBeenCalledWith(views, { method: "POST" });
+    expect(values.has(OPENCHAT_COUNTED_PREFIX + chatKey)).toBe(false);
+  });
+
+  it("로컬 저장소를 쓸 수 없어도 조회는 보낸다", async () => {
+    vi.mocked(storage.setItem).mockImplementation(() => { throw new Error("blocked"); });
+    await visit();
+    expect(request).toHaveBeenCalledWith(views, { method: "POST" });
+  });
+
+  it("통합 요청 실패 후 두 표시를 지우고 다음 방문 때 다시 집계한다", async () => {
+    vi.mocked(request).mockRejectedValueOnce(new Error("network"));
+    await expect(visit()).rejects.toThrow("network");
+    expect(values.has(OPENCHAT_COUNTED_PREFIX + chatKey)).toBe(false);
+    expect(values.has(tabKey)).toBe(false);
+    await visit();
+    expect(request).toHaveBeenLastCalledWith(views + "?src=kakao", { method: "POST" }, expect.any(Function));
+  });
+
+  it("구버전 서버면 조회는 한 번만 보내고 유입 전용 요청으로 보완한다", async () => {
+    vi.mocked(request).mockResolvedValueOnce(undefined);
+    expect(await visit()).toBe(true);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith("/v1/public/audition-posts/123/openchat-visits",
+      { method: "POST", signal: expect.any(AbortSignal) });
+    expect(await visit()).toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("기존 OTR 링크에서 센 유입을 합산 요청으로 다시 보내지 않는다", async () => {
+    await recordOpenChatVisit({ kind: "otr", id: "123" });
+    await visit();
+    expect(request).toHaveBeenLastCalledWith(views, { method: "POST" });
+  });
+
+  it("신규 주소와 기존 알림 링크만 인식한다", () => {
+    expect(isOpenChatSource("kakao")).toBe(true);
+    expect(isOpenChatSource("kakao_openchat")).toBe(true);
+    expect(isOpenChatSource(["kakao", "other"])).toBe(false);
+    expect(isOpenChatSource("other")).toBe(false);
+    window.location.href = "https://yesulin.art/posts/123?src=kakao&other=1#role";
+    cleanOpenChatSource("123");
+    expect(replaceState).toHaveBeenCalledWith({ next: "router-state" }, "", "/posts/123?other=1#role");
   });
 });

@@ -169,7 +169,7 @@ describe("지원자 카드 목록과 원본 상세", () => {
     expect(breadcrumb().querySelector("h1")?.textContent).toBe("지원서-1.pdf");
     expect(field.value).toBe("검토 메모");
     await activate(breadcrumb().querySelector('button[title="합성 심사"]'));
-    expect(updatePdfReviewEntry).toHaveBeenLastCalledWith("review", "pending-1", { decision: "PENDING", memo: "검토 메모" }, "memo");
+    expect(updatePdfReviewEntry).toHaveBeenLastCalledWith("review", "pending-1", { memo: "검토 메모" });
     expect(container.querySelectorAll("article")).toHaveLength(2);
   });
 

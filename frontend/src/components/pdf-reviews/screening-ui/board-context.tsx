@@ -22,7 +22,7 @@ export type BoardContextValue = {
   onLastDecisionChange: (last: LastDecision | null) => void;
   pagerSlot?: HTMLElement | null;
   onBasicAction?: (id: SubmissionId, action: ReviewAction, input?: ReviewInput) => void;
-  reviewFocused: (id: SubmissionId, status: ReviewStatus, memo?: string, note?: string, revision?: number) => Promise<{ applicants: Applicant[] } | null>;
+  reviewFocused: (id: SubmissionId, status: ReviewStatus) => Promise<{ applicants: Applicant[] } | null>;
 };
 const Context = createContext<BoardContextValue | null>(null);
 export const BoardProvider = Context;

@@ -6,6 +6,7 @@ import static art.yesulin.auditionpost.domain.AuditionPostStatus.PUBLISHED;
 import art.yesulin.auditionpost.domain.AuditionCategory;
 import art.yesulin.auditionpost.domain.AuditionPost;
 import art.yesulin.auditionpost.domain.AuditionPostCounts;
+import art.yesulin.auditionpost.domain.AuditionPostCreation;
 import art.yesulin.auditionpost.domain.AuditionPostErrorCode;
 import art.yesulin.auditionpost.domain.AuditionPostRepository;
 import art.yesulin.auditionpost.domain.AuditionPostStatus;
@@ -78,6 +79,9 @@ public class AuditionPostService {
         PageRequest pageable = PageRequest.of(page, size);
         List<AuditionPost> result = switch (selectedSort) {
             case LATEST -> repository.findPublished(PUBLISHED, today, includeClosed, selectedCategory, pageable);
+            case POPULAR -> repository.findPublishedByPopularity(
+                    PUBLISHED, today, includeClosed, selectedCategory, pageable
+            );
             case DEADLINE -> repository.findPublishedByDeadline(
                     PUBLISHED, today, includeClosed, selectedCategory, pageable
             );
@@ -153,18 +157,30 @@ public class AuditionPostService {
                 .map(AuditionPost::getId);
     }
 
-    /** 최근 200건. {@code ownerId}가 있으면 그 기획사에 연결된 공고만 최근 200건이다. */
     @Transactional(readOnly = true)
     public List<AdminAuditionPostResult> findAllForAdmin(Long ownerId) {
+        return findAllForAdmin(ownerId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminAuditionPostResult> findAllForAdmin(Long ownerId, AuditionPostCreation createdVia) {
         LocalDate today = today();
-        PageRequest page = PageRequest.of(0, ADMIN_LIST_LIMIT);
-        List<AuditionPost> posts = ownerId == null
-                ? repository.findAllByOrderByIdDesc(page)
-                : repository.findAllByOwnerIdOrderByIdDesc(ownerId, page);
+        List<AuditionPost> posts = findRecentAdminPosts(ownerId, createdVia);
         Map<Long, String> ownerNames = owners.namesOf(posts);
         return posts.stream()
                 .map(post -> AdminAuditionPostResult.from(post, today, AuditionPostOwners.nameIn(ownerNames, post)))
                 .toList();
+    }
+
+    private List<AuditionPost> findRecentAdminPosts(Long ownerId, AuditionPostCreation createdVia) {
+        PageRequest page = PageRequest.of(0, ADMIN_LIST_LIMIT);
+        if (createdVia != null) {
+            return repository.findRecentByCreation(createdVia, ownerId, page);
+        }
+        if (ownerId != null) {
+            return repository.findAllByOwnerIdOrderByIdDesc(ownerId, page);
+        }
+        return repository.findAllByOrderByIdDesc(page);
     }
 
     @Transactional

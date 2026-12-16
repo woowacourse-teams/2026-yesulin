@@ -1,7 +1,7 @@
 {
   "rules": [
     {
-      "run": "both",
+      "run": "all",
       "paths": [
         ".gitattributes",
         ".github/ci-paths.json",
@@ -41,7 +41,7 @@
         "ops/monitor/cloudwatch/install_database.sh",
         "ops/monitor/cloudwatch/systemd/**",
         "ops/monitor/database.sh",
-        "ops/pdf-extraction-lambda/**",
+        "ops/pdf-extraction-lambda/README.md",
         "ops/poster-thumbnails/README.md",
         "ops/poster-thumbnails/home-2026-11-17.json",
         "ops/recover/**",
@@ -56,6 +56,10 @@
     {
       "run": "frontend",
       "paths": [".gitignore", ".nvmrc", "frontend/**", "package-lock.json", "package.json"]
+    },
+    {
+      "run": "pdf_extraction",
+      "paths": ["ops/pdf-extraction-lambda/**"]
     },
     {
       "run": "backend",

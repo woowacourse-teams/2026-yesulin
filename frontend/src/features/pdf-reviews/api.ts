@@ -86,17 +86,24 @@ export async function pdfSourceSha256(file: File) {
   return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
 }
 
-export async function updatePdfReviewEntry(reviewId: ReviewKey, entryId: ReviewKey,
-  change: { readonly memo: string; readonly decision: ReviewDecision }, saveKind: "decision" | "memo" = "decision") {
+type ReviewEntryChange =
+  | { readonly decision: ReviewDecision; readonly memo?: never }
+  | { readonly memo: string; readonly decision?: never };
+
+function entrySaveKind(change: ReviewEntryChange): "memo" | "decision" {
+  if (typeof change.memo === "string") return "memo";
+  return "decision";
+}
+
+export async function updatePdfReviewEntry(reviewId: ReviewKey, entryId: ReviewKey, change: ReviewEntryChange) {
+  const saveKind = entrySaveKind(change);
   const properties = { metric_version: 2, workflow: "producer_pdf" as const, review_id: String(reviewId),
     item_id: String(entryId), operation_id: crypto.randomUUID(), save_kind: saveKind };
   const started = performance.now();
   void trackProductEvent("review_save_attempted", properties);
   try {
-    let path = `${reviewPath(reviewId)}/entries/${encodeURIComponent(String(entryId))}`;
-    let payload: unknown = change;
-    if (saveKind === "memo") { path += "/memo"; payload = { memo: change.memo }; }
-    const entry = await saveEntry(path, payload, saveKind);
+    const path = `${reviewPath(reviewId)}/entries/${encodeURIComponent(String(entryId))}/${saveKind}`;
+    const entry = await saveEntry(path, change, saveKind);
     void trackProductEvent("review_save_result", { ...properties, outcome: "success", duration_ms: Math.round(performance.now() - started) });
     void trackProductEvent("review_saved", { workflow: "producer_pdf", review_id: String(reviewId), item_id: String(entryId), eligible: entry.decision !== "PENDING" });
     return entry;

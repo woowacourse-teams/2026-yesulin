@@ -9,3 +9,4 @@
 - 원문 크게 보기 평가: [2026-11-05 원문 크게 보기](reviews/2026-11-05-auditionpost-original-view.md)
 - 글씨 카드 반짝이 애니메이션 평가: [2026-11-05 반짝이](reviews/2026-11-05-poster-sparkle.md)
 - 공개 카드 썸네일 생성·백필 평가: [2026-11-17 공개 카드 썸네일](reviews/2026-11-17-public-poster-thumbnails.md)
+- OTR 목록 조회 로그 평가: [2026-12-13 목록 조회 로그](reviews/2026-12-13-auditionpost-list-fetch-logging.md)

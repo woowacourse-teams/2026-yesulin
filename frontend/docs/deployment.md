@@ -16,6 +16,15 @@ PostHog 무료 프로젝트는 운영·개발이 공유하되 환경 표시·대
 대시보드 생성과 배포 후 검증은 [PostHog 연결 안내](./posthog-setup.md)를 따른다.
 `POSTHOG_COLLECTION_ENABLED`는 기본 `false`이며 실제 프로젝트·처리방침 연결 전에는 수집하지 않는다.
 
+공고 상세 추천과 목록의 인기순은 서버 환경 변수 `AUDITION_RECOMMENDATIONS_ENABLED`로 함께 연다. 기본값은
+`false`다. 개발은 Vercel Preview의 `dev` 브랜치, 운영은 Production에서 값을 각각 관리한다. 해당 환경의 백엔드에서
+`sort=popular` 목록과 `/api/v1/public/audition-posts/{postId}/recommendations`가 응답하는 것을 확인하고
+그 환경만 `true`로 설정해 재배포한다. 끄면 인기순 주소는 해당 분야·모집 상태의 최신 첫 페이지를 쓴다.
+
+관리자 ‘공연사 직접 등록’ 필터는 백엔드를 먼저 배포한다. 해당 환경에서 등록 경로가 서로 다른 공고를 준비하고
+`GET /api/v1/admin/audition-posts?createdVia=PRODUCER_WRITE`가 공연사 직접 등록 공고만 반환하는지 확인한 뒤 프론트를 배포한다.
+이전 백엔드로 되돌릴 때는 프론트를 먼저 되돌린다. 필터와 다른 경로의 공고가 응답에 섞이면 화면에 오류와 재시도 안내가 나온다.
+
 Preview(`dev.yesulin.art` 포함)는 Vercel이 넣는 `VERCEL_ENV`로 판별해 모든 응답에 `X-Robots-Tag: noindex`를 붙인다.
 robots.txt는 운영과 같이 수집을 허용해 로봇이 이 헤더를 읽게 한다. `VERCEL_ENV`가 없는 로컬 빌드에는 붙이지 않는다.
 

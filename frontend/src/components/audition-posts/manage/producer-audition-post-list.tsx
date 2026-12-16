@@ -8,6 +8,7 @@ import { PrimaryLink } from "@/components/ui/controls";
 import { formatPostedDate } from "@/features/audition-posts/format";
 import { fetchMyAuditionPosts, type ProducerAuditionPost } from "@/features/audition-posts/producer-api";
 import { auditionPostRoutes, producerAuditionPostRoutes } from "@/features/audition-posts/types";
+import { producerViewCount, viewCountClock } from "@/features/audition-posts/view-count";
 import { AuditionPostStatusBadge } from "@/components/audition-posts/audition-post-status-badge";
 
 /** 공개하지 않은 공고가 왜 메인에 없는지 알려 준다. */
@@ -21,7 +22,7 @@ const MEMBER_LINK_REQUEST_URL = "http://pf.kakao.com/_pbTBX/chat";
 type ListState =
   | { readonly status: "loading" }
   | { readonly status: "error"; readonly message: string }
-  | { readonly status: "ready"; readonly posts: readonly ProducerAuditionPost[] };
+  | { readonly status: "ready"; readonly posts: readonly ProducerAuditionPost[]; readonly now: number };
 
 /** 기획사가 올렸거나 운영자가 연결해 준 공고 목록. 운영자가 숨긴 공고도 상태와 함께 보여 준다. */
 export function ProducerAuditionPostList() {
@@ -30,7 +31,9 @@ export function ProducerAuditionPostList() {
   const load = useCallback(() => {
     let active = true;
     fetchMyAuditionPosts()
-      .then((posts) => { if (active) setState({ status: "ready", posts }); })
+      .then((posts) => {
+        if (active) setState({ status: "ready", posts, now: viewCountClock() });
+      })
       .catch((cause) => {
         console.error("[내 공고 목록 조회 실패]", cause);
         if (active) setState({ status: "error", message: cause instanceof Error ? cause.message : "공고 목록을 불러오지 못했습니다." });
@@ -64,7 +67,7 @@ export function ProducerAuditionPostList() {
               <span className="num text-sm text-muted">{state.posts.length}건</span>
             </div>
             <ul className="divide-y divide-border-soft">
-              {state.posts.map((post) => <ProducerAuditionPostRow key={post.id} post={post} />)}
+              {state.posts.map((post) => <ProducerAuditionPostRow key={post.id} post={post} now={state.now} />)}
             </ul>
           </section>
         ) : null}
@@ -84,7 +87,8 @@ function MemberLinkRequest() {
   );
 }
 
-function ProducerAuditionPostRow({ post }: { readonly post: ProducerAuditionPost }) {
+function ProducerAuditionPostRow({ post, now }: { readonly post: ProducerAuditionPost; readonly now: number }) {
+  const views = producerViewCount(post, now);
   return (
     <li className="px-5 py-5 md:px-6">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -100,7 +104,10 @@ function ProducerAuditionPostRow({ post }: { readonly post: ProducerAuditionPost
       )}
       <dl className="mt-4 grid grid-cols-3 gap-x-4 border-t border-border-soft pt-4 text-sm sm:gap-x-6">
         <div className="min-w-0"><dt className="text-xs text-muted">마감</dt><dd className="mt-1 truncate font-semibold">{post.deadlineText || "미기재"}</dd></div>
-        <div className="min-w-0"><dt className="text-xs text-muted">조회</dt><dd className="num mt-1 font-semibold">{post.viewCount}회</dd></div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted">조회{views > post.viewCount && " (추정)"}</dt>
+          <dd className="num mt-1 font-semibold">{views.toLocaleString("ko-KR")}회</dd>
+        </div>
         <div className="min-w-0"><dt className="text-xs text-muted">올린 날</dt><dd className="num mt-1 font-semibold">{formatPostedDate(post.createdAt)}</dd></div>
       </dl>
       <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">

@@ -85,6 +85,7 @@ UNKNOWN은 자동 재전송하지 않는다. FAILED 중 code=RETRIED는 후속 �
 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/title`은 Active Producer가 자기 지원서의 표시 제목만 수정한다. `{title}`과 EntryView 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/memo`는 메모만 자동 저장하며 현재 판정·제목·배역을 유지한다. `{memo}`(빈 문자열 허용, 필수, 최대500자)와 소유권/오류 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
+`PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/decision`은 판정과 되돌리기에 쓰며 `{decision}`만 저장한다. 현재 메모·제목·배역을 유지하며, 두 필드를 함께 수정하는 구버전 경로는 호환용으로 남긴다.
 `GET /api/v1/pdf-reviews/{reviewId}/progress`는 본인 심사의 DB 작업 상태만 집계한
 `{total,uploading,waiting,completed,partial,failed,complete,pdf,ai,preview}`를 반환한다. PDF·S3·모델은 조회하지 않는다.
 `pdf`는 `{uploading,queued,completed,partial,failed}`, `ai`는 `{notQueued,pending,running,completed,failed,skipped}` 건수다.
@@ -217,13 +218,14 @@ status,warnings,pages[number,text,needsOcr,images[status,key]]`)다. 소유자�
 기획사/제작사 가입과 재전송은 5분 유효한 숫자 6자리 인증번호를 메일로 보낸다. PATCH는 로그인한 본인의
 인증번호만 검증하고, 성공하면 코드 발급 정보를 삭제한 뒤 세션을 ACTIVE로 바꾼다. 원문 대신 해시를 저장한다.
 오입력은 발급당 5회까지 DB에 누적하며 5회째부터 `409 AUTH_EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED`다.
-재전송은 발급 후 60초가 지나야 가능하며, 이르면 `409 AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON`이다.
-재전송은 이전 발급 정보를 교체하고 실패 횟수를 초기화한다. 만료는 `400 AUTH_EXPIRED_EMAIL_VERIFICATION`,
+재전송은 최초 발급 또는 마지막 재전송 요청 후 60초가 지나야 가능하며, 이르면 `409 AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON`이다.
+SMTP 수락을 확인하고 새 번호가 적용됐을 때만 기존 발급 정보를 교체하고 실패 횟수를 초기화한다. 만료는 `400 AUTH_EXPIRED_EMAIL_VERIFICATION`,
 코드 불일치는 `400 AUTH_INVALID_EMAIL_VERIFICATION`이다. 흐름은 [인증 문서](../src/main/java/art/yesulin/auth/docs/README.md)를 따른다.
 전환 전 발급된 링크는 기존 만료까지 GET으로 호환하며 같은 회원의 기존 세션만 갱신한다. 새 코드 발급 정보는
 GET 링크로 검증할 수 없다. 신규 메일에는 URL이나 `redirectUri`를 넣지 않는다.
 가입이 커밋된 뒤 최초 메일 요청이 실패해도 가입은 201로 응답한다. 미인증 계정으로 로그인한 뒤 재전송할 수 있으며,
-재전송 발송 실패는 `502 AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED`다. DB에 이미 발급된 인증번호의 재발급 제한은 유지한다.
+재전송 발송 거절 또는 발송 결과 타임아웃은 `502 AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED`다. 기존 인증번호와 만료 시각,
+오입력 횟수는 유지하며, 실패한 재전송 요청도 60초 간격에 포함한다. 타임아웃은 발송 여부 미확인으로 안내한다.
 메일 전송 요청 성공이 수신함 도착을 보장하지는 않는다.
 
 비밀번호 재설정 메일 요청은 계정 존재 여부를 노출하지 않고 항상 204를 반환한다. 기획사/제작사 이메일 계정에만 5분
@@ -362,11 +364,12 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/public/audition-posts` | 공개 | `page`(0부터, 기본 0), `size`(1~48, 기본 12), `includeClosed`(기본 false), `category`(선택: 연극·퍼포먼스·뮤지컬·단원·기획사), `sort`(`latest` 기본 / `deadline`) query | `200 PublicAuditionPostPageResult(posts, page, size, totalPages, totalElements, openCount, allCount)` |
+| GET | `/api/v1/public/audition-posts` | 공개 | `page`(0부터, 기본 0), `size`(1~48, 기본 12), `includeClosed`(기본 false), `category`(선택: 연극·퍼포먼스·뮤지컬·단원·기획사), `sort`(`latest` 기본 / `deadline` / `popular`) query | `200 PublicAuditionPostPageResult(posts, page, size, totalPages, totalElements, openCount, allCount)` |
 | GET | `/api/v1/public/audition-posts/{postId}` | 공개 | 없음 | `200 PublicAuditionPostResult`, 공개 중이 아니면 `302 Location: {원문 주소}`, 원문 없는 공고는 `404` |
-| POST | `/api/v1/public/audition-posts/{postId}/views` | 공개 | 없음 | `204`, 공개 중이 아니거나 없는 공고는 `404` |
+| GET | `/api/v1/public/audition-posts/{postId}/recommendations` | 공개 | 없음 | `200 PublicAuditionPostRecommendations`, 비공개·없는 공고는 `404` |
+| POST | `/api/v1/public/audition-posts/{postId}/views` | 공개(CSRF 필요) | 선택 쿼리 `src=kakao` | `204`, 공개 중이 아니거나 없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/redirects` | 공개 | 없음 | `204`, 공개 중·없는 공고는 `404` |
-| GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`(선택) query | `200 AdminAuditionPostsResponse(posts)` |
+| GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`, `createdVia`(각각 선택) query | `200 AdminAuditionPostsResponse(posts)` |
 | POST | `/api/v1/admin/audition-posts` | Admin | `WriteAuditionPostRequest(category, title, pay, deadlineText, authorName, bodyHtml?, tags, attachmentUrls)` | `201 AdminAuditionPostResult` |
 | POST | `/api/v1/admin/audition-posts/uploads` | Admin | `PrepareAuditionPostUploadRequest(kind: IMAGE/ATTACHMENT, filename, contentType?, size)` | `201 AuditionPostUploadResult(url, method, headers, expiresAt, publicUrl)` |
 | POST | `/api/v1/admin/audition-posts/otr-imports` | Admin | `ImportOtrAuditionPostRequest(otrId, overwriteEdited?)` | 처음이면 `201`, 다시 가져오면 `200 AuditionPostImportResult` |
@@ -394,6 +397,7 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 `sort=deadline`은 한국 날짜 기준 오늘을 포함한 모집 중 날짜 공고를 마감일 오름차순으로 먼저 보여 준다.
 날짜가 없는 상시 공고가 다음이며, `includeClosed=true`로 포함한 지난 마감 공고는 마지막에 최근 마감일부터 보여 준다.
 같은 마감일·날짜 없는 공고끼리는 원문 작성 시각 최신순, 같은 작성 시각은 ID 내림차순이다.
+`sort=popular`는 실제 누적 조회수 내림차순이며 동점이면 원문 작성 시각 최신순, 같은 작성 시각이면 ID 내림차순이다. 누적 조회수는 DB에 반영된 값을 사용한다.
 정렬과 분야·모집 상태 필터를 전체 공고에 적용한 뒤 페이지를 나눈다.
 기본은 모집 중(마감일이 없거나 한국 날짜로 오늘 이후)인 공고만 세고, `includeClosed=true`면 마감된 공고도 포함한다.
 `category`는 선택 사항이며 연극·퍼포먼스·뮤지컬·단원·기획사 중 하나다. 앞뒤 공백을 제거하고 비교한다.
@@ -415,11 +419,18 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 DB에서 1을 더하고 다시 가져와도 유지한다.
 page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_REQUEST`다.
 
-오픈채팅방 링크 방문은 상세 GET·메타데이터 조회가 아니라 공유용 출처 표시를 읽은 브라우저의 `openchat-visits` POST로만
-늘린다. 브라우저가 공고별 집계 표시를 저장해 중복 전송을 줄이며, 서버에는 방문자 ID·쿠키 값·개별 방문 이력을 저장하지 않는다.
-공고/알림 행의 `openchat_visit_count`만 늘리므로 서버에서 같은 브라우저인지 재검증하지 않는다. 조회수와 같이 메모리에 모았다가
-3초마다 더하므로 관리자 통계에 최대 3초 늦게 반영되고, 그사이 방문을 셀 수 없게 된 공고의 증가분은 버린다.
-관리자 로그인 상태면 증가 없이 `204`다. 일반 공고 POST는 공개 상세 또는 원문 이동이 가능한 공고만 허용하고 나머지는
+추천 응답은 `{ popular, deadline, category }`다. 카드는 `id, category, title, deadline, deadlineText, thumbnailUrl`을 반환한다.
+두 배열은 최대 인기 5개, 마감 임박 3개다. 추천은 공개·모집 중 공고에서 현재 공고를 제외하고, 마감 임박은 날짜가 있는
+후보만 마감일 순서로 반환하며 인기 영역에 들어간 공고를 뺀다. 마감 상세에서 같은 분야의 모집 공고가 추천에 있으면
+`category`로 분야를 준다. 그 외에는 `null`이다. 조회수를 증가시키지 않는다.
+
+공개 공고를 해당 탭에서 처음 열고 브라우저에서도 첫 오픈채팅 유입이면 `POST /views?src=kakao` 한 번으로
+조회수와 유입 수를 각각 1씩 올린다. 서버가 이 쿼리를 처리하면 `X-Audition-View-Source: kakao` 응답 헤더를 보낸다.
+구버전 서버에서 헤더가 빠지면 프론트가 유입 전용 POST를 추가로 한 번 보낸다. 출처가 없거나 다른 값이거나 관리자 로그인 상태이면 조회수만 올린다.
+공고별 두 증가량은 3초마다 한 UPDATE로 더한다. 반영 전에 숨긴 공고는 원문 주소가 있을 때 유입 수만 반영한다.
+같은 탭에서 이미 조회한 공고를 처음 알림으로 열거나 원문으로 이동할 때는 유입만 기록하는 `openchat-visits` POST를 쓴다.
+기존 클라이언트의 별도 POST도 지원한다. 브라우저가 공고별 유입 표시를 관리하며 서버에서 방문자 정보나 방문 이력을 저장하지 않는다.
+유입 전용 POST는 관리자 로그인 상태면 증가 없이 `204`다. 일반 공고의 유입 전용 POST는 공개 상세 또는 원문 이동이 가능한 공고만 허용하고 나머지는
 `404 AUDITION_POST_NOT_FOUND`다. OTR POST는 숫자 1~30자 원문 번호이며 해당 OTR 알림이 없으면 같은 404다.
 형식 오류는 `400 INVALID_REQUEST`다. GET·미리보기는 이 숫자를 늘리지 않는다.
 관리자 조회는 `startDate`·`endDate`(`YYYY-MM-DD`)를 함께 지정하면 한국 시간의 원문 게시일(`source_posted_at`)로
@@ -443,7 +454,7 @@ page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_R
 분류가 연극·퍼포먼스·뮤지컬·단원·기획사가 아니면 파일을 받기 전에 `409 AUDITION_POST_CATEGORY_NOT_SUPPORTED`로 거절한다.
 가져온 공고는 자동·직접 모두 `PENDING`으로 만들고, 다시 가져오면 공개 상태를 유지한다. 상태 변경은 `PUBLISHED`와 `HIDDEN`만
 받으며, 공개하거나 내린 공고를 `PENDING`으로 되돌리면 `400 AUDITION_POST_INVALID_INPUT`이다.
-운영 목록은 최근 가져온 200건을 상태와 관계없이 출처·원문 번호·원문 주소, 처음 만든 경로 `createdVia`
+운영 목록은 최근 가져온 200건을 상태와 관계없이 페이 `pay`(미기재 시 빈 문자열), 출처·원문 번호·원문 주소, 처음 만든 경로 `createdVia`
 (`AUTO_IMPORT`, `ADMIN_IMPORT`, `ADMIN_WRITE`, `PRODUCER_WRITE`. 다시 가져오거나 고쳐도 바뀌지 않음),
 조회수 `viewCount`와 원문 이동 수 `redirectCount`, 마지막으로 직접 고친 시각 `editedAt`(없으면 null), 연결된 기획사
 `ownerId`·`ownerName`(없으면 null, 기획사 정보가 없어졌으면 이름만 null), 연결된 공연사 `companyId`(없으면 null)과 함께 반환한다.
@@ -474,7 +485,8 @@ page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_R
 지운다. 덮어쓰면 수정 표시가 지워진다. 자동 가져오기는 이미 있는 번호를 건너뛰므로 고친 내용을 덮어쓰지 않는다.
 수정과 다시 가져오기는 공고 행을 잠그고 순서대로 처리한다. 나중에 저장한 요청은 앞 요청이 뺀 파일을 이 공고의 파일로 보지 않는다.
 
-운영 목록에 `ownerId`를 주면 그 기획사에 연결된 공고만 최근 200건 준다.
+운영 목록은 `ownerId`로 연결된 기획사를, `createdVia`로 처음 만든 경로를 거른 뒤 최근 200건을 준다.
+두 조건을 함께 적용할 수 있다. 관리자 검색의 ‘공연사 직접 등록’은 `createdVia=PRODUCER_WRITE`를 사용한다.
 
 OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`getUserMenu('회원 번호','공고 번호',…)`)에서 회원 번호를 읽어
 `sourceAuthorId`로 저장한다. 공고 번호가 맞지 않거나 링크가 없으면 비운다. `author-links` POST는 그 OTR 회원 번호를 기획사에
@@ -491,9 +503,12 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 `unlinkedAuthors`는 기획사가 없는 원문 공고를 작성자별로 묶은 `source`, `sourceAuthorId`(번호가 없으면 null이고 닉네임으로만 묶음),
 `authorName`, `postCount`, `latestCreatedAt`를 공고가 많은 순서로 100명까지 담고, 자동 연결이 있는 작성자는 뺀다.
 
-공고 알림 오픈채팅방 인원: 공개 목록·상세·공연사 공고 목록의 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
-마지막으로 적은 공고 알림 카카오톡 오픈채팅방 인원이다. 프론트 공개 화면은 이 인원으로 알림을 보고 공고를 확인했을 인원을 추정해
-실제 조회수와 큰 값을 보여 준다. 처음 적기 전에 올라왔거나 `postedAt`이 null인 공고는 기록 전 인원 109명이다.
+공개 목록·상세·공연사 공고 목록과 기획사 내 공고 목록의 공개 공고에서 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
+마지막으로 적은 공고 알림 카카오톡 오픈채팅방 인원이다. 인기순 목록과 홈 ‘많이 본 공고’의 순위 및 조회수에는 `viewCount`만 쓴다.
+그 외 공개 공고 카드와 상세, 기획사 내 공고 목록의 공개 중인 공고에는 오픈채팅방 확인 추정치와 실제 조회수 중 큰 값을 보여 준다.
+응답의 `viewCount`는 항상 실제 조회수다. 처음 적기 전에 올라왔거나 `postedAt`이 null인 공고는 기록 전 인원 109명이다.
+기획사 내 공고 목록에서 인원 이력 조회에 실패하면 `alertChatMembers`는 0이며 실측 조회수만 표시한다. 기획사의 올리기·수정
+응답과 검토 전·숨김 공고에도 추정치를 사용하지 않으므로 이 값은 0이다. 이력 장애는 공고 저장에 영향을 주지 않는다.
 `alert-chat-members` POST는 지금 인원(1~10,000)을 요청 시각으로 적고, 그 시각부터 올라오는 공고에만 적용한다. 이미 올라온 공고의
 인원은 바뀌지 않으며 기록은 고치거나 지우지 않는다. 범위 밖이거나 빠진 값은 `400 INVALID_REQUEST`다. 응답과 GET의
 `currentMemberCount`는 지금 적용하는 인원(기록이 없으면 109), `initialMemberCount`는 기록 전 인원, `history(id, memberCount, recordedAt)`는
@@ -506,9 +521,10 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 검토 전인 공연사도 연결할 수 있고 같은 공연사로 다시 보내면 기록하지 않는다. `AUDITION_POST_COMPANY_CHANGED`로 남긴다.
 
 기획사 API는 자기가 올렸거나 운영자가 연결한 공고만 다룬다. 다른 기획사의 공고는 없는 공고처럼 `404 AUDITION_POST_NOT_FOUND`다.
-목록 `ProducerAuditionPostResult`는 `id`, `category`, `title`, `deadlineText`, `closed`, `status`, `viewCount`, `createdAt`,
-`updatedAt`을 최근 순 200건까지 담고, 검토 전·내린 공고도 포함한다. 올리기는 바로 `PUBLISHED`로 만들고 작성자를 기획사 이름으로
-정한다. 요청에 작성자는 없다. 고치기는 작성자와 공개 상태를 바꾸지 않는다. 본문·첨부 규칙과 업로드는 운영자와 같고, 저장할 때
+목록 항목과 올리기·수정 응답 `ProducerAuditionPostResult`는 `id`, `category`, `title`, `deadlineText`, `closed`, `status`, `viewCount`,
+`postedAt`, `alertChatMembers`, `createdAt`, `updatedAt`을 담는다. 목록은 검토 전·내린 공고도 포함해 최근 순 200건까지 반환한다.
+올리기는 바로 `PUBLISHED`로 만들고 작성자를 기획사 이름으로 정한다. 요청에 작성자는 없다.
+고치기는 작성자와 공개 상태를 바꾸지 않는다. 본문·첨부 규칙과 업로드는 운영자와 같고, 저장할 때
 그 기획사가 올린 업로드만 확정한다. 올리기와 바뀐 항목이 있는 고치기는 커밋 뒤 공고 알림 Slack 채널로 알린다
 (`YESULIN_SLACK_WEBHOOK_URL`, 없으면 로그만 남긴다). 알림 실패는 저장 결과에 영향을 주지 않는다.
 
@@ -1331,8 +1347,9 @@ submission ID와 변경할 status·memo·note 중 하나 이상을 요구한다.
 같은 항목을 다시 제출하면 기존 작업의 상태를 돌려주고, `retryFailed: true`는 `FAILED`만 다시 예약한다.
 
 관리자 메일 재전송은 CSRF 검증을 거친 뒤 `PENDING` 기획사/제작사의 등록 주소에 새 코드를 보낸다.
-대상이 없거나 상태·유형이 다르면 `400 AUTH_INVALID_EMAIL_VERIFICATION`, 발급 후 60초 이내면
+대상이 없거나 상태·유형이 다르면 `400 AUTH_INVALID_EMAIL_VERIFICATION`, 최초 발급 또는 마지막 재전송 요청 후 60초 이내면
 `409 AUTH_EMAIL_VERIFICATION_RESEND_TOO_SOON`, 발송 실패는 `502 AUTH_EMAIL_VERIFICATION_DELIVERY_FAILED`다.
+본인 재전송과 간격을 공유하며, 발송 거절·타임아웃 시 이전 번호와 만료 시각을 유지한다.
 유효한 대기 계정에 대한 관리자 요청은 애플리케이션 로그의 `ADMIN_VERIFICATION_RESEND_REQUESTED`로 남는다.
 
 `AdminOverview`는 회원·공연·공고·지원서, OTR 공고·지원서, 무료 공연·확정 예매 매수 집계와 최근 7일 신규 수만 담고
@@ -1371,6 +1388,7 @@ submission ID와 변경할 status·memo·note 중 하나 이상을 요구한다.
 비밀번호가 틀리면 전체 요청을 거부하고 어떤 파일도 삭제하지 않는다. 파일별 실패는 다른 파일의 처리를 막지 않는다.
 S3 삭제 실패 시 `DELETING` 상태가 남으며 같은 파일 ID로 재시도할 수 있다. 완료된 단건 삭제 재요청은 `204`다.
 
+`AdminProducersResponse`의 `auditionCount`는 각 가입 회원에 연결된 현재 공고의 수다. 공개 상태와 작성 경로에 관계없이 `ownerId`로 집계한다.
 기획사 목록은 이메일 미인증(`PENDING`) 계정을 앞에 두고 최근 가입 순으로 정렬한다. 공고 목록은 최근 생성 순으로 전체를 반환한다.
 무료 공연 목록은 최근 생성 순으로 전체를 반환한다. 각 공연은 `showId`, `title`, `status`, `companyName`(계정 기획사명),
 `hostName`(공연에 따로 적은 주최 이름, 없으면 빈 문자열이며 관객에게는 `companyName`이 보임),

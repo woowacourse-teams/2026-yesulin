@@ -24,7 +24,95 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+describe("이메일 서명 홈 도착", () => {
+  const url = "/?utm_source=gmail&utm_medium=email&utm_campaign=signature";
+
+  it("서명 링크 도착은 이동·동시 초기화·재조회에도 한 번만 기록한다", async () => {
+    window.history.replaceState(null, "", url + "&private=secret");
+    localStorage.setItem("yesulin:analytics-internal:v1", "true");
+    const { startProductAnalytics, refreshProductContext } = await import("./product-analytics");
+    const first = startProductAnalytics();
+    window.history.replaceState(null, "", "/auditions");
+    await Promise.all([first, startProductAnalytics()]);
+    refreshProductContext();
+    await startProductAnalytics();
+    const properties = {
+      acquisition_channel: "other_tagged", attribution_version: 1,
+      environment: "development", internal: true, actor: "anonymous", test_object: false, schema_version: 1,
+    };
+    expect(sdk.capture.mock.calls).toEqual([["email_signature_landed", properties]]);
+    const beforeSend = init.mock.calls[0][1].before_send;
+    const result = beforeSend({ event: "email_signature_landed", properties: {
+      ...properties, $current_url: url, $referrer: "private", utm_source: "gmail", utm_content: "secret",
+    } });
+    expect(result.properties).toEqual(properties);
+  });
+
+  it.each([
+    "/posts/1" + url.slice(1), url.replace("gmail", "other"), url.replace("email", "newsletter"),
+    url.replace("signature", "newsletter"), url.replace("&utm_campaign=signature", ""),
+    url + "&utm_campaign=other", url + "&utm_source=gmail", url + "&src=kakao_openchat",
+  ])("서명과 다른 주소 %s는 제외한다", async path => {
+    window.history.replaceState(null, "", path);
+    const { startProductAnalytics } = await import("./product-analytics");
+    expect(await startProductAnalytics()).toBe(true);
+    expect(sdk.capture).not.toHaveBeenCalled();
+  });
+
+  it("컨텍스트 실패 후 주소가 바뀌어도 재시도에 성공하면 한 번 기록한다", async () => {
+    window.history.replaceState(null, "", url);
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const { startProductAnalytics } = await import("./product-analytics");
+    const ready = startProductAnalytics();
+    window.history.replaceState(null, "", "/auditions");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await ready).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sdk.capture).toHaveBeenCalledExactlyOnceWith("email_signature_landed", expect.objectContaining({ internal: false }));
+  });
+
+  it("분석 거부와 환경 불일치에서는 초기화하지 않고 거부 시 대기도 취소한다", async () => {
+    window.history.replaceState(null, "", url);
+    const { startProductAnalytics, resetProductAnalytics } = await import("./product-analytics");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENV", "production");
+    expect(await startProductAnalytics()).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_ENV", "development");
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    expect(await startProductAnalytics()).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    localStorage.removeItem("yesulin:analytics-consent:v1");
+    const pending = startProductAnalytics();
+    resetProductAnalytics();
+    expect(await pending).toBe(false);
+    expect(await startProductAnalytics()).toBe(true);
+    expect(sdk.capture).not.toHaveBeenCalled();
+  });
+});
+
 describe("PostHog 수집 경계", () => {
+  it("전체 방문 이벤트는 관리자와 분석 거부를 제외하고 주소를 보내지 않는다", async () => {
+    const { captureSiteVisit, startProductAnalytics } = await import("./product-analytics");
+    window.history.replaceState(null, "", "/community?src=kakao_openchat&private=secret");
+    expect(await startProductAnalytics()).toBe(true);
+    expect(captureSiteVisit()).toBe(true);
+    const properties = {
+      environment: "development", internal: false, actor: "anonymous", test_object: false, schema_version: 1,
+    };
+    expect(sdk.capture.mock.calls).toEqual([["site_visited", properties]]);
+    const clean = init.mock.calls[0][1].before_send({ event: "site_visited", properties: {
+      ...properties, $pathname: "/community", $current_url: window.location.href, $title: "private",
+    } });
+    expect(clean.properties).toEqual(properties);
+
+    window.history.replaceState(null, "", "/admin/posts");
+    expect(captureSiteVisit()).toBe(false);
+    window.history.replaceState(null, "", "/");
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    expect(captureSiteVisit()).toBe(false);
+    expect(sdk.capture).toHaveBeenCalledTimes(1);
+  });
+
   it("커뮤니티 카톡 유입은 환경·내부 구분만 적용하며 분석 거부를 존중한다", async () => {
     window.history.replaceState(null, "", "/community/7?src=kakao_openchat");
     localStorage.setItem("yesulin:analytics-internal:v1", "true");
@@ -224,8 +312,8 @@ describe("PostHog 수집 경계", () => {
     expect(await trackProductEvent("review_original_pdf_clicked", properties)).toBe(false);
     expect(sdk.capture).toHaveBeenCalledTimes(2);
   });
-  it("초기화 중 주소에서 src가 지워져도 오픈채팅 출처를 보존한다", async () => {
-    window.history.replaceState(null, "", "/posts/10?src=kakao_openchat");
+  it.each(["kakao_openchat", "kakao"])("초기화 중 주소에서 src=%s가 지워져도 오픈채팅 출처를 보존한다", async (src) => {
+    window.history.replaceState(null, "", `/posts/10?src=${src}`);
     const { trackPostView } = await import("./product-analytics");
     const sending = trackPostView(10, "direct-view");
     window.history.replaceState(null, "", "/posts/10");
@@ -329,5 +417,66 @@ describe("PostHog 수집 경계", () => {
     const { trackProductEvent } = await import("./product-analytics");
     await trackProductEvent("audition_post_viewed", { post_id: "10" });
     expect(sdk.capture.mock.calls[0][1]).toMatchObject({ internal: true, test_object: true, environment: "development", acquisition_channel: "direct_unknown", attribution_version: 1 });
+  });
+});
+
+describe("공고 추천 성과", () => {
+  const item = {
+    post_id: "7", post_status: "closed", recommended_post_id: "10",
+    recommendation_section: "deadline", recommendation_placement: "desktop_sidebar",
+    recommendation_view_id: "view-1", recommendation_rank: 2,
+  } as const;
+
+  it("노출을 중복 제거하고 올바른 상세 도착 및 지원 양식을 같은 클릭에 연결한다", async () => {
+    const analytics = await import("./product-analytics");
+    await analytics.trackRecommendationImpression(item);
+    analytics.trackRecommendationClick(item, true);
+
+    window.history.replaceState(null, "", "/posts/10?recommendation=deadline");
+    const arrival = analytics.takeRecommendationArrival(10);
+    expect(arrival).toBeDefined();
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+    await analytics.trackRecommendationArrival(arrival!, 2);
+    await analytics.trackRecommendationArrival(arrival!, 2);
+    await analytics.trackAttachment(10, 1, arrival);
+    await analytics.trackAttachment(10, 0, arrival);
+
+    const impressions = sdk.capture.mock.calls.filter(([name]) => name === "audition_recommendation_impression");
+    const clicked = sdk.capture.mock.calls.find(([name]) => name === "audition_recommendation_clicked")?.[1];
+    const landed = sdk.capture.mock.calls.filter(([name]) => name === "audition_recommendation_landed");
+    expect(impressions).toHaveLength(1);
+    expect(landed).toHaveLength(1);
+    expect(landed[0][1]).toMatchObject({ ...item, recommendation_click_id: clicked.recommendation_click_id, has_application_form: true });
+    expect(sdk.capture.mock.calls.filter(([name]) => name === "audition_recommendation_application_clicked")).toEqual([
+      ["audition_recommendation_application_clicked", expect.objectContaining({ recommendation_click_id: clicked.recommendation_click_id })],
+    ]);
+  });
+
+  it("잘못된 영역으로 들어오면 도착 기회를 소비하고 실제 새 탭 클릭도 후속 도달로 연결하지 않는다", async () => {
+    const analytics = await import("./product-analytics");
+    analytics.trackRecommendationClick(item, true);
+    window.history.replaceState(null, "", "/posts/10?recommendation=popular");
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+    window.history.replaceState(null, "", "/posts/10?recommendation=deadline");
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+    analytics.trackRecommendationClick(item, false);
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+  });
+
+  it("테스트 대상 공고를 제외할 수 있고 분석 거부 후에는 도착과 첨부를 전송하지 않는다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({
+      enabled: true, internal: false, actor: "anonymous", testObjects: ["post_id:10"], formAttachments: { "10": [0] },
+    }) })));
+    const analytics = await import("./product-analytics");
+    await analytics.trackRecommendationImpression(item);
+    expect(sdk.capture).toHaveBeenCalledWith("audition_recommendation_impression", expect.objectContaining({ test_object: true }));
+    analytics.trackRecommendationClick(item, true);
+    window.history.replaceState(null, "", "/posts/10?recommendation=deadline");
+    const arrival = analytics.takeRecommendationArrival(10)!;
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    analytics.resetProductAnalytics();
+    await analytics.trackRecommendationArrival(arrival, 1);
+    await analytics.trackAttachment(10, 0, arrival);
+    expect(sdk.capture.mock.calls.map(([name]) => name)).toEqual(["audition_recommendation_impression"]);
   });
 });

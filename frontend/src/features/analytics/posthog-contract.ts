@@ -13,7 +13,17 @@ export function reviewDocumentFormat(extension: unknown) {
 }
 
 /** PostHog에만 쓰는 계약. GA dataLayer에는 식별자를 전달하지 않는다. */
+export type RecommendationSection = "popular" | "deadline";
+export type RecommendationPlacement = "desktop_sidebar" | "mobile_top" | "mobile_bottom";
+
 export type ProductProperties = {
+  recommendation_section?: RecommendationSection;
+  recommendation_placement?: RecommendationPlacement;
+  recommendation_rank?: number;
+  recommendation_view_id?: string;
+  recommendation_click_id?: string;
+  recommended_post_id?: string;
+  post_status?: "open" | "closed";
   banner_id?: "audition-alert" | "producer-partnership";
   document_format?: typeof REVIEW_DOCUMENT_FORMATS[number];
   preview_status?: typeof REVIEW_PREVIEW_STATUSES[number];
@@ -62,6 +72,9 @@ export type ProductProperties = {
 };
 
 export const PRODUCT_EVENTS = [
+  "site_visited",
+  "audition_recommendation_impression", "audition_recommendation_clicked",
+  "audition_recommendation_landed", "audition_recommendation_application_clicked", "email_signature_landed",
   "review_basic_action", "review_original_pdf_clicked", "review_document_preview_observed", "review_document_original_download_requested",
   "review_progress_v2", "review_save_attempted", "review_save_result", "pdf_processing_observed",
   "audition_post_viewed", "openchat_landed", "instagram_profile_landed", "another_post_viewed", "attachment_download_clicked",
@@ -95,7 +108,8 @@ export function environmentMatchesHost(environment: string | undefined, hostname
 }
 
 const PROPERTY_KEYS = new Set<keyof ProductProperties>([
-  "banner_id",
+  "recommendation_section", "recommendation_placement", "recommendation_rank", "recommendation_view_id",
+  "recommendation_click_id", "recommended_post_id", "post_status", "banner_id",
   "document_format", "preview_status", "pdf_open_source", "review_action", "input_method", "review_view",
   "metric_version", "pending_count", "held_count", "final_count", "save_kind", "processing_stage",
   "post_id", "show_id", "review_id", "item_id", "operation_id", "attachment_index", "attachment_kind",
@@ -123,6 +137,7 @@ export function safeProductProperties(properties: ProductProperties): ProductPro
 }
 
 export function isTestObject(properties: ProductProperties, objects: readonly string[]) {
+  if (properties.recommended_post_id && objects.includes(`post_id:${properties.recommended_post_id}`)) return true;
   return (["post_id", "show_id", "review_id"] as const).some(key =>
     properties[key] !== undefined && objects.includes(`${key}:${properties[key]}`));
 }

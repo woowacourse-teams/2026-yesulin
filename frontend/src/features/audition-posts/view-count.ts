@@ -1,3 +1,4 @@
+import type { ProducerAuditionPost } from "./producer-api";
 import type { AuditionPostSummary } from "./types";
 
 /** 알림을 받은 오픈채팅방 인원 중 공고마다 20~35%가 확인한다. */
@@ -44,13 +45,18 @@ export function alertReaderCount(postId: number, postedAt: string | null, member
 
 /**
  * 공개 화면의 조회수. 실제 조회수와 오픈채팅 알림 확인 추정치 중 큰 값이다. 링크로 들어온 사람은 이미 실제 조회수에
- * 있으므로 더하지 않고, 실제 조회수가 추정치를 넘으면 실제 값만 남는다. 운영자·기획사 화면은 실제 값을 그대로 쓴다.
+ * 있으므로 더하지 않고, 실제 조회수가 추정치를 넘으면 실제 값만 남는다. 운영자 화면은 실제 값을 그대로 쓴다.
  */
 export function publicViewCount(
   post: Pick<AuditionPostSummary, "id" | "viewCount" | "postedAt" | "alertChatMembers">,
   now: number,
 ): number {
   return Math.max(post.viewCount, alertReaderCount(post.id, post.postedAt, post.alertChatMembers, now));
+}
+
+export function producerViewCount(post: ProducerAuditionPost, now: number): number {
+  if (post.status !== "PUBLISHED") return post.viewCount;
+  return publicViewCount(post, now);
 }
 
 /** 조회수 추정치를 계산할 시각. 서버 렌더링과 브라우저가 대부분 같은 값을 쓰도록 10분 단위로 자른다. */

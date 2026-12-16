@@ -4,16 +4,24 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import art.yesulin.auditionpost.application.AuditionPostEditResult.Attachment;
 import art.yesulin.auditionpost.application.AuditionPostImportServiceTest.FakeSource;
 import art.yesulin.auditionpost.domain.AuditionPost;
+import art.yesulin.auditionpost.domain.AuditionPostContent;
 import art.yesulin.auditionpost.domain.AuditionPostCreation;
 import art.yesulin.auditionpost.domain.AuditionPostErrorCode;
 import art.yesulin.auditionpost.domain.AuditionPostFileKind;
 import art.yesulin.auditionpost.domain.AuditionPostRepository;
 import art.yesulin.auditionpost.domain.AuditionPostStatus;
+import art.yesulin.auditionpost.domain.alertchat.AlertChatMemberCount;
+import art.yesulin.auditionpost.domain.alertchat.AlertChatMemberCountRepository;
 import art.yesulin.auditionpost.domain.upload.AuditionPostUploadRepository;
+import art.yesulin.auditionpost.presentation.scheduler.counter.AuditionPostCountFlusher;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
@@ -22,6 +30,7 @@ import art.yesulin.producer.domain.Producer;
 import art.yesulin.producer.domain.ProducerRepository;
 import art.yesulin.support.FakeObjectStorage;
 import art.yesulin.support.ObjectStorageTestConfiguration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -29,25 +38,31 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:audition-post-import;MODE=MySQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:audition-post-owner-write;MODE=MySQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.flyway.enabled=false"
 })
 @Import({ObjectStorageTestConfiguration.class, AuditionPostImportServiceTest.FakeSourceConfiguration.class})
 @RecordApplicationEvents
+@MockitoBean(types = AuditionPostCountFlusher.class)
 class AuditionPostOwnerWriteTest {
 
     private static final long ADMIN_ID = 1L;
@@ -62,6 +77,9 @@ class AuditionPostOwnerWriteTest {
     private AuditionPostService auditionPostService;
 
     @Autowired
+    private AuditionPostViewCountService viewCounts;
+
+    @Autowired
     private AuditionPostImportService importService;
 
     @Autowired
@@ -69,6 +87,9 @@ class AuditionPostOwnerWriteTest {
 
     @Autowired
     private AuditionPostRepository repository;
+
+    @MockitoSpyBean
+    private AlertChatMemberCountRepository memberCounts;
 
     @Autowired
     private AuditionPostUploadRepository uploadRepository;
@@ -125,6 +146,88 @@ class AuditionPostOwnerWriteTest {
         AdminAuditionPostResult listed = auditionPostService.findAllForAdmin(null).getFirst();
         assertEquals(COMPANY, listed.ownerName());
         assertEquals(AuditionPostCreation.PRODUCER_WRITE, listed.createdVia());
+    }
+
+    @Test
+    @Transactional
+    void producerAndPublicViewsUseTheSameOriginalPostingTimeAndChatMembers() {
+        Instant postedAt = Instant.parse("2026-10-04T01:16:00Z");
+        memberCounts.save(new AlertChatMemberCount(150, ADMIN_ID, postedAt));
+        memberCounts.save(new AlertChatMemberCount(200, ADMIN_ID, postedAt.plusSeconds(1)));
+        source.post("<p>원문</p>", List.of(), List.of());
+        long id = importService.importPost(ADMIN_ID, "22397").post().id();
+        writeService.changeOwner(ADMIN_ID, id, PRODUCER_ID);
+        auditionPostService.changeStatus(ADMIN_ID, id, AuditionPostStatus.PUBLISHED);
+        viewCounts.record(id, false);
+        assertEquals(1, viewCounts.pendingCount(id));
+        viewCounts.flush();
+        assertEquals(0, viewCounts.pendingCount(id));
+
+        var edited = writeService.editOwned(PRODUCER_ID, id, command("수정 공고", null, List.of()));
+        var owned = writeService.findOwned(PRODUCER_ID).getFirst();
+        assertEquals(postedAt, edited.postedAt());
+        assertEquals(0, edited.alertChatMembers());
+        assertEquals(150, owned.alertChatMembers());
+
+        var detail = ((PublicAuditionPostView.Published) auditionPostService.findPublicPost(id)).post();
+        assertEquals(detail.postedAt(), owned.postedAt());
+        assertEquals(detail.alertChatMembers(), owned.alertChatMembers());
+        assertEquals(1, owned.viewCount());
+        assertEquals(1, auditionPostService.findAllForAdmin(PRODUCER_ID).getFirst().viewCount());
+    }
+
+    @Test
+    void savesWithoutHistoryAndUsesMeasuredViewsUntilHistoryRecovers() {
+        doThrow(new DataAccessResourceFailureException("history unavailable"))
+                .when(memberCounts).findAllByOrderByRecordedAtAscIdAsc();
+        var published = writeService.publishByOwner(PRODUCER_ID, command("공고", "", List.of()));
+        var edited = writeService.editOwned(PRODUCER_ID, published.id(), command("수정 공고", null, List.of()));
+        verify(memberCounts, never()).findAllByOrderByRecordedAtAscIdAsc();
+        assertEquals(0, published.alertChatMembers());
+        assertEquals(0, edited.alertChatMembers());
+        viewCounts.record(published.id(), false);
+        viewCounts.flush();
+
+        var fallback = writeService.findOwned(PRODUCER_ID).getFirst();
+        assertEquals("수정 공고", fallback.title());
+        assertEquals(1, fallback.viewCount());
+        assertEquals(0, fallback.alertChatMembers());
+        verify(memberCounts).findAllByOrderByRecordedAtAscIdAsc();
+
+        doReturn(List.of(new AlertChatMemberCount(150, ADMIN_ID, Instant.EPOCH)))
+                .when(memberCounts).findAllByOrderByRecordedAtAscIdAsc();
+        assertEquals(150, writeService.findOwned(PRODUCER_ID).getFirst().alertChatMembers());
+    }
+
+    @Test
+    void skipsHistoryForEmptyAndUnpublishedLists() {
+        assertTrue(writeService.findOwned(PRODUCER_ID).isEmpty());
+        long id = writeService.write(ADMIN_ID, command("공고", "", List.of())).id();
+        writeService.changeOwner(ADMIN_ID, id, PRODUCER_ID);
+
+        var pending = writeService.findOwned(PRODUCER_ID).getFirst();
+        assertEquals(AuditionPostStatus.PENDING, pending.status());
+        assertEquals(0, pending.alertChatMembers());
+        verify(memberCounts, never()).findAllByOrderByRecordedAtAscIdAsc();
+    }
+
+    @Test
+    void filtersProducerPostsBeforeApplyingTheAdminListLimit() {
+        long older = writeService.publishByOwner(PRODUCER_ID, command("이전 공고", "", List.of())).id();
+        final long other = writeService.publishByOwner(OTHER_PRODUCER_ID, command("다른 회원 공고", "", List.of())).id();
+        auditionPostService.changeStatus(ADMIN_ID, older, AuditionPostStatus.HIDDEN);
+        repository.saveAll(IntStream.range(0, 200).mapToObj(index -> AuditionPost.write(
+                new AuditionPostContent("뮤지컬", "운영자 공고 " + index, "", "상시", "", null, ""),
+                List.of(), List.of(), ADMIN_ID, Instant.EPOCH
+        )).toList());
+
+        var recent = auditionPostService.findAllForAdmin(null);
+        assertEquals(200, recent.size());
+        assertTrue(recent.stream().allMatch(post -> post.createdVia() == AuditionPostCreation.ADMIN_WRITE));
+        var producerPosts = auditionPostService.findAllForAdmin(null, AuditionPostCreation.PRODUCER_WRITE);
+        assertEquals(List.of(other, older), producerPosts.stream().map(AdminAuditionPostResult::id).toList());
+        var ownedPosts = auditionPostService.findAllForAdmin(PRODUCER_ID, AuditionPostCreation.PRODUCER_WRITE);
+        assertEquals(List.of(older), ownedPosts.stream().map(AdminAuditionPostResult::id).toList());
     }
 
     @Test
