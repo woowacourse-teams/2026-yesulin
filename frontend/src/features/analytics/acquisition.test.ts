@@ -13,6 +13,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("채널 분류와 방문 연결", () => {
   it.each([
+    ["posts/7?src=kakao", "", "openchat"],
+    ["community/7?src=kakao", "", "other_tagged"],
     ["?src=kakao_openchat", "https://www.google.com/search?q=private", "openchat"],
     ["?utm_source=instagram", "https://search.naver.com/", "instagram"],
     ["?utm_source=private@example.com", "", "other_tagged"],

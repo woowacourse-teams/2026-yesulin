@@ -3,8 +3,12 @@ export const REMINDER_CAMPAIGN_PARAM = "utm_campaign";
 export type ReminderTiming = "d0" | "d1";
 export type ReminderCampaign = `deadline_reminder_${string}_${ReminderTiming}`;
 
+export function isOpenChatSource(value: unknown) {
+  return value === OPENCHAT_SOURCE || value === "kakao";
+}
+
 export function readOpenChatReminder(src: unknown, campaign: unknown): ReminderCampaign | undefined {
-  if (src === OPENCHAT_SOURCE && isReminderCampaign(campaign)) return campaign;
+  if (isOpenChatSource(src) && isReminderCampaign(campaign)) return campaign;
 }
 
 export function isReminderCampaign(value: unknown): value is ReminderCampaign {

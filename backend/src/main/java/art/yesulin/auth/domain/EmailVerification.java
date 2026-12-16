@@ -51,10 +51,11 @@ public record EmailVerification(
     }
 
     public boolean canResendAt(Instant now) {
-        if (issuedAt == null) {
-            return true;
-        }
-        return !issuedAt.plus(RESEND_INTERVAL).isAfter(now);
+        return canResendAfter(issuedAt, now);
+    }
+
+    public static boolean canResendAfter(Instant previousRequestAt, Instant now) {
+        return previousRequestAt == null || !previousRequestAt.plus(RESEND_INTERVAL).isAfter(now);
     }
 
     public EmailVerification withFailedAttempts(int attempts) {

@@ -4,8 +4,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/features/actor-pages/server", () => ({ actorHandlesForSitemap: async () => [] }));
 
 import sitemap from "@/app/sitemap";
-import { auditionPostForServer, auditionPostIdsForSitemap, auditionPostPageForServer, recordAuditionPostRedirect } from "./server";
-import { auditionPostApiPaths } from "./types";
+import { generateMetadata as categoryMetadata } from "@/app/auditions/[category]/page";
+import { getPostRecommendations } from "./api";
+import { auditionRecommendationsEnabled, auditionPostListForPage, auditionPostForServer, auditionPostIdsForSitemap, auditionPostPageForServer, postRecommendationsForServer, recordAuditionPostRedirect } from "./server";
+import { auditionPostApiPaths, parseAuditionPostQuery } from "./types";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json" },
@@ -144,5 +146,87 @@ describe("공고 원문 이동 수 기록", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("timeout", "TimeoutError")));
 
     await expect(recordAuditionPostRedirect("123")).resolves.toBeUndefined();
+  });
+});
+
+describe("공고 상세 추천 조회", () => {
+  const card = { id: 8, category: "연극", title: "배우 모집", deadline: null, deadlineText: "상시", thumbnailUrl: null };
+
+  it("본문이나 공고 목록을 다시 읽지 않고 추천 API를 한 번만 요청한다", async () => {
+    const result = { popular: [card], deadline: [], category: "연극" };
+    const fetchMock = vi.fn().mockResolvedValue(json(result));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(postRecommendationsForServer(7)).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.example.com/api/v1/public/audition-posts/7/recommendations");
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it.each([
+    { popular: [], deadline: [], category: null },
+    { popular: [card], deadline: [{ ...card, id: 9, deadline: "2026-12-25" }], category: "연극" },
+  ])("정상 추천과 빈 결과를 서버와 브라우저에서 유지한다 %j", async result => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(result)));
+    await expect(postRecommendationsForServer(7)).resolves.toEqual(result);
+    await expect(getPostRecommendations(7)).resolves.toEqual(result);
+  });
+
+  it.each([
+    {},
+    { popular: [], category: null },
+    { popular: {}, deadline: [], category: null },
+    { popular: [null], deadline: [], category: null },
+    { popular: [], deadline: [{ id: 8 }], category: null },
+    { popular: [{ ...card, title: {} }], deadline: [], category: null },
+    { popular: [card], deadline: [], category: [] },
+  ])("형식이 잘못된 200 응답은 서버와 브라우저 모두 추천 없이 처리한다 %j", async result => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(result)));
+    await expect(postRecommendationsForServer(7)).resolves.toBeNull();
+    await expect(getPostRecommendations(7)).resolves.toBeNull();
+  });
+
+  it("이전 백엔드의 404나 제한 시간 초과는 추천 없이 처리한다", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({}, 404))
+      .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError")));
+    await expect(postRecommendationsForServer(7)).resolves.toBeNull();
+    await expect(postRecommendationsForServer(7)).resolves.toBeNull();
+  });
+});
+
+describe("인기순 배포 스위치", () => {
+  it("설정이 없으면 직접 입력한 인기순 주소도 기존 목록의 첫 페이지를 읽는다", async () => {
+    vi.stubEnv("AUDITION_RECOMMENDATIONS_ENABLED", "");
+    const fetchMock = vi.fn().mockResolvedValue(json(page([1])));
+    vi.stubGlobal("fetch", fetchMock);
+    const query = parseAuditionPostQuery({ sort: "popular", page: "3", closed: "1" }, auditionRecommendationsEnabled());
+    await expect(auditionPostListForPage({ ...query, category: "연극" })).resolves.toMatchObject({
+      popularEnabled: false, query: { page: 0, includeClosed: true, category: "연극" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0][0] as URL).searchParams.has("sort")).toBe(false);
+  });
+
+  it("인기순을 켰어도 이전 API가 400을 주면 해당 분야의 기존 목록과 정렬을 표시한다", async () => {
+    vi.stubEnv("AUDITION_RECOMMENDATIONS_ENABLED", "true");
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({}, 400)).mockResolvedValueOnce(json(page([1])));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await auditionPostListForPage({ page: 2, includeClosed: true, category: "연극", sort: "popular" });
+    expect(result).toMatchObject({ popularEnabled: false, query: { page: 0, includeClosed: true, category: "연극" } });
+    expect(result.query.sort).toBeUndefined();
+    expect(fetchMock.mock.calls.map(([url]) => (url as URL).searchParams.get("sort"))).toEqual(["popular", null]);
+  });
+
+  it("이전 API로 폴백할 때 분야별 canonical에도 최신 첫 페이지를 쓴다", async () => {
+    vi.stubEnv("AUDITION_RECOMMENDATIONS_ENABLED", "true");
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: URL) => {
+      if (url.searchParams.get("sort") === "popular") return Promise.resolve(json({}, 400));
+      return Promise.resolve(json(page([1])));
+    }));
+    const metadata = await categoryMetadata({
+      params: Promise.resolve({ category: "theater" }),
+      searchParams: Promise.resolve({ sort: "popular", page: "4", closed: "1" }),
+    });
+    expect(metadata.alternates?.canonical).toBe("/auditions/theater?closed=1");
+    expect(metadata.title).toBe("연극 오디션 공고 · 마감 포함");
   });
 });

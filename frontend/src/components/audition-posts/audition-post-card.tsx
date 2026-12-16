@@ -6,10 +6,12 @@ import { deadlineBadge, formatPostedDate } from "@/features/audition-posts/forma
 import { auditionPostRoutes, type AuditionPostSummary } from "@/features/audition-posts/types";
 import { publicViewCount } from "@/features/audition-posts/view-count";
 import { DeadlineChip } from "./audition-post-badges";
-import { NotebookPostCard } from "./notebook-post-card";
 
-export function AuditionPostCard({ post, today, now, notebook = false }: { readonly post: AuditionPostSummary; readonly today: string; readonly now: number; readonly notebook?: boolean }) {
-  if (notebook) return <NotebookPostCard post={post} today={today} now={now} />;
+export function AuditionPostCard({ post, today, now }: {
+  readonly post: AuditionPostSummary;
+  readonly today: string;
+  readonly now: number;
+}) {
   const badge = deadlineBadge(post, today);
   const postedDate = formatPostedDate(post.postedAt);
 

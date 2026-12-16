@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { rankByViews } from "@/components/home/home-post-rows";
 import type { AuditionPostPage } from "@/features/audition-posts/types";
 import { AuditionPostHome } from "./audition-post-home";
 import { AuditionPostList } from "./audition-post-list";
@@ -44,7 +45,7 @@ describe("메인과 오디션 전용 목록", () => {
     const posts = { ...data, posts: [{ ...data.posts[0], deadline: "2026-11-11" }] };
     const shows = [{
       id: "show-1", title: "경계 시각 공연", hostName: "공연사", genre: "PLAY", status: "OPEN",
-      posterUrl: null, venueName: "극장", nextSessionStartsAt: "2026-11-10T15:00:00Z", runningMinutes: 60,
+      posterUrl: "/images/landing/poster-100.jpg", venueName: "극장", nextSessionStartsAt: "2026-11-10T15:00:00Z", runningMinutes: 60,
     }] as const;
     const render = () => renderToStaticMarkup(
       <AuditionPostHome renderedAt={renderedAt} initialLatest={posts} initialDeadline={posts} initialShows={shows} />,
@@ -61,6 +62,23 @@ describe("메인과 오디션 전용 목록", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("홈 많이 본 공고의 순위와 표시 숫자는 알림방 인원에 관계없이 실제 조회수를 쓴다", () => {
+    const latest = { ...data, posts: [
+      { ...data.posts[0], viewCount: 0, alertChatMembers: 1000 },
+      { ...data.posts[1], viewCount: 29, alertChatMembers: 0 },
+    ] };
+    const html = renderToStaticMarkup(<AuditionPostHome renderedAt={renderedAt} initialLatest={latest} initialDeadline={data} initialShows={[]} />);
+    const ranking = html.split('aria-label="많이 본 공고 포스터 목록"')[1].split("</ul>")[0];
+    expect([...ranking.matchAll(/href="\/posts\/(\d+)"/g)].map(match => match[1])).toEqual(["2", "1"]);
+    expect([...ranking.matchAll(/조회 <span class="num">(\d+)<\/span>/g)].map(match => match[1])).toEqual(["29", "0"]);
+  });
+
+  it("홈 인기순은 분야를 거른 뒤 동점의 최신순을 유지하고 최대 10개만 고른다", () => {
+    const posts = [{ ...data.posts[0], category: "뮤지컬", viewCount: 100 }, ...data.posts.slice(1)];
+    expect(rankByViews(posts, "연극")).toEqual(data.posts.slice(1, 11));
+    expect(rankByViews(posts, "단원")).toEqual([]);
   });
 
   it("전용 목록의 첫 페이지부터 12개를 표시하고 메인 섹션을 포함하지 않는다", () => {

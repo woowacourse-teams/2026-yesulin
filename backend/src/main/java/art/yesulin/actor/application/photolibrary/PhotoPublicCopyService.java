@@ -110,17 +110,11 @@ public class PhotoPublicCopyService {
         return deleted.size();
     }
 
-    /** 사진에서 떼어 냈지만 커밋 뒤 지우지 못한 사본을 다시 지운다. 지운 사본만 기록을 지우고 CDN 캐시 무효화를 요청한다. */
-    @Transactional
-    public int retryFailedDeletions() {
+    public int retryPendingDeletions() {
         List<PhotoPublicCopyDeletion> pending = deletionRepository.findAllByOrderByIdAsc(
                 PageRequest.of(0, CLEANUP_BATCH_SIZE)
         );
-        List<String> deleted = storage.delete(pending.stream().map(PhotoPublicCopyDeletion::getObjectKey).toList());
-        deletionRepository.deleteAll(pending.stream()
-                .filter(deletion -> deleted.contains(deletion.getObjectKey()))
-                .toList());
-        return deleted.size();
+        return storage.deleteQueuedCopies(pending.stream().map(PhotoPublicCopyDeletion::getObjectKey).toList());
     }
 
     private PhotoLibraryItemResult toResult(PhotoLibraryItem photo) {

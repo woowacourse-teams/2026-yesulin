@@ -53,8 +53,8 @@ public class AuditionPostCountFlusher {
     }
 
     private void flushAll() {
-        flushSafely("view counts", viewCounts::flush);
-        flushSafely("openchat visits", openChatVisits::flush);
+        flushSafely("audition post counts", viewCounts::flush);
+        flushSafely("OTR notice visits", openChatVisits::flushOtr);
     }
 
     private void flushSafely(String name, IntSupplier flush) {

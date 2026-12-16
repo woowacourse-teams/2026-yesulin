@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -51,6 +52,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -86,6 +88,9 @@ class ReservationServiceTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private ShowTestFixture fixture;
 
@@ -329,6 +334,99 @@ class ReservationServiceTest {
                 "sessionId", session.getId(),
                 "ticketCount", 2
         ), keyValues(eventLogs.list.getFirst()));
+    }
+
+    @Test
+    @DisplayName("같은 예매를 동시에 두 번 취소해도 결과는 같고 취소 기록은 한 번만 남는다")
+    void concurrentCancellationLogsOnlyOnce() throws Exception {
+        Reservation reservation = twoTicketReservation();
+        long id = reservation.getId();
+        CompletableFuture<ProducerReservationResult> first = new CompletableFuture<>();
+        ProducerReservationResult second = cancelWhileWaiting(id,
+                () -> first.complete(reservationService.cancel(OWNER_ID, id)));
+
+        assertEquals(first.get(5, TimeUnit.SECONDS), second);
+        assertEquals(ReservationStatus.CANCELED, second.status());
+        assertEquals(0, reservationRepository.sumTicketCountBySessionIdAndStatus(
+                reservation.getSessionId(), ReservationStatus.CONFIRMED));
+        assertCanceledTickets(id, 2);
+    }
+
+    @Test
+    @DisplayName("매수 변경 커밋을 기다린 취소는 최신 매수를 응답과 취소 기록에 담는다")
+    void cancellationUsesTicketsCommittedWhileWaiting() throws Exception {
+        Reservation reservation = twoTicketReservation();
+        long id = reservation.getId();
+        ProducerReservationResult result = cancelWhileWaiting(id,
+                () -> reservationService.changeTicketCount(OWNER_ID, id, 4));
+
+        assertEquals(ReservationStatus.CANCELED, result.status());
+        assertEquals(4, result.ticketCount());
+        assertEquals(4, reservationRepository.findById(id).orElseThrow().getTicketCount());
+        assertCanceledTickets(id, 4);
+    }
+
+    private Reservation twoTicketReservation() {
+        Show show = fixture.openShow(OWNER_ID, 10);
+        long sessionId = fixture.firstSession(show).getId();
+        reservationService.reserve(show.getPublicId(), sessionId, command("010-1111-2222", 2));
+        return reservationRepository.findById(latestReservationId()).orElseThrow();
+    }
+
+    private ProducerReservationResult cancelWhileWaiting(long id, Runnable firstChange) throws Exception {
+        CompletableFuture<Integer> holderId = new CompletableFuture<>();
+        CountDownLatch release = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> holder = executor.submit(() -> holdReservationChange(firstChange, holderId, release),
+                    Boolean.TRUE);
+            return finishWaitingCancellation(executor, holderId, release, holder, id);
+        }
+    }
+
+    private void holdReservationChange(Runnable change, CompletableFuture<Integer> holderId, CountDownLatch release) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            change.run();
+            reservationRepository.flush();
+            holderId.complete(jdbc.queryForObject("SELECT SESSION_ID()", Integer.class));
+            awaitQuietly(release);
+        });
+    }
+
+    private ProducerReservationResult finishWaitingCancellation(ExecutorService executor,
+            CompletableFuture<Integer> holderId, CountDownLatch release, Future<Boolean> holder, long id)
+            throws Exception {
+        Future<ProducerReservationResult> cancellation;
+        try {
+            int blocker = holderId.get(5, TimeUnit.SECONDS);
+            cancellation = executor.submit(() -> reservationService.cancel(OWNER_ID, id));
+            awaitBlockedBy(blocker);
+        } finally {
+            release.countDown();
+        }
+        holder.get(5, TimeUnit.SECONDS);
+        return cancellation.get(5, TimeUnit.SECONDS);
+    }
+
+    private void awaitBlockedBy(int holderId) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        while (System.nanoTime() < deadline) {
+            if (jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID = ?",
+                    Integer.class, holderId) > 0) {
+                return;
+            }
+            TimeUnit.MILLISECONDS.sleep(10);
+        }
+        throw new IllegalStateException("취소가 예매 행 잠금을 기다리지 않았습니다.");
+    }
+
+    private void assertCanceledTickets(long reservationId, int tickets) {
+        List<Object> cancellationLogs = eventLogs.list.stream()
+                .map(ReservationServiceTest::keyValues)
+                .filter(log -> "RESERVATION_CANCELED".equals(log.get("event")))
+                .filter(log -> Long.valueOf(reservationId).equals(log.get("reservationId")))
+                .map(log -> log.get("ticketCount"))
+                .toList();
+        assertEquals(List.of(tickets), cancellationLogs);
     }
 
     @Test

@@ -7,8 +7,14 @@ import sys
 from pathlib import Path
 
 
-CHECKS = {"frontend", "backend"}
-SCOPES = {"frontend": {"frontend"}, "backend": {"backend"}, "both": CHECKS, "none": set()}
+CHECKS = {"frontend", "backend", "pdf_extraction"}
+SCOPES = {
+    "frontend": {"frontend"},
+    "backend": {"backend"},
+    "pdf_extraction": {"pdf_extraction"},
+    "all": CHECKS,
+    "none": set(),
+}
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -16,7 +22,7 @@ def load_rules(path):
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
     patterns = [pattern for rule in rules for pattern in rule["paths"]]
     if not rules or set(rule["run"] for rule in rules) != SCOPES.keys():
-        raise ValueError("Rules must declare frontend, backend, both and none")
+        raise ValueError(f"Rules must declare {', '.join(sorted(SCOPES))}")
     if any(not pattern or pattern.startswith(("/", "*")) for pattern in patterns):
         raise ValueError("Each rule pattern must begin with a repository path")
     if len(patterns) != len(set(patterns)):

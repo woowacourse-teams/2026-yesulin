@@ -18,6 +18,7 @@ export function classifyAcquisition(url: string, referrer: string): AcquisitionC
     const current = new URL(url);
     const src = current.searchParams.get("src")?.toLowerCase();
     const utm = current.searchParams.get("utm_source")?.toLowerCase();
+    if (src === "kakao" && /^\/posts\/\d+$/.test(current.pathname)) return "openchat";
     if (src === "kakao_openchat" || utm === "kakao_openchat") return "openchat";
     const tag = utm || src;
     if (tag) {

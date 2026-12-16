@@ -4,6 +4,7 @@ import static art.yesulin.auditionpost.domain.AuditionPostStatus.HIDDEN;
 import static art.yesulin.auditionpost.domain.AuditionPostStatus.PENDING;
 import static art.yesulin.auditionpost.domain.AuditionPostStatus.PUBLISHED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import art.yesulin.infrastructure.persistence.QueryDslConfiguration;
 import java.time.Instant;
@@ -115,6 +116,75 @@ class AuditionPostRepositoryTest {
 
         assertEquals(List.of(later.getId(), soon.getId()), latest);
         assertEquals(List.of(soon.getId(), later.getId()), deadlineIds(0, 12, false, null));
+    }
+
+    @Test
+    void sortsPopularPostsAcrossPagesAfterApplyingPublicOpenAndCategoryFilters() {
+        LocalDateTime postedAt = TODAY.atStartOfDay();
+        AuditionPost popular = savePost("연극", "상시", PUBLISHED, postedAt.minusDays(2));
+        final AuditionPost tieFirst = savePost("연극", TODAY.toString(), PUBLISHED, postedAt);
+        final AuditionPost tieSecond = savePost("연극", TODAY.toString(), PUBLISHED, postedAt);
+        AuditionPost closed = savePost("연극", TODAY.minusDays(1).toString(), PUBLISHED, postedAt);
+        AuditionPost musical = savePost("뮤지컬", "상시", PUBLISHED, postedAt);
+        savePost("연극", "상시", HIDDEN, postedAt);
+        savePost("연극", "상시", PENDING, postedAt);
+        for (AuditionPost post : List.of(popular, musical, closed)) {
+            repository.addCounts(post.getId(), 1, 0, PUBLISHED);
+        }
+
+        assertEquals(List.of(popular.getId(), tieSecond.getId()), popularIds(0, false, "연극"));
+        assertEquals(List.of(tieFirst.getId()), popularIds(1, false, "연극"));
+        assertEquals(List.of(closed.getId(), popular.getId()), popularIds(0, true, "연극"));
+    }
+
+    @Test
+    void recommendationProjectionFiltersAndRanksCardsWithoutLoadingPostContents() {
+        AuditionPost source = savePost("연극", TODAY.minusDays(1).toString(), PUBLISHED);
+        final AuditionPost sameCategory = savePost("연극", TODAY.toString(), PUBLISHED);
+        AuditionPost globallyPopular = savePost("뮤지컬", "상시", PUBLISHED);
+        final AuditionPost hidden = savePost("연극", TODAY.toString(), HIDDEN);
+        repository.addCounts(globallyPopular.getId(), 20, 0, PUBLISHED);
+
+        var sourceRow = repository.findRecommendationSource(source.getId(), PUBLISHED).orElseThrow();
+        assertEquals(TODAY.minusDays(1), sourceRow.getDeadline());
+        assertEquals("연극", sourceRow.getCategory());
+        assertTrue(repository.findRecommendationSource(hidden.getId(), PUBLISHED).isEmpty());
+        var popular = repository.findPopularRecommendations(source.getId(), TODAY, sourceRow.getCategory());
+        assertEquals(List.of(sameCategory.getId(), globallyPopular.getId()),
+                popular.stream().map(AuditionPostRepository.RecommendationCard::getId).toList());
+        assertEquals(TODAY, popular.getFirst().getDeadline());
+        assertEquals(TODAY.toString(), popular.getFirst().getDeadlineText());
+        assertEquals(globallyPopular.getId(),
+                repository.findPopularRecommendations(source.getId(), TODAY, null).getFirst().getId());
+    }
+
+    @Test
+    void deadlineCardsExcludeUndatedAndUsedPostsAndReturnTheFirstImage() {
+        final AuditionPost used = savePost("연극", TODAY.toString(), PUBLISHED);
+        savePost("연극", "상시", PUBLISHED);
+        savePost("연극", TODAY.minusDays(1).toString(), PUBLISHED);
+        savePost("연극", TODAY.toString(), HIDDEN);
+        AuditionPost later = savePost("연극", TODAY.plusDays(2).toString(), PUBLISHED);
+        AuditionPostContent content = new AuditionPostContent("연극", "포스터 있는 공고", "", TODAY.toString(), "", null, "");
+        var withImage = AuditionPost.write(content, List.of(), recommendationFiles(), 1L, NOW);
+        withImage.changeStatus(PUBLISHED);
+        repository.saveAndFlush(withImage);
+
+        var cards = repository.findDeadlineRecommendations(List.of(used.getId()), TODAY);
+        assertEquals(List.of(withImage.getId(), later.getId()),
+                cards.stream().map(AuditionPostRepository.RecommendationCard::getId).toList());
+        assertEquals("first-image", cards.getFirst().getImageKey());
+    }
+
+    private List<AuditionPostFile> recommendationFiles() {
+        return List.of(new AuditionPostFile(AuditionPostFileKind.ATTACHMENT, "file", "form.pdf", "application/pdf", 5),
+                new AuditionPostFile(AuditionPostFileKind.IMAGE, "first-image", "poster.jpg", "image/jpeg", 5),
+                new AuditionPostFile(AuditionPostFileKind.IMAGE, "second-image", "poster2.jpg", "image/jpeg", 5));
+    }
+
+    private List<Long> popularIds(int page, boolean includeClosed, String category) {
+        return repository.findPublishedByPopularity(PUBLISHED, TODAY, includeClosed, category, PageRequest.of(page, 2))
+                .stream().map(AuditionPost::getId).toList();
     }
 
     private List<Long> deadlineIds(int page, int size, boolean includeClosed, String category) {

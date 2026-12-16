@@ -37,7 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
         "spring.jpa.hibernate.ddl-auto=validate"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({QueryDslConfiguration.class, QueryDslOpenChatVisitQuery.class, OpenChatVisitService.class})
+@Import({QueryDslConfiguration.class, QueryDslOpenChatVisitQuery.class, OpenChatVisitService.class,
+        PendingPostCounts.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OpenChatVisitServiceTest {
 
@@ -47,6 +48,13 @@ class OpenChatVisitServiceTest {
     private OpenChatVisitService service;
 
     @Autowired
+    private PendingPostCounts postCounts;
+
+    private int flushAll() {
+        return postCounts.flush() + service.flushOtr();
+    }
+
+    @Autowired
     private AuditionPostRepository posts;
 
     @Autowired
@@ -54,7 +62,7 @@ class OpenChatVisitServiceTest {
 
     @BeforeEach
     void setUp() {
-        service.flush();
+        flushAll();
         posts.deleteAll();
         notices.deleteAllInBatch();
     }
@@ -66,7 +74,7 @@ class OpenChatVisitServiceTest {
         service.recordPost(first);
         service.recordPost(first);
         service.recordPost(second);
-        service.flush();
+        flushAll();
 
         assertThat(service.findForAdmin(0, null, null).posts()).extracting("visitCount").containsExactly(2L, 1L);
     }
@@ -77,7 +85,7 @@ class OpenChatVisitServiceTest {
         final AuditionPost direct = posts.saveAndFlush(AuditionPost.write(content(), List.of(), List.of(), 1L, NOW));
 
         service.recordPost(id);
-        service.flush();
+        flushAll();
 
         assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isEqualTo(1);
         assertThatThrownBy(() -> service.recordPost(direct.getId())).isInstanceOf(BusinessException.class);
@@ -90,7 +98,7 @@ class OpenChatVisitServiceTest {
         service.recordOtr("123");
         long id = saveOtr("123", AuditionPostStatus.PUBLISHED);
         service.recordPost(id);
-        service.flush();
+        flushAll();
 
         assertThat(service.findForAdmin(0, null, null).posts().getFirst().visitCount()).isEqualTo(2);
         assertThat(notices.findBySourceAndExternalId("OTR", "123").orElseThrow().getOpenChatVisitCount())
@@ -108,11 +116,11 @@ class OpenChatVisitServiceTest {
         service.recordOtr("124");
 
         assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isZero();
-        assertThat(service.flush()).isEqualTo(2);
+        assertThat(flushAll()).isEqualTo(2);
         assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isEqualTo(2);
         assertThat(notices.findBySourceAndExternalId("OTR", "124").orElseThrow().getOpenChatVisitCount())
                 .isEqualTo(3);
-        assertThat(service.flush()).isZero();
+        assertThat(flushAll()).isZero();
     }
 
     @Test
@@ -125,10 +133,10 @@ class OpenChatVisitServiceTest {
         hidden.changeStatus(AuditionPostStatus.HIDDEN);
         posts.saveAndFlush(hidden);
 
-        service.flush();
+        flushAll();
 
         assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isZero();
-        assertThat(service.flush()).isZero();
+        assertThat(flushAll()).isZero();
     }
 
     @Test
@@ -144,7 +152,7 @@ class OpenChatVisitServiceTest {
                 result.get();
             }
         }
-        service.flush();
+        flushAll();
         assertThat(posts.findById(id).orElseThrow().getOpenChatVisitCount()).isEqualTo(8);
     }
 
@@ -153,7 +161,7 @@ class OpenChatVisitServiceTest {
         long id = saveOtr("123", AuditionPostStatus.PUBLISHED);
         AuditionPost stale = posts.findById(id).orElseThrow();
         service.recordPost(id);
-        service.flush();
+        flushAll();
         stale.changeStatus(AuditionPostStatus.HIDDEN);
         posts.saveAndFlush(stale);
 
@@ -195,7 +203,7 @@ class OpenChatVisitServiceTest {
         for (long id : List.of(before, first, last, after, undated)) {
             service.recordPost(id);
         }
-        service.flush();
+        flushAll();
 
         AdminOpenChatVisitsResult result = service.findForAdmin(0, start, end);
 
@@ -218,7 +226,7 @@ class OpenChatVisitServiceTest {
             long id = saveOtr(Integer.toString(index), AuditionPostStatus.PUBLISHED);
             service.recordPost(id);
         }
-        service.flush();
+        flushAll();
         LocalDate date = LocalDate.of(2026, 10, 22);
 
         AdminOpenChatVisitsResult first = service.findForAdmin(0, date, date);

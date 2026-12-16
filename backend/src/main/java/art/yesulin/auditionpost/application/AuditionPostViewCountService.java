@@ -13,22 +13,22 @@ import org.springframework.stereotype.Service;
 public class AuditionPostViewCountService {
 
     private final AuditionPostRepository repository;
-    private final PendingCounts<Long> pending = new PendingCounts<>("audition post views");
+    private final PendingPostCounts pending;
 
     /** 공개 상세를 연 브라우저가 한 번 보낸다. 숨겼거나 없는 공고는 404다. */
-    public void record(long postId) {
+    public void record(long postId, boolean fromOpenChat) {
         if (!repository.existsByIdAndStatus(postId, PUBLISHED)) {
             throw new BusinessException(AuditionPostErrorCode.NOT_FOUND, "공고를 찾을 수 없습니다.");
         }
-        pending.increase(postId);
+        pending.addView(postId, fromOpenChat);
     }
 
     /** 그사이 공개가 끝난 공고의 조회수는 더하지 않고 버린다. */
     public int flush() {
-        return pending.flush((postId, amount) -> repository.addViewCount(postId, amount, PUBLISHED));
+        return pending.flush();
     }
 
     public long pendingCount(long postId) {
-        return pending.get(postId);
+        return pending.pendingViews(postId);
     }
 }

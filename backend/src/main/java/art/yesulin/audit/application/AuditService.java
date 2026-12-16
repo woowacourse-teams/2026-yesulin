@@ -81,27 +81,28 @@ public class AuditService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AuditApplicantView editEntry(long ownerId, String reviewId, String entryId, String memo,
                                         AuditDecision decision) {
-        findOwned(ownerId, reviewId);
-        AuditApplicant entry = entries.findInReviewForUpdate(entryId, reviewId)
-                .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
+        AuditApplicant entry = findOwnedEntryForUpdate(ownerId, reviewId, entryId);
         entry.review(memo, decision);
         return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AuditApplicantView updateMemo(long ownerId, String reviewId, String entryId, String memo) {
-        findOwned(ownerId, reviewId);
-        AuditApplicant entry = entries.findInReviewForUpdate(entryId, reviewId)
-                .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
+        AuditApplicant entry = findOwnedEntryForUpdate(ownerId, reviewId, entryId);
         entry.updateMemo(memo);
         return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AuditApplicantView updateDecision(long ownerId, String reviewId, String entryId, AuditDecision decision) {
+        AuditApplicant entry = findOwnedEntryForUpdate(ownerId, reviewId, entryId);
+        entry.updateDecision(decision);
+        return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AuditApplicantView renameEntry(long ownerId, String reviewId, String entryId, String title) {
-        findOwned(ownerId, reviewId);
-        AuditApplicant entry = entries.findInReviewForUpdate(entryId, reviewId)
-                .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
+        AuditApplicant entry = findOwnedEntryForUpdate(ownerId, reviewId, entryId);
         entry.rename(title);
         return applicantViews(ownerId, reviewId, List.of(entry)).getFirst();
     }
@@ -130,6 +131,12 @@ public class AuditService {
         Map<String, DocumentPreviewStatus> statuses = extraction.previewStatuses(ownerId, reviewId, ids);
         return applicants.stream().map(entry -> AuditApplicantView.of(entry,
                 statuses.getOrDefault(entry.getJobId(), DocumentPreviewStatus.PENDING))).toList();
+    }
+
+    private AuditApplicant findOwnedEntryForUpdate(long ownerId, String reviewId, String entryId) {
+        findOwned(ownerId, reviewId);
+        return entries.findInReviewForUpdate(entryId, reviewId)
+                .orElseThrow(() -> new BusinessException(PDF_REVIEW_ENTRY_NOT_FOUND, "지원 항목을 찾을 수 없습니다."));
     }
 
     private Audit findOwned(long ownerId, String reviewId) {

@@ -1,10 +1,14 @@
 package art.yesulin.auditionpost.presentation.api;
 
+import art.yesulin.auditionpost.application.AuditionPostRecommendationService;
 import art.yesulin.auditionpost.application.AuditionPostService;
 import art.yesulin.auditionpost.application.AuditionPostViewCountService;
 import art.yesulin.auditionpost.application.PublicAuditionPostPageResult;
+import art.yesulin.auditionpost.application.PublicAuditionPostRecommendations;
 import art.yesulin.auditionpost.application.PublicAuditionPostResult;
 import art.yesulin.auditionpost.application.PublicAuditionPostView;
+import art.yesulin.auth.application.MemberPrincipal;
+import art.yesulin.auth.domain.member.MemberType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -15,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.SessionAttribute;
 
 /** 로그인 없이 보는 공고 목록과 상세. 메인 페이지가 목록을 사용한다. */
 @RestController
@@ -24,6 +29,7 @@ public class PublicAuditionPostController {
 
     private final AuditionPostService auditionPostService;
     private final AuditionPostViewCountService viewCountService;
+    private final AuditionPostRecommendationService recommendations;
 
     @GetMapping
     public ResponseEntity<PublicAuditionPostPageResult> findAll(
@@ -36,10 +42,24 @@ public class PublicAuditionPostController {
         return ResponseEntity.ok(auditionPostService.findPublishedPage(page, size, includeClosed, category, sort));
     }
 
+    @GetMapping("/{postId}/recommendations")
+    public ResponseEntity<PublicAuditionPostRecommendations> findRecommendations(@PathVariable long postId) {
+        return ResponseEntity.ok(recommendations.find(postId));
+    }
+
     /** 상세 화면이 열릴 때 브라우저가 한 번 보낸다. 서버 렌더링과 메타데이터 조회는 세지 않는다. */
     @PostMapping("/{postId}/views")
-    public ResponseEntity<Void> view(@PathVariable long postId) {
-        viewCountService.record(postId);
+    public ResponseEntity<Void> view(
+            @PathVariable long postId,
+            @RequestParam(required = false) String src,
+            @SessionAttribute(name = MemberPrincipal.SESSION_ATTRIBUTE, required = false) MemberPrincipal principal
+    ) {
+        boolean admin = principal != null && principal.role() == MemberType.ADMIN;
+        boolean kakao = "kakao".equals(src);
+        viewCountService.record(postId, kakao && !admin);
+        if (kakao) {
+            return ResponseEntity.noContent().header("X-Audition-View-Source", "kakao").build();
+        }
         return ResponseEntity.noContent().build();
     }
 

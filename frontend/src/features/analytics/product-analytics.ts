@@ -1,7 +1,7 @@
 "use client";
 
 import { clearAcquisition, observeAcquisition, rememberOpenchatAcquisition } from "./acquisition";
-import { OPENCHAT_SOURCE, type ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
+import { isOpenChatSource, OPENCHAT_SOURCE, type ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
 import type { PostHog } from "posthog-js";
 import { isAnalyticsEnabled, readAnalyticsConsent } from "./consent";
 import {
@@ -13,11 +13,21 @@ let client: PostHog | undefined;
 let starting: Promise<boolean> | undefined;
 let context: AnalyticsContext | undefined;
 let generation = 0;
-let instagramProfileLandingPending: boolean | undefined;
+type HomeLanding = "instagram_profile_landed" | "email_signature_landed";
+let pendingHomeLanding: HomeLanding | false | undefined;
 const pending = new Set<string>();
 const VIEW_HISTORY = "yesulin:posthog:visit:v1";
 const OPENCHAT_ENTRY = "yesulin:posthog:openchat-entry:v1";
-const INSTAGRAM_CONTEXT_RETRY_DELAY_MS = 1_000;
+const LANDING_CONTEXT_RETRY_DELAY_MS = 1_000;
+const RECOMMENDATION_LINK_LIFETIME_MS = 120_000;
+
+export type RecommendationImpression = Required<Pick<ProductProperties,
+  "post_id" | "post_status" | "recommended_post_id" | "recommendation_view_id" |
+  "recommendation_section" | "recommendation_rank" | "recommendation_placement">>;
+
+type RecommendationClick = RecommendationImpression & { recommendation_click_id: string };
+export type RecommendationArrival = { readonly click: RecommendationClick; readonly expiresAt: number; readonly generation: number };
+let pendingRecommendation: RecommendationArrival | undefined;
 
 /** 주소 정리·OTR 리디렉션보다 먼저, 해당 공고에 한정한 출처를 잠시 보관한다. */
 export function rememberOpenchatEntry(kind: "post" | "otr", id: string) {
@@ -46,7 +56,7 @@ function enabled() {
 
 /** 분석 거부·로그아웃 시 대기 중인 전송도 중단한다. */
 export function resetProductAnalytics() {
-  instagramProfileLandingPending = false;
+  pendingHomeLanding = false;
   clearAcquisition();
   refreshProductContext();
   client?.reset(true);
@@ -56,26 +66,37 @@ export function resetProductAnalytics() {
 }
 
 export function refreshProductContext() {
+  pendingRecommendation = undefined;
   generation += 1;
   starting = undefined;
   context = undefined;
   pending.clear();
 }
 
+function homeLanding(): HomeLanding | false {
+  if (window.location.pathname !== "/") return false;
+  const query = new URLSearchParams(window.location.search);
+  if (query.get("src") === "instagram") return "instagram_profile_landed";
+  if (query.has("src")) return false;
+  const tags = { utm_source: "gmail", utm_medium: "email", utm_campaign: "signature" };
+  const matches = Object.entries(tags).every(([key, value]) => query.getAll(key).length === 1 && query.get(key) === value);
+  if (matches) return "email_signature_landed";
+  return false;
+}
+
 async function fetchProductContext(version: number) {
   const request = () => fetch("/api/analytics/context", { credentials: "same-origin", cache: "no-store" });
   const response = await request().catch(() => undefined);
   if (response?.ok || (response && response.status < 500)) return response;
-  if (!instagramProfileLandingPending || version !== generation || !enabled()) return response;
-  await new Promise<void>(resolve => window.setTimeout(resolve, INSTAGRAM_CONTEXT_RETRY_DELAY_MS));
+  if (!pendingHomeLanding || version !== generation || !enabled()) return response;
+  await new Promise<void>(resolve => window.setTimeout(resolve, LANDING_CONTEXT_RETRY_DELAY_MS));
   if (version !== generation || !enabled()) return;
   return request();
 }
 
 export async function startProductAnalytics() {
   if (!enabled()) return false;
-  instagramProfileLandingPending ??= window.location.pathname === "/"
-    && new URLSearchParams(window.location.search).get("src") === "instagram";
+  pendingHomeLanding ??= homeLanding();
   observeAcquisition();
   if (starting) return starting;
   const version = generation;
@@ -119,9 +140,9 @@ export async function startProductAnalytics() {
     if (identified && identified !== next.identity) client.reset(true);
     // 식별자는 서버 HMAC이다. 이름·이메일·원문 회원 ID를 보내지 않는다.
     if (next.identity) client.identify(next.identity);
-    if (instagramProfileLandingPending) {
-      captureProductEvent(client, next, "instagram_profile_landed", {});
-      instagramProfileLandingPending = false;
+    if (pendingHomeLanding) {
+      captureProductEvent(client, next, pendingHomeLanding, {});
+      pendingHomeLanding = false;
     }
     return true;
   })().catch(() => false);
@@ -145,8 +166,22 @@ export async function trackProductEvent(event: ProductEvent, properties: Product
   return true;
 }
 
+export function isSiteVisitExcluded(pathname: string) {
+  return /^\/(?:admin|analytics\/internal)(?:\/|$)/.test(pathname);
+}
+
+export function captureSiteVisit() {
+  if (!client || !context || !enabled() || isSiteVisitExcluded(window.location.pathname)) return false;
+  captureProductEvent(client, context, "site_visited", {});
+  return true;
+}
+
 function captureProductEvent(sdk: PostHog, analyticsContext: AnalyticsContext, event: ProductEvent, properties: ProductProperties) {
-  const safe = safeProductProperties({ ...properties, acquisition_channel: observeAcquisition(), attribution_version: 1 });
+  const safe = safeProductProperties(properties);
+  if (event !== "site_visited") {
+    safe.acquisition_channel = observeAcquisition();
+    safe.attribution_version = 1;
+  }
   sdk.capture(event, {
     ...safe, environment: process.env.NEXT_PUBLIC_POSTHOG_ENV,
     internal: analyticsContext.internal || isInternalBrowser(), actor: analyticsContext.actor,
@@ -155,10 +190,10 @@ function captureProductEvent(sdk: PostHog, analyticsContext: AnalyticsContext, e
 }
 
 type Visit = { at: number; source: "openchat" | "other"; firstPost?: string };
-export async function trackPostView(postId: number, viewKey: string, sourceUrl?: string | null, reminderCampaign?: ReminderCampaign) {
+export async function trackPostView(postId: number, viewKey: string, sourceUrl?: string | null, reminderCampaign?: ReminderCampaign, postStatus?: ProductProperties["post_status"]) {
   const post_id = String(postId);
   const query = new URLSearchParams(window.location.search);
-  let tagged = Boolean(reminderCampaign) || query.get("utm_source") === OPENCHAT_SOURCE || query.get("src") === OPENCHAT_SOURCE;
+  let tagged = Boolean(reminderCampaign) || query.get("utm_source") === OPENCHAT_SOURCE || isOpenChatSource(query.get("src"));
   if (reminderCampaign && enabled()) rememberOpenchatAcquisition();
   try {
     const entry = JSON.parse(sessionStorage.getItem(OPENCHAT_ENTRY) ?? "null") as { kind: string; id: string; at: number } | null;
@@ -176,7 +211,7 @@ export async function trackPostView(postId: number, viewKey: string, sourceUrl?:
   } catch { /* 저장소를 쓸 수 없으면 페이지 간 방문을 연결하지 않는다 */ }
   if (tagged) visit = { at: Date.now(), source: "openchat" };
   const props = { post_id, source: visit.source, has_application_form: Boolean(context.formAttachments[post_id]?.length) };
-  const sent = await trackProductEvent("audition_post_viewed", props, `view:${viewKey}`);
+  const sent = await trackProductEvent("audition_post_viewed", { ...props, post_status: postStatus }, `view:${viewKey}`);
   if (!sent) return false;
   if (tagged) {
     await trackProductEvent("openchat_landed", { ...props, reminder_campaign: reminderCampaign }, `landing:${viewKey}`);
@@ -190,9 +225,45 @@ export async function trackPostView(postId: number, viewKey: string, sourceUrl?:
   return true;
 }
 
-export async function trackAttachment(postId: number, index: number) {
+export function trackRecommendationImpression(item: RecommendationImpression) {
+  const key = [item.recommendation_view_id, item.recommendation_placement, item.recommendation_section, item.recommendation_rank].join(":");
+  return trackProductEvent("audition_recommendation_impression", item, `recommendation-impression:${key}`);
+}
+
+export function trackRecommendationClick(item: RecommendationImpression, sameTab: boolean) {
+  if (!enabled()) return;
+  const click = { ...item, recommendation_click_id: crypto.randomUUID() };
+  if (sameTab) {
+    pendingRecommendation = { click, expiresAt: Date.now() + RECOMMENDATION_LINK_LIFETIME_MS, generation };
+  }
+  void trackRecommendationImpression(item);
+  void trackProductEvent("audition_recommendation_clicked", click);
+}
+
+export function takeRecommendationArrival(postId: number) {
+  const arrival = pendingRecommendation;
+  pendingRecommendation = undefined;
+  if (!arrival || !enabled() || Date.now() >= arrival.expiresAt) return;
+  const section = new URLSearchParams(window.location.search).get("recommendation");
+  if (arrival.click.recommended_post_id !== String(postId) || arrival.click.recommendation_section !== section) return;
+  return arrival;
+}
+
+export async function trackRecommendationArrival(arrival: RecommendationArrival, attachmentCount: number) {
+  if (!await startProductAnalytics() || !context || arrival.generation !== generation) return;
+  const forms = context.formAttachments[arrival.click.recommended_post_id] ?? [];
+  return trackProductEvent("audition_recommendation_landed", {
+    ...arrival.click, has_application_form: forms.some(index => index < attachmentCount),
+  }, `recommendation-landed:${arrival.click.recommendation_click_id}`);
+}
+
+export async function trackAttachment(postId: number, index: number, arrival?: RecommendationArrival) {
   if (!await startProductAnalytics() || !context) return;
   const configured = context.formAttachments[String(postId)];
+  if (arrival?.click.recommended_post_id === String(postId) && arrival.generation === generation && configured?.includes(index)) {
+    void trackProductEvent("audition_recommendation_application_clicked", arrival.click,
+      `recommendation-application:${arrival.click.recommendation_click_id}`);
+  }
   return trackProductEvent("attachment_download_clicked", {
     post_id: String(postId), attachment_index: index,
     attachment_kind: configured?.includes(index) ? "application_form" : configured ? "reference" : "unknown",

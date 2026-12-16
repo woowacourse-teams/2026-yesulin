@@ -1,9 +1,10 @@
 import type { IconType } from "react-icons";
-import { PiDownloadSimple, PiImage, PiVideoCamera, PiMinus, PiPlus, PiCaretLeft, PiCaretRight, PiInfo, PiList, PiMagnifyingGlass, PiMaskHappy, PiTicket, PiX, PiLinkSimple, PiShareNetwork } from "react-icons/pi";
+import { PiDownloadSimple, PiImage, PiVideoCamera, PiMinus, PiPlus, PiCaretLeft, PiCaretRight, PiInfo, PiList, PiMagnifyingGlass, PiMaskHappy, PiTicket, PiX, PiLinkSimple, PiShareNetwork, PiFlame, PiClock, PiArrowDown } from "react-icons/pi";
 
 const icons = {
   menu: PiList, close: PiX, search: PiMagnifyingGlass, download: PiDownloadSimple, image: PiImage, video: PiVideoCamera, minus: PiMinus, plus: PiPlus,
   previous: PiCaretLeft, next: PiCaretRight, auditions: PiMaskHappy,
+  fire: PiFlame, clock: PiClock, down: PiArrowDown,
   shows: PiTicket, about: PiInfo, link: PiLinkSimple, share: PiShareNetwork,
 } satisfies Record<string, IconType>;
 

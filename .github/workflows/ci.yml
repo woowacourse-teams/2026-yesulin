@@ -95,14 +95,35 @@ jobs:
         working-directory: .
         run: python3 -B scripts/ci/select_changes.py
 
-      - name: Require a backend selection
-        if: steps.changes.outputs.backend != 'true' && steps.changes.outputs.backend != 'false'
+      - name: Require backend and PDF extraction selections
+        if: >-
+          (steps.changes.outputs.backend != 'true' && steps.changes.outputs.backend != 'false') ||
+          (steps.changes.outputs.pdf_extraction != 'true' && steps.changes.outputs.pdf_extraction != 'false')
         run: exit 1
 
       - name: Test CI path rules
         if: steps.changes.outputs.backend == 'true'
         working-directory: .
         run: python3 -B -m unittest discover -s scripts/ci -v
+
+      - name: Set up Python for PDF extraction
+        if: steps.changes.outputs.pdf_extraction == 'true'
+        id: pdf-python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          update-environment: false
+
+      - name: Test PDF extraction worker
+        if: steps.changes.outputs.pdf_extraction == 'true'
+        working-directory: ops/pdf-extraction-lambda
+        env:
+          PDF_TEST_PYTHON: ${{ steps.pdf-python.outputs.python-path }}
+          PYTHONPATH: src
+        run: |
+          "$PDF_TEST_PYTHON" -m venv "$RUNNER_TEMP/pdf-extraction-tests"
+          "$RUNNER_TEMP/pdf-extraction-tests/bin/python" -m pip install -r requirements-lock-linux-arm64.txt
+          "$RUNNER_TEMP/pdf-extraction-tests/bin/python" -B -m unittest discover -s tests/application -v
 
       - name: Test document preview worker
         if: steps.changes.outputs.backend == 'true'

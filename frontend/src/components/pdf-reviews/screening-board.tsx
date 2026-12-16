@@ -6,7 +6,7 @@ import type { SubmissionId, ReviewStatus } from "@/features/auditions/types";
 import { assignPdfReviewRoles, isUnauthorized, updatePdfReviewEntry } from "@/features/pdf-reviews/api";
 import { PrimaryButton } from "@/components/ui/controls";
 import { appendReadyEntries } from "@/features/pdf-reviews/preview-readiness";
-import { screeningApplicant } from "@/features/pdf-reviews/screening-adapter";
+import { screeningApplicant, toReviewDecision } from "@/features/pdf-reviews/screening-adapter";
 import { matchesDecision, sameKey, type DecisionFilter, type ReviewDetail, type ReviewEntry } from "@/features/pdf-reviews/types";
 import { ReviewOriginalDocument } from "./review-original-document";
 import { BoardProvider } from "./screening-ui/board-context";
@@ -40,12 +40,12 @@ export function ScreeningBoard({ review, entries, decision, focusedId, onFocusCh
   let navigationRows = readyRows;
   if (focused && !readyOrder.includes(focused.id)) navigationRows = [focused, ...readyRows];
   const entryFor = (id: string) => latest.current.review.entries.find(entry => sameKey(entry.id, id));
-  const save = async (id: SubmissionId, status: ReviewStatus, note?: string, saveKind: "decision" | "memo" = "decision") => {
+  const save = async (id: SubmissionId, status: ReviewStatus) => {
     if (savingRef.current) return null;
     const entry = entryFor(id); if (!entry) return null;
     savingRef.current = true; setSaving(true); setError(""); setSavedMessage("");
     try {
-      const updated = await updatePdfReviewEntry(review.id, entry.id, { decision: status === "ETC" ? "HOLD" : status, memo: note ?? entry.memo ?? "" }, saveKind);
+      const updated = await updatePdfReviewEntry(review.id, entry.id, { decision: toReviewDecision(status) });
       onSaved(updated); onDirtyChange(false); setSavedMessage("저장했습니다.");
       const next = latest.current.entries.map(item => sameKey(item.id, updated.id) ? updated : item)
         .filter(item => matchesDecision(item, decision));
@@ -79,9 +79,9 @@ export function ScreeningBoard({ review, entries, decision, focusedId, onFocusCh
     onSaved(updated);
   };
   const saveMemo = async (id: SubmissionId, memo: string) => {
-    const entry = entryFor(id); if (!entry) return null;
+    if (!entryFor(id)) return null;
     try {
-      const updated = await updatePdfReviewEntry(review.id, id, { memo, decision: entry.decision }, "memo");
+      const updated = await updatePdfReviewEntry(review.id, id, { memo });
       publishField(id, { memo: updated.memo ?? "" }); return updated.memo ?? "";
     } catch (cause) { reportReviewError(cause, "autosave"); if (isUnauthorized(cause)) onUnauthorized(); return null; }
   };
@@ -97,7 +97,7 @@ export function ScreeningBoard({ review, entries, decision, focusedId, onFocusCh
     changeRole: (id, roleId) => void assignRole([id], roleId), saveMemo, registerNavigationSave, requestNavigation: navigate, onNoteDirty: noteDirty,
     onBasicAction: (id, action, input) => trackReviewAction(reviewId, id, action, input),
     onApplicantOpened, lastDecision, onLastDecisionChange, pagerSlot,
-    reviewFocused: (id, status, _memo, note) => save(id, status, note),
+    reviewFocused: save,
     renderDocument: (applicant, frame, downloadSlot) => { const entry = entries.find(item => sameKey(item.id, applicant.id)); if (!entry) return null; return <ReviewOriginalDocument key={`${entry.jobId}:${refreshKey}`} reviewId={reviewId} jobId={entry.jobId} filename={entry.originalFilename} previewStatus={entry.previewStatus} onUnauthorized={onUnauthorized} frame={frame} downloadSlot={downloadSlot} />; },
   }}>
     {error && <p role="alert" className="mb-3 rounded-control bg-fail-bg p-3 text-sm text-fail">{error}</p>}

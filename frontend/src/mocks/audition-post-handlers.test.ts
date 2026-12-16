@@ -46,9 +46,34 @@ describe("공고 목록 목의 정렬", () => {
     expect(result.totalElements).toBe(3);
   });
 
+  it("누적 조회수를 먼저 적용한 뒤 인기순 페이지를 나눈다", async () => {
+    const first = await list("size=1&sort=popular&includeClosed=true");
+    const second = await list("size=1&page=1&sort=popular&includeClosed=true");
+    expect(first.posts.map(post => post.id)).toEqual([4]);
+    expect(second.posts.map(post => post.id)).toEqual([1]);
+    expect(first.totalElements).toBe(5);
+    expect((await list("size=1&sort=popular")).posts[0].id).toBe(1);
+  });
+
   it("지원하지 않는 API 정렬은 400으로 응답한다", async () => {
     const response = await fetch(`${base}?sort=unknown`);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "INVALID_REQUEST" });
+  });
+});
+
+describe("공고 상세 추천 목 응답", () => {
+  it("현재 공고 없이 카드에 필요한 필드만 반환한다", async () => {
+    const response = await fetch(`${base}/1/recommendations`);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.popular.map((post: { id: number }) => post.id)).toEqual([2, 3, 5]);
+    expect(Object.keys(result.popular[0]).sort()).toEqual(["category", "deadline", "deadlineText", "id", "thumbnailUrl", "title"]);
+    expect(result.deadline).toEqual([]);
+    expect(result.category).toBeNull();
+  });
+
+  it("없는 공고는 다른 공고를 추천하는 대신 404를 반환한다", async () => {
+    expect((await fetch(`${base}/99/recommendations`)).status).toBe(404);
   });
 });

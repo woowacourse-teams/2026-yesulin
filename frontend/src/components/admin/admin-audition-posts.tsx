@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { PiArrowSquareOut } from "react-icons/pi";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldInput } from "@/components/ui/controls";
 import {
   AdminApiError,
@@ -25,6 +25,7 @@ import { AUDITION_POST_CATEGORIES, auditionPostRoutes } from "@/features/auditio
 import { logout } from "@/features/auth/session-api";
 import { formatDateTime } from "./admin-format";
 import { AdminAuditionPostTabs } from "./admin-audition-post-tabs";
+import { AdminPostCopyButtons } from "./admin-post-copy-buttons";
 import { AdminPostActions } from "./admin-post-actions";
 import { AdminPostCompanyEditor } from "./admin-post-company-editor";
 import { AdminSessionEnded } from "./admin-session-ended";
@@ -34,18 +35,32 @@ import { SummaryItem, SummaryStrip } from "./admin-stat";
 const PAGE_SIZE = 20;
 
 type Phase = "loading" | "ready" | "unauthorized" | "failed";
+type StatusFilter = AdminAuditionPostStatus | "NOT_HIDDEN";
+type StatusAction = { label: string; status: "PUBLISHED" | "HIDDEN"; tone?: "quiet" };
 
-const STATUS_FILTERS = (["PENDING", "PUBLISHED", "HIDDEN"] as const).map((value) => ({
-  value,
-  label: AUDITION_POST_STATUS_LABELS[value],
-}));
+const STATUS_FILTERS = [
+  { value: "NOT_HIDDEN", label: "숨김 제외" },
+  ...(["PENDING", "PUBLISHED", "HIDDEN"] as const).map((value) => ({ value, label: AUDITION_POST_STATUS_LABELS[value] })),
+] as const;
 
-/** 공개 중이면 숨기고, 검토 전이나 숨긴 공고는 공개한다. */
-const STATUS_ACTIONS: Readonly<Record<AdminAuditionPostStatus, string>> = {
-  PENDING: "공개하기",
-  PUBLISHED: "숨기기",
-  HIDDEN: "다시 공개",
+const STATUS_ACTIONS: Record<AdminAuditionPostStatus, readonly StatusAction[]> = {
+  PENDING: [{ label: "공개하기", status: "PUBLISHED" }, { label: "게시 제외", status: "HIDDEN", tone: "quiet" }],
+  PUBLISHED: [{ label: "숨기기", status: "HIDDEN" }],
+  HIDDEN: [{ label: "다시 공개", status: "PUBLISHED" }],
 };
+
+function matchesStatus(status: AdminAuditionPostStatus, filter: StatusFilter) {
+  if (filter === "NOT_HIDDEN") return status !== "HIDDEN";
+  return status === filter;
+}
+
+function focusAfterRemoval(button: HTMLButtonElement) {
+  if (!button.isConnected) return;
+  if (document.activeElement !== button && document.activeElement !== document.body) return;
+  const nextCard = button.closest("article")?.nextElementSibling;
+  const nextTitle = nextCard?.querySelector<HTMLElement>("h3 a");
+  (nextTitle ?? document.getElementById("post-list-heading"))?.focus();
+}
 
 /**
  * 운영 서버는 새 OTR 공고를 알림과 함께 검토 전으로 가져온다. 자동으로 가져오지 못했거나 개발 환경에서는 여기서 번호로
@@ -64,12 +79,13 @@ export function AdminAuditionPosts({ ownerId }: {
   const [inputError, setInputError] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
   const [result, setResult] = useState<AdminAuditionPostImport | null>(null);
-  const [changing, setChanging] = useState<number | null>(null);
+  const [changing, setChanging] = useState<ReadonlySet<number>>(new Set());
+  const statusRevision = useRef(0);
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("ALL");
   const [page, setPage] = useState(0);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | AdminAuditionPostStatus>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("NOT_HIDDEN");
   /** 고친 공고를 원문으로 덮어쓸지 확인받는 중인 OTR 번호. */
   const [overwriteTarget, setOverwriteTarget] = useState<string | null>(null);
   /** 공연사 이름 표시와 공고별 연결 바꾸기 후보. 불러오지 못하면 연결 바꾸기를 숨긴다. */
@@ -90,9 +106,14 @@ export function AdminAuditionPosts({ ownerId }: {
 
   useEffect(() => {
     let active = true;
+    const revision = statusRevision.current;
     fetchAuditionPosts(ownerId)
       .then((next) => {
         if (!active) return;
+        if (revision !== statusRevision.current) {
+          setReloadToken((value) => value + 1);
+          return;
+        }
         setPosts(next);
         setError(null);
         setPhase("ready");
@@ -113,7 +134,7 @@ export function AdminAuditionPosts({ ownerId }: {
   const endSession = useCallback(() => setPhase("unauthorized"), []);
 
   const handleFailure = (cause: unknown, fallback: string) => {
-    if (cause instanceof AdminApiError && cause.status === 401) {
+    if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) {
       setPhase("unauthorized");
       return;
     }
@@ -121,6 +142,10 @@ export function AdminAuditionPosts({ ownerId }: {
   };
 
   const runImport = async (otrId: string, overwriteEdited = false) => {
+    if (posts.some((post) => post.externalId === otrId && changing.has(post.id))) {
+      setInputError("공고 상태 변경이 끝난 뒤 다시 가져와 주세요.");
+      return;
+    }
     setImporting(otrId);
     setError(null);
     setResult(null);
@@ -155,16 +180,28 @@ export function AdminAuditionPosts({ ownerId }: {
     void runImport(otrId);
   };
 
-  const toggleStatus = async (post: AdminAuditionPost) => {
-    setChanging(post.id);
+  const updateStatus = async (postId: number, status: StatusAction["status"], button: HTMLButtonElement) => {
+    if (changing.has(postId)) return;
+    const wasFocused = document.activeElement === button;
+    setChanging((ids) => new Set(ids).add(postId));
     setError(null);
     try {
-      const updated = await changeAuditionPostStatus(post.id, post.status === "PUBLISHED" ? "HIDDEN" : "PUBLISHED");
+      const updated = await changeAuditionPostStatus(postId, status);
+      statusRevision.current += 1;
+      if (wasFocused && !matchesStatus(updated.status, statusFilter)) focusAfterRemoval(button);
       setPosts((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setResult((lastImport) => {
+        if (lastImport?.post.id === updated.id) return null;
+        return lastImport;
+      });
     } catch (cause) {
       handleFailure(cause, "공개 상태를 바꾸지 못했습니다.");
     } finally {
-      setChanging(null);
+      setChanging((ids) => {
+        const pending = new Set(ids);
+        pending.delete(postId);
+        return pending;
+      });
     }
   };
 
@@ -180,15 +217,23 @@ export function AdminAuditionPosts({ ownerId }: {
 
   const pendingCount = posts.filter((post) => post.status === "PENDING").length;
   const search = query.trim().toLocaleLowerCase("ko-KR");
-  const visiblePosts = posts.filter((post) =>
-    (statusFilter === "ALL" || post.status === statusFilter)
-    && (category === "ALL" || post.category === category)
+  const statusPosts = posts.filter((post) => matchesStatus(post.status, statusFilter));
+  const visiblePosts = statusPosts.filter((post) =>
+    (category === "ALL" || post.category === category)
     && (!search || [post.title, post.authorName, post.externalId, post.ownerName].some((value) => value?.toLocaleLowerCase("ko-KR").includes(search))),
   );
 
   const pageCount = Math.max(1, Math.ceil(visiblePosts.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount - 1);
   const pagePosts = visiblePosts.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const onlyHiddenPosts = posts.length > 0 && posts.every((post) => post.status === "HIDDEN");
+
+  function resetFilters(status: StatusFilter) {
+    setQuery("");
+    setCategory("ALL");
+    setStatusFilter(status);
+    setPage(0);
+  }
 
   const goToPage = (next: number) => {
     setPage(next);
@@ -285,13 +330,13 @@ export function AdminAuditionPosts({ ownerId }: {
             {["ALL", ...AUDITION_POST_CATEGORIES].map((value) => (
               <AdminFilterButton key={value} pressed={category === value} onClick={() => { setCategory(value); setPage(0); }}>
                 {value === "ALL" ? "전체 분류" : value}
-                <span className="num ml-1.5 text-xs opacity-70">{value === "ALL" ? posts.length : posts.filter((post) => post.category === value).length}</span>
+                <span className="num ml-1.5 text-xs opacity-70">{value === "ALL" ? statusPosts.length : statusPosts.filter((post) => post.category === value).length}</span>
               </AdminFilterButton>
             ))}
           </div> : null}
           {posts.length > 0 ? <div className="flex flex-wrap items-end justify-between gap-3">
             <div role="group" aria-label="공고 공개 상태" className="flex flex-wrap gap-2">
-              {([{ value: "ALL", label: "전체" }, ...STATUS_FILTERS] as const).map((filter) => (
+              {STATUS_FILTERS.map((filter) => (
                 <AdminFilterButton key={filter.value} pressed={statusFilter === filter.value} onClick={() => { setStatusFilter(filter.value); setPage(0); }}>{filter.label}</AdminFilterButton>
               ))}
             </div>
@@ -304,12 +349,13 @@ export function AdminAuditionPosts({ ownerId }: {
             <AdminEmptyState title="첫 공고를 등록해 보세요" description="업체에서 전달받은 내용을 직접 작성하거나, OTR 공고 번호·주소로 가져올 수 있어요." />
           ) : null}
           {posts.length > 0 && visiblePosts.length === 0 ? <AdminEmptyState title="조건에 맞는 공고가 없어요" description="검색어, 분류 또는 공개 상태를 바꿔 주세요.">
-            <AdminActionButton onClick={() => { setQuery(""); setStatusFilter("ALL"); setCategory("ALL"); setPage(0); }}>검색·필터 초기화</AdminActionButton>
+            {onlyHiddenPosts && <AdminActionButton onClick={() => resetFilters("HIDDEN")}>숨김 공고 보기</AdminActionButton>}
+            {!onlyHiddenPosts && <AdminActionButton onClick={() => resetFilters("NOT_HIDDEN")}>검색·필터 초기화</AdminActionButton>}
           </AdminEmptyState> : null}
           {pagePosts.map((post) => (
-            <article key={post.id} className="rounded-card border border-border bg-card p-4 sm:px-5">
-              <div className="flex items-start justify-between gap-3">
-                <header className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <article key={post.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-card border border-border bg-card p-4 sm:px-5 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+              <div className="min-w-0">
+                <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                   <AuditionPostStatusBadge status={post.status} />
                   {post.createdVia === "AUTO_IMPORT" ? <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-bold text-brand">자동 수집</span> : null}
                   {post.closed ? <span className="rounded-full bg-border-soft px-2.5 py-0.5 font-bold text-muted">마감</span> : null}
@@ -321,38 +367,41 @@ export function AdminAuditionPosts({ ownerId }: {
                   )}
                   {post.ownerId !== null ? <span className="text-muted-strong">기획사 {post.ownerName ?? `회원 ${post.ownerId}`}</span> : null}
                   {post.companyId !== null ? <span className="text-muted-strong">공연사 {companies?.find((company) => company.id === post.companyId)?.name ?? post.companyId}</span> : null}
-                  <span className="w-full text-muted sm:ml-auto sm:w-auto">{formatDateTime(post.updatedAt)} 갱신</span>
                 </header>
-                <AdminPostActions post={post} importing={importing} onCompany={() => setEditingCompany((current) => current === post.id ? null : post.id)} onImport={(otrId) => void runImport(otrId)} />
+                <h3 className="mt-2 break-words text-lg font-semibold">
+                  <a href={adminAuditionPostRoutes.preview(post.id)} target="_blank" rel="noopener noreferrer" aria-label={`${post.title} · 미리보기 (새 창)`} className="hover:text-brand">
+                    {post.title}<PiArrowSquareOut aria-hidden="true" className="ml-1.5 inline-block align-baseline text-muted" size={16} />
+                  </a>
+                </h3>
+                <p className="mt-1 wrap-anywhere text-sm text-muted-strong">
+                  {[post.category, post.authorName, post.pay, post.deadlineText && `마감 ${post.deadlineText}`].filter(Boolean).join(" · ")}
+                </p>
+                <p className="mt-1 text-xs text-muted">사진 <span className="num">{post.imageCount}</span> · 첨부 <span className="num">{post.attachmentCount}</span> · 조회 <span className="num">{post.viewCount}</span> · OTR 이동 <span className="num">{post.redirectCount}</span> · {formatDateTime(post.updatedAt)} 갱신</p>
               </div>
-              <h3 className="mt-2 break-words text-lg font-semibold">
-                <a href={adminAuditionPostRoutes.preview(post.id)} target="_blank" rel="noopener noreferrer" aria-label={`${post.title} · 미리보기 (새 창)`} className="hover:text-brand">
-                  {post.title}<PiArrowSquareOut aria-hidden="true" className="ml-1.5 inline-block align-baseline text-muted" size={16} />
-                </a>
-              </h3>
-              <p className="mt-1 text-sm text-muted-strong">
-                {[post.category, post.authorName, post.deadlineText && `마감 ${post.deadlineText}`].filter(Boolean).join(" · ")}
-              </p>
-              <p className="mt-1 text-xs text-muted">사진 <span className="num">{post.imageCount}</span> · 첨부 <span className="num">{post.attachmentCount}</span> · 조회 <span className="num">{post.viewCount}</span> · OTR 이동 <span className="num">{post.redirectCount}</span></p>
-              <div className="mt-4 flex flex-wrap gap-2 border-t border-border-soft pt-4">
-                <p className="my-auto text-xs text-muted">제목을 누르면 새 창에서 미리보기를 열어요. 조회수에는 들어가지 않아요.</p>
-                <AdminActionButton
-                  disabled={changing === post.id}
-                  onClick={() => void toggleStatus(post)}
-                  className="ml-auto"
-                >
-                  {changing === post.id ? "바꾸는 중…" : STATUS_ACTIONS[post.status]}
-                </AdminActionButton>
+              <div aria-busy={changing.has(post.id)} className="col-span-2 flex flex-wrap items-center gap-2 md:col-span-1 md:col-start-2 md:row-start-1">
+                <AdminPostCopyButtons post={post} />
+                {STATUS_ACTIONS[post.status].map((action) => (
+                  <AdminActionButton key={action.status} tone={action.tone}
+                    disabled={changing.has(post.id) || (importing !== null && importing === post.externalId)}
+                    onClick={(event) => void updateStatus(post.id, action.status, event.currentTarget)}>
+                    {action.label}
+                  </AdminActionButton>
+                ))}
+              </div>
+              <div className="col-start-2 row-start-1 self-start md:col-start-3 md:self-center">
+                <AdminPostActions post={post} importing={importing} changing={changing.has(post.id)} onCompany={() => setEditingCompany((current) => current === post.id ? null : post.id)} onImport={(otrId) => void runImport(otrId)} />
               </div>
               {editingCompany === post.id ? (
-                <AdminPostCompanyEditor
-                  postId={post.id}
-                  companies={companies}
-                  onCancel={() => setEditingCompany(null)}
-                  onUnauthorized={endSession}
-                  onSaved={() => { setEditingCompany(null); refresh(); }}
-                  onLinkChanged={() => { setEditingCompany(null); refresh(); }}
-                />
+                <div className="col-span-full">
+                  <AdminPostCompanyEditor
+                    postId={post.id}
+                    companies={companies}
+                    onCancel={() => setEditingCompany(null)}
+                    onUnauthorized={endSession}
+                    onSaved={() => { setEditingCompany(null); refresh(); }}
+                    onLinkChanged={() => { setEditingCompany(null); refresh(); }}
+                  />
+                </div>
               ) : null}
             </article>
           ))}

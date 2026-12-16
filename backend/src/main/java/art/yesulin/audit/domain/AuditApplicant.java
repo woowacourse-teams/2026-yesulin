@@ -163,6 +163,13 @@ public class AuditApplicant {
         review(memo, decision);
     }
 
+    public void updateDecision(AuditDecision decision) {
+        if (decision == null) {
+            throw new BusinessException(INVALID_PDF_REVIEW, "판정을 선택해 주세요.");
+        }
+        this.decision = decision;
+    }
+
     public void review(String memo, AuditDecision decision) {
         String value = Objects.requireNonNullElse(memo, "");
         if (decision == null || (AuditText.length(value) > MAX_MEMO_LENGTH && !value.equals(this.memo))) {

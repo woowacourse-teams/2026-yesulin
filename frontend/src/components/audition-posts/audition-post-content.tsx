@@ -1,14 +1,13 @@
 "use client";
 
 import { SiteIcon } from "@/components/ui/site-icon";
-import { trackAttachment } from "@/features/analytics/product-analytics";
 import type { EditableAuditionPost } from "@/features/audition-posts/editing";
 import { formatFileSize } from "@/features/audition-posts/format";
 
 /** 공개 상세와 관리자 미리보기에서 같은 본문·첨부·태그를 읽는다. */
-export function AuditionPostContent({ post, analyticsPostId }: {
+export function AuditionPostContent({ post, onAttachmentClick }: {
   readonly post: Pick<EditableAuditionPost, "bodyHtml" | "attachments" | "tags">;
-  readonly analyticsPostId?: number;
+  readonly onAttachmentClick?: (index: number) => void;
 }) {
   return (
     <>
@@ -21,7 +20,7 @@ export function AuditionPostContent({ post, analyticsPostId }: {
                 <a
                   href={attachment.url}
                   download={attachment.name}
-                  onClick={() => { if (analyticsPostId !== undefined) void trackAttachment(analyticsPostId, index); }}
+                  onClick={onAttachmentClick && (() => onAttachmentClick(index))}
                   className="flex min-h-12 items-center gap-3 rounded-control border border-border bg-surface px-4 py-2 text-sm hover:border-brand-line hover:bg-brand-soft"
                 >
                   <SiteIcon name="download" size={18} className="text-muted" />
