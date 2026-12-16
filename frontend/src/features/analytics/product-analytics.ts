@@ -19,6 +19,15 @@ const pending = new Set<string>();
 const VIEW_HISTORY = "yesulin:posthog:visit:v1";
 const OPENCHAT_ENTRY = "yesulin:posthog:openchat-entry:v1";
 const LANDING_CONTEXT_RETRY_DELAY_MS = 1_000;
+const RECOMMENDATION_LINK_LIFETIME_MS = 120_000;
+
+export type RecommendationImpression = Required<Pick<ProductProperties,
+  "post_id" | "post_status" | "recommended_post_id" | "recommendation_view_id" |
+  "recommendation_section" | "recommendation_rank" | "recommendation_placement">>;
+
+type RecommendationClick = RecommendationImpression & { recommendation_click_id: string };
+export type RecommendationArrival = { readonly click: RecommendationClick; readonly expiresAt: number; readonly generation: number };
+let pendingRecommendation: RecommendationArrival | undefined;
 
 /** 주소 정리·OTR 리디렉션보다 먼저, 해당 공고에 한정한 출처를 잠시 보관한다. */
 export function rememberOpenchatEntry(kind: "post" | "otr", id: string) {
@@ -57,6 +66,7 @@ export function resetProductAnalytics() {
 }
 
 export function refreshProductContext() {
+  pendingRecommendation = undefined;
   generation += 1;
   starting = undefined;
   context = undefined;
@@ -180,7 +190,7 @@ function captureProductEvent(sdk: PostHog, analyticsContext: AnalyticsContext, e
 }
 
 type Visit = { at: number; source: "openchat" | "other"; firstPost?: string };
-export async function trackPostView(postId: number, viewKey: string, sourceUrl?: string | null, reminderCampaign?: ReminderCampaign) {
+export async function trackPostView(postId: number, viewKey: string, sourceUrl?: string | null, reminderCampaign?: ReminderCampaign, postStatus?: ProductProperties["post_status"]) {
   const post_id = String(postId);
   const query = new URLSearchParams(window.location.search);
   let tagged = Boolean(reminderCampaign) || query.get("utm_source") === OPENCHAT_SOURCE || isOpenChatSource(query.get("src"));
@@ -201,7 +211,7 @@ export async function trackPostView(postId: number, viewKey: string, sourceUrl?:
   } catch { /* 저장소를 쓸 수 없으면 페이지 간 방문을 연결하지 않는다 */ }
   if (tagged) visit = { at: Date.now(), source: "openchat" };
   const props = { post_id, source: visit.source, has_application_form: Boolean(context.formAttachments[post_id]?.length) };
-  const sent = await trackProductEvent("audition_post_viewed", props, `view:${viewKey}`);
+  const sent = await trackProductEvent("audition_post_viewed", { ...props, post_status: postStatus }, `view:${viewKey}`);
   if (!sent) return false;
   if (tagged) {
     await trackProductEvent("openchat_landed", { ...props, reminder_campaign: reminderCampaign }, `landing:${viewKey}`);
@@ -215,9 +225,45 @@ export async function trackPostView(postId: number, viewKey: string, sourceUrl?:
   return true;
 }
 
-export async function trackAttachment(postId: number, index: number) {
+export function trackRecommendationImpression(item: RecommendationImpression) {
+  const key = [item.recommendation_view_id, item.recommendation_placement, item.recommendation_section, item.recommendation_rank].join(":");
+  return trackProductEvent("audition_recommendation_impression", item, `recommendation-impression:${key}`);
+}
+
+export function trackRecommendationClick(item: RecommendationImpression, sameTab: boolean) {
+  if (!enabled()) return;
+  const click = { ...item, recommendation_click_id: crypto.randomUUID() };
+  if (sameTab) {
+    pendingRecommendation = { click, expiresAt: Date.now() + RECOMMENDATION_LINK_LIFETIME_MS, generation };
+  }
+  void trackRecommendationImpression(item);
+  void trackProductEvent("audition_recommendation_clicked", click);
+}
+
+export function takeRecommendationArrival(postId: number) {
+  const arrival = pendingRecommendation;
+  pendingRecommendation = undefined;
+  if (!arrival || !enabled() || Date.now() >= arrival.expiresAt) return;
+  const section = new URLSearchParams(window.location.search).get("recommendation");
+  if (arrival.click.recommended_post_id !== String(postId) || arrival.click.recommendation_section !== section) return;
+  return arrival;
+}
+
+export async function trackRecommendationArrival(arrival: RecommendationArrival, attachmentCount: number) {
+  if (!await startProductAnalytics() || !context || arrival.generation !== generation) return;
+  const forms = context.formAttachments[arrival.click.recommended_post_id] ?? [];
+  return trackProductEvent("audition_recommendation_landed", {
+    ...arrival.click, has_application_form: forms.some(index => index < attachmentCount),
+  }, `recommendation-landed:${arrival.click.recommendation_click_id}`);
+}
+
+export async function trackAttachment(postId: number, index: number, arrival?: RecommendationArrival) {
   if (!await startProductAnalytics() || !context) return;
   const configured = context.formAttachments[String(postId)];
+  if (arrival?.click.recommended_post_id === String(postId) && arrival.generation === generation && configured?.includes(index)) {
+    void trackProductEvent("audition_recommendation_application_clicked", arrival.click,
+      `recommendation-application:${arrival.click.recommendation_click_id}`);
+  }
   return trackProductEvent("attachment_download_clicked", {
     post_id: String(postId), attachment_index: index,
     attachment_kind: configured?.includes(index) ? "application_form" : configured ? "reference" : "unknown",

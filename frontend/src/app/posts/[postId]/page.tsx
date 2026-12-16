@@ -4,7 +4,7 @@ import { AuditionPostRoute } from "@/components/audition-posts/audition-post-det
 import { OpenChatLinkVisit } from "@/components/audition-posts/openchat-link-visit";
 import { isOpenChatSource, readOpenChatReminder, REMINDER_CAMPAIGN_PARAM } from "@/features/audition-posts/openchat-reminder-tag";
 import { openChatPostKey } from "@/features/audition-posts/openchat-visit";
-import { auditionPostForServer, recordAuditionPostRedirect } from "@/features/audition-posts/server";
+import { auditionPostForServer, auditionRecommendationsEnabled, postRecommendationsForServer, recordAuditionPostRedirect } from "@/features/audition-posts/server";
 import { auditionPostRoutes } from "@/features/audition-posts/types";
 import { auditionPostMetadata } from "@/features/seo/audition-metadata";
 
@@ -41,8 +41,10 @@ export default async function AuditionPostPage({ params, searchParams }: {
     redirect(found.originalUrl);
   }
   const initialPost = (found.kind === "published" && found.post) || null;
+  const recommendationsEnabled = auditionRecommendationsEnabled();
+  const recommendations = (recommendationsEnabled && initialPost && postRecommendationsForServer(initialPost.id)) || null;
   return (
     <AuditionPostRoute key={`${postId}:${reminderCampaign ?? ""}`} postId={postId}
-      initialPost={initialPost} fromOpenChat={fromOpenChat} reminderCampaign={reminderCampaign} />
+      initialPost={initialPost} serverRecommendations={recommendations} recommendationsEnabled={recommendationsEnabled} fromOpenChat={fromOpenChat} reminderCampaign={reminderCampaign} />
   );
 }

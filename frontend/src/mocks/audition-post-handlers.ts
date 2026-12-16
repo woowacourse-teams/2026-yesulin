@@ -5,7 +5,7 @@ import {
   type AdminAlertChatMemberEntry,
   type AdminAlertChatMembers,
 } from "@/features/admin/types";
-import { AUDITION_POST_CATEGORIES, type AuditionPost, type AuditionPostSummary } from "@/features/audition-posts/types";
+import { AUDITION_POST_CATEGORIES, type AuditionPost, type AuditionRecommendationCard, type AuditionPostSummary } from "@/features/audition-posts/types";
 import { kstToday } from "@/features/audition-posts/format";
 import { mockSessionRole } from "./auth-handlers";
 import { companyHandlers, mockCompanyOfPost } from "./company-handlers";
@@ -197,6 +197,19 @@ function toSummary(post: MockPost): AuditionPostSummary {
   };
 }
 
+function toRecommendationCard(post: MockPost): AuditionRecommendationCard {
+  const { id, category, title, deadline, deadlineText, thumbnailUrl } = toSummary(post);
+  return { id, category, title, deadline, deadlineText, thumbnailUrl };
+}
+
+function comparePosted(left: MockPost, right: MockPost) {
+  return (right.postedAt ?? "").localeCompare(left.postedAt ?? "") || right.id - left.id;
+}
+
+function comparePopularity(left: MockPost, right: MockPost) {
+  return right.viewCount - left.viewCount || comparePosted(left, right);
+}
+
 export const auditionPostHandlers = [
   ...companyHandlers((postIds) => POSTS.filter((post) => postIds.includes(post.id))
     .sort((left, right) => (right.postedAt ?? "").localeCompare(left.postedAt ?? ""))
@@ -209,7 +222,7 @@ export const auditionPostHandlers = [
     const includeClosed = url.searchParams.get("includeClosed") === "true";
     const category = url.searchParams.get("category")?.trim();
     const sort = url.searchParams.get("sort") ?? "latest";
-    if (sort !== "latest" && sort !== "deadline") {
+    if (sort !== "latest" && sort !== "deadline" && sort !== "popular") {
       return HttpResponse.json({ code: "INVALID_REQUEST", message: "지원하지 않는 공고 정렬입니다." }, { status: 400 });
     }
     if (category !== undefined && !AUDITION_POST_CATEGORIES.some((supported) => supported === category)) {
@@ -222,13 +235,14 @@ export const auditionPostHandlers = [
     const group = (post: MockPost) => !post.deadline ? 1 : post.deadline < today ? 2 : 0;
     const sorted = POSTS.filter((post) => !category || post.category === category)
       .sort((left, right) => {
+        if (sort === "popular") return comparePopularity(left, right);
         if (sort === "deadline") {
           const groupDifference = group(left) - group(right);
           if (groupDifference) return groupDifference;
           const dateDifference = (left.deadline ?? "").localeCompare(right.deadline ?? "");
           if (dateDifference) return group(left) === 2 ? -dateDifference : dateDifference;
         }
-        return (right.postedAt ?? "").localeCompare(left.postedAt ?? "") || right.id - left.id;
+        return comparePosted(left, right);
       });
     const matched = includeClosed ? sorted : sorted.filter((post) => !post.closed);
     return HttpResponse.json({
@@ -240,6 +254,20 @@ export const auditionPostHandlers = [
       openCount: sorted.filter((post) => !post.closed).length,
       allCount: sorted.length,
     });
+  }),
+
+  http.get("/api/v1/public/audition-posts/:postId/recommendations", async ({ params }) => {
+    await delay(200);
+    const source = POSTS.find(post => String(post.id) === params.postId);
+    if (!source) return missingPost();
+    const candidates = POSTS.filter(post => !post.closed && post.id !== source.id);
+    const priority = (post: MockPost) => Number(source.closed && post.category === source.category);
+    const popular = [...candidates].sort((left, right) => priority(right) - priority(left) || comparePopularity(left, right)).slice(0, 5);
+    const used = new Set(popular.map(post => post.id));
+    const deadline = candidates.filter(post => post.deadline && !used.has(post.id))
+      .sort((left, right) => (left.deadline ?? "").localeCompare(right.deadline ?? "") || comparePosted(left, right)).slice(0, 3);
+    const category = (popular.some(priority) && source.category) || null;
+    return HttpResponse.json({ popular: popular.map(toRecommendationCard), deadline: deadline.map(toRecommendationCard), category });
   }),
 
   http.get("/api/v1/public/audition-posts/:postId", async ({ params }) => {

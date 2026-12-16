@@ -419,3 +419,64 @@ describe("PostHog 수집 경계", () => {
     expect(sdk.capture.mock.calls[0][1]).toMatchObject({ internal: true, test_object: true, environment: "development", acquisition_channel: "direct_unknown", attribution_version: 1 });
   });
 });
+
+describe("공고 추천 성과", () => {
+  const item = {
+    post_id: "7", post_status: "closed", recommended_post_id: "10",
+    recommendation_section: "deadline", recommendation_placement: "desktop_sidebar",
+    recommendation_view_id: "view-1", recommendation_rank: 2,
+  } as const;
+
+  it("노출을 중복 제거하고 올바른 상세 도착 및 지원 양식을 같은 클릭에 연결한다", async () => {
+    const analytics = await import("./product-analytics");
+    await analytics.trackRecommendationImpression(item);
+    analytics.trackRecommendationClick(item, true);
+
+    window.history.replaceState(null, "", "/posts/10?recommendation=deadline");
+    const arrival = analytics.takeRecommendationArrival(10);
+    expect(arrival).toBeDefined();
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+    await analytics.trackRecommendationArrival(arrival!, 2);
+    await analytics.trackRecommendationArrival(arrival!, 2);
+    await analytics.trackAttachment(10, 1, arrival);
+    await analytics.trackAttachment(10, 0, arrival);
+
+    const impressions = sdk.capture.mock.calls.filter(([name]) => name === "audition_recommendation_impression");
+    const clicked = sdk.capture.mock.calls.find(([name]) => name === "audition_recommendation_clicked")?.[1];
+    const landed = sdk.capture.mock.calls.filter(([name]) => name === "audition_recommendation_landed");
+    expect(impressions).toHaveLength(1);
+    expect(landed).toHaveLength(1);
+    expect(landed[0][1]).toMatchObject({ ...item, recommendation_click_id: clicked.recommendation_click_id, has_application_form: true });
+    expect(sdk.capture.mock.calls.filter(([name]) => name === "audition_recommendation_application_clicked")).toEqual([
+      ["audition_recommendation_application_clicked", expect.objectContaining({ recommendation_click_id: clicked.recommendation_click_id })],
+    ]);
+  });
+
+  it("잘못된 영역으로 들어오면 도착 기회를 소비하고 실제 새 탭 클릭도 후속 도달로 연결하지 않는다", async () => {
+    const analytics = await import("./product-analytics");
+    analytics.trackRecommendationClick(item, true);
+    window.history.replaceState(null, "", "/posts/10?recommendation=popular");
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+    window.history.replaceState(null, "", "/posts/10?recommendation=deadline");
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+    analytics.trackRecommendationClick(item, false);
+    expect(analytics.takeRecommendationArrival(10)).toBeUndefined();
+  });
+
+  it("테스트 대상 공고를 제외할 수 있고 분석 거부 후에는 도착과 첨부를 전송하지 않는다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({
+      enabled: true, internal: false, actor: "anonymous", testObjects: ["post_id:10"], formAttachments: { "10": [0] },
+    }) })));
+    const analytics = await import("./product-analytics");
+    await analytics.trackRecommendationImpression(item);
+    expect(sdk.capture).toHaveBeenCalledWith("audition_recommendation_impression", expect.objectContaining({ test_object: true }));
+    analytics.trackRecommendationClick(item, true);
+    window.history.replaceState(null, "", "/posts/10?recommendation=deadline");
+    const arrival = analytics.takeRecommendationArrival(10)!;
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    analytics.resetProductAnalytics();
+    await analytics.trackRecommendationArrival(arrival, 1);
+    await analytics.trackAttachment(10, 0, arrival);
+    expect(sdk.capture.mock.calls.map(([name]) => name)).toEqual(["audition_recommendation_impression"]);
+  });
+});

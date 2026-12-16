@@ -26,6 +26,79 @@ export function dashboardDefinitions(environment = "production") {
       AND ${base} AND {filters}
     GROUP BY properties.banner_id ORDER BY \`누른 사람 수\` DESC, \`홈 배너\``,
     "새 이벤트가 배포된 뒤부터 집계합니다. 선택 기간에 배너별로 사람을 한 번씩 세며 총 클릭에는 반복을 포함합니다. 비로그인은 브라우저 기준입니다. 배너 링크 개방 동작을 세며 카카오톡에서의 참여나 문의 완료는 측정하지 않습니다.");
+  const recommendationSection = "if(properties.recommendation_section = 'popular', '인기 공고', '마감 임박 공고')";
+  const recommendationStatus = "if(properties.post_status = 'closed', '마감', '모집 중')";
+  const recommendationCtr = (byRank = false) => {
+    const rank = byRank && ", toInt(properties.recommendation_rank) AS rank";
+    const rankGroup = byRank && ", rank";
+    const rankColumn = byRank && "rank AS \`순위\`,";
+    return table(
+      (byRank && "추천 순위별로 얼마나 누르나요? (v2)") || "인기·마감 임박 공고는 얼마나 보이고 눌리나요? (v2)",
+      `WITH exposures AS (
+        SELECT toString(properties.recommendation_view_id) AS view_id,
+          ${recommendationSection} AS section, ${recommendationStatus} AS status${rank || ""},
+          minIf(timestamp, event = 'audition_recommendation_impression') AS first_impression,
+          groupArrayIf(timestamp, event = 'audition_recommendation_clicked') AS clicks
+        FROM events WHERE event IN ('audition_recommendation_impression', 'audition_recommendation_clicked')
+          AND notEmpty(toString(properties.recommendation_view_id))
+          AND properties.recommendation_section IN ('popular', 'deadline')
+          AND properties.post_status IN ('open', 'closed')
+          AND ${base}
+        GROUP BY view_id, section, status${rankGroup || ""}
+        HAVING countIf(event = 'audition_recommendation_impression') > 0
+          AND {filters(first_impression AS timestamp)} AND first_impression <= now() - INTERVAL 30 MINUTE
+      )
+      SELECT section AS \`추천 영역\`, status AS \`원문 상태\`, ${rankColumn || ""}
+        count() AS \`노출 진입\`,
+        countIf(arrayExists(clicked -> clicked >= first_impression AND clicked <= first_impression + INTERVAL 30 MINUTE, clicks)) AS \`클릭 진입\`,
+        round(100.0 * \`클릭 진입\` / nullIf(\`노출 진입\`, 0), 1) AS \`클릭률 퍼센트\`
+        FROM exposures GROUP BY section, status${rankGroup || ""}
+        ORDER BY section, status${rankGroup || ""}`,
+      "v2는 선택 기간에 처음 노출된 상세 진입만 셉니다. 같은 상세 진입에서 노출 뒤 30분 안에 발생한 클릭을 " +
+        "날짜가 넘어가도 연결합니다. 최근 30분 노출은 관측 중입니다. " +
+        ((byRank && "화면에 보인 순위별로 한 번씩 셉니다.") || "추천 영역별로 한 번씩 셉니다."));
+  };
+  const recommendationLandings = table("추천에서 공고에 도착해 지원 양식을 누르나요?", `WITH arrivals AS (
+      SELECT ${recommendationSection} AS section, ${recommendationStatus} AS status,
+        properties.recommendation_click_id AS click_id,
+        maxIf(1, event='audition_recommendation_landed') AS landed,
+        maxIf(1, event='audition_recommendation_landed' AND properties.has_application_form=true) AS has_form,
+        maxIf(1, event='audition_recommendation_application_clicked') AS applied
+      FROM events WHERE event IN ('audition_recommendation_landed','audition_recommendation_application_clicked')
+        AND ${base} AND {filters}
+      GROUP BY section, status, click_id
+    )
+    SELECT section AS \`추천 영역\`, status AS \`원문 상태\`, countIf(landed=1) AS \`대상 도달\`,
+      countIf(has_form=1) AS \`양식 확인 도달\`, countIf(has_form=1 AND applied=1) AS \`양식 클릭\`,
+      round(100.0 * \`양식 클릭\` / nullIf(\`양식 확인 도달\`, 0), 1) AS \`양식 클릭률 퍼센트\`
+      FROM arrivals GROUP BY section, status ORDER BY section, status`,
+    "같은 탭에서 추천 링크가 지목한 상세가 열렸을 때 도달로 기록합니다. 선택 기간 내 도달과 확인된 지원 양식 클릭을 연결합니다.");
+  const closedPostDiscovery = table("마감 공고를 먼저 본 방문은 다른 공고로 넘어가나요?", `WITH visits AS (
+      SELECT properties.$session_id AS session_id,
+        min(timestamp) AS first_viewed_at,
+        argMin(toString(properties.post_id), tuple(timestamp, uuid)) AS first_post,
+        argMin(coalesce(toString(properties.post_status), ''), tuple(timestamp, uuid)) AS first_status,
+        groupArray(tuple(timestamp, toString(properties.post_id))) AS viewed_posts
+      FROM events WHERE event = 'audition_post_viewed' AND ${base}
+        AND notEmpty(toString(properties.$session_id)) AND notEmpty(toString(properties.post_id))
+      GROUP BY session_id
+      HAVING first_status = 'closed' AND {filters(first_viewed_at AS timestamp)}
+        AND first_viewed_at <= now() - INTERVAL 30 MINUTE
+    ), measured AS (
+      SELECT arrayExists(viewed -> tupleElement(viewed, 2) != first_post
+        AND tupleElement(viewed, 1) <= first_viewed_at + INTERVAL 30 MINUTE, viewed_posts) AS explored
+      FROM visits
+    )
+    SELECT count() AS \`마감 공고로 시작한 방문\`,
+      countIf(explored) AS \`다른 공고 조회 방문\`,
+      countIf(NOT explored) AS \`다른 공고 미조회 방문\`,
+      round(100.0 * \`다른 공고 조회 방문\` / nullIf(count(), 0), 1) AS \`다른 공고 조회율 퍼센트\`,
+      round(100.0 * \`다른 공고 미조회 방문\` / nullIf(count(), 0), 1) AS \`다른 공고 미조회율 퍼센트\`
+      FROM measured`,
+    "선택 기간에 처음 상세 조회가 마감 공고였던 방문을 셉니다. 그 시각부터 30분 이내에 같은 방문에서 " +
+    "다른 공고 상세가 열렸는지 측정합니다. 추천과 전체 목록을 경유한 상세 조회가 모두 포함됩니다. " +
+    "같은 공고의 재조회는 제외하며 방문 시작 뒤 30분이 지나야 집계합니다. 첫 상세 상태 기록 전 방문은 제외합니다.");
+  const recommendationInsights = [recommendationCtr(), recommendationCtr(true), recommendationLandings, closedPostDiscovery];
   const descriptions = "운영 성과는 내부 사용자·테스트 자료 제외. 한국 시간·월~일 기준. 비로그인은 브라우저 기준이며 분석 거부·차단 이용자는 빠집니다. 빈 차트는 ‘측정 전 또는 해당 기간 기록 없음’이고, 실제 사용자가 0명이라는 증거는 아닙니다.";
   const dashboards = [
     {
@@ -124,6 +197,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
         table("이메일 서명 링크로 몇 명이 들어오나요?", `SELECT uniqExact(person_id) AS \`고유 방문자\`, count() AS \`도착 횟수\`
           FROM events WHERE event = 'email_signature_landed' AND ${base} AND {filters}`,
           "로고와 주소를 합쳐 메일 서명으로 홈에 도착한 고유 방문자와 전체 도착 횟수를 셉니다. 새로고침과 전달된 링크도 포함됩니다. 프론트 배포 이후부터 집계합니다.", "-30d"),
+        ...recommendationInsights,
       ],
     },
     {
@@ -279,7 +353,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
   });
   if (environment === "development") {
     return [{ ...dashboards[3], name: "개발 전용 · 측정 점검", description: "개발 사이트와 로컬 테스트 기록만 확인합니다. 운영 성과에 합산하지 않습니다.",
-      insights: [...dashboards[3].insights, homeBannerClicks, documentPreviewAvailability].map(insight => ({ ...insight, name: `개발 · ${insight.name}` })) }];
+      insights: [...dashboards[3].insights, homeBannerClicks, documentPreviewAvailability, ...recommendationInsights].map(insight => ({ ...insight, name: `개발 · ${insight.name}` })) }];
   }
   return dashboards;
 }

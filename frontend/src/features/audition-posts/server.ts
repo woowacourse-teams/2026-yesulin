@@ -1,8 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { auditionPostApiPaths, type AuditionPost, type AuditionPostPage, type AuditionPostQuery } from "./types";
+import { parsePostRecommendations } from "./recommendations";
+import { auditionPostApiPaths, type AuditionPost, type AuditionPostPage, type AuditionPostQuery, type AuditionPostSort, type AuditionLandingCategory, type PostRecommendations } from "./types";
 
 const REDIRECT_COUNT_TIMEOUT_MS = 1_500;
+const RECOMMENDATION_TIMEOUT_MS = 650;
 const READ_TIMEOUT_MS = 10_000;
 const SITEMAP_PAGE_SIZE = 48;
 
@@ -52,6 +54,41 @@ export async function publishedAuditionPostPageForServer(query: AuditionPostQuer
   if (!response.ok) throw new Error(`공개 공고 목록 조회 실패: ${response.status}`);
   return response.json() as Promise<AuditionPostPage>;
 }
+
+export function auditionRecommendationsEnabled(): boolean {
+  return process.env.AUDITION_RECOMMENDATIONS_ENABLED === "true";
+}
+
+export async function postRecommendationsForServer(postId: number): Promise<PostRecommendations | null> {
+  try {
+    const signal = AbortSignal.timeout(RECOMMENDATION_TIMEOUT_MS);
+    const response = await fetchForServer(`/api${auditionPostApiPaths.recommendations(postId)}`, { signal });
+    if (response?.ok) return parsePostRecommendations(await response.json());
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function auditionPostListForPage(query: AuditionPostQuery) {
+  return readAuditionPostList(query.page, query.includeClosed, query.category, query.sort);
+}
+
+const readAuditionPostList = cache(async (
+  page: number, includeClosed: boolean, category?: AuditionLandingCategory, sort?: AuditionPostSort,
+) => {
+  const query: AuditionPostQuery = { page, includeClosed, category, sort };
+  const popularEnabled = auditionRecommendationsEnabled();
+  if (query.sort === "popular" && popularEnabled) {
+    const response = await fetchForServer(`/api${auditionPostApiPaths.list(query)}`);
+    if (!response) return { query, popularEnabled, initialPage: null };
+    if (response.ok) return { query, popularEnabled, initialPage: await response.json() as AuditionPostPage };
+    if (response.status !== 400) throw new Error(`공개 공고 목록 조회 실패: ${response.status}`);
+    const fallback: AuditionPostQuery = { page: 0, includeClosed: query.includeClosed, category: query.category };
+    return { query: fallback, popularEnabled: false, initialPage: await publishedAuditionPostPageForServer(fallback) };
+  }
+  return { query, popularEnabled, initialPage: await publishedAuditionPostPageForServer(query) };
+});
 
 /** 마감 여부와 무관하게 공개된 모든 페이지를 읽는다. 실패한 페이지를 빈 목록으로 바꾸지 않는다. */
 export async function auditionPostIdsForSitemap(): Promise<readonly number[]> {
