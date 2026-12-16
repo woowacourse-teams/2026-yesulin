@@ -1,5 +1,6 @@
 package art.yesulin.operation.domain.query;
 
+import art.yesulin.auditionpost.domain.QAuditionPost;
 import art.yesulin.auth.application.social.SocialProvider;
 import art.yesulin.auth.domain.member.MemberStatus;
 import art.yesulin.auth.domain.member.MemberType;
@@ -45,6 +46,7 @@ public class AdminDashboardRepository {
     private static final QProducer PRODUCER = QProducer.producer;
     private static final QPerformance PERFORMANCE = QPerformance.performance;
     private static final QAudition AUDITION = QAudition.audition;
+    private static final QAuditionPost AUDITION_POST = QAuditionPost.auditionPost;
     private static final QSubmission SUBMISSION = QSubmission.submission;
     private static final QShow SHOW = QShow.show;
     private static final QShowSession SESSION = QShowSession.showSession;
@@ -161,7 +163,7 @@ public class AdminDashboardRepository {
                         PRODUCER.contactRole,
                         PRODUCER.phone,
                         performanceCountOf(),
-                        auditionCountOf()
+                        auditionPostCountOf()
                 ))
                 .from(MEMBER)
                 .leftJoin(PRODUCER).on(PRODUCER.memberId.eq(MEMBER.id))
@@ -280,10 +282,10 @@ public class AdminDashboardRepository {
                 .where(PERFORMANCE.ownerId.eq(MEMBER.id));
     }
 
-    private Expression<Long> auditionCountOf() {
-        return JPAExpressions.select(AUDITION.count())
-                .from(AUDITION)
-                .where(AUDITION.ownerId.eq(MEMBER.id));
+    private Expression<Long> auditionPostCountOf() {
+        return JPAExpressions.select(AUDITION_POST.count())
+                .from(AUDITION_POST)
+                .where(AUDITION_POST.ownerId.eq(MEMBER.id));
     }
 
     private Expression<Long> submissionCountOf() {

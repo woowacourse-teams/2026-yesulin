@@ -54,6 +54,16 @@ it("클립보드 쓰기를 거절하면 실패를 표시하고 같은 버튼으�
   expect(link.textContent).toContain("복사됨");
 });
 
+it("목록에서 링크를 복사하면 버튼 이름을 유지하고 결과를 알린다", async () => {
+  await act(async () => root.render(<AdminPostCopyButtons post={post} compact />));
+  const [, link] = container.querySelectorAll("button");
+  await act(async () => link.click());
+  expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/posts/427`);
+  expect(link.textContent).toBe("링크 복사");
+  expect(link.nextElementSibling?.getAttribute("role")).toBe("status");
+  expect(link.nextElementSibling?.textContent).toBe("복사됨");
+});
+
 it("연속 복사하면 마지막 복사가 끝난 시점부터 2초 동안 결과를 표시한다", async () => {
   vi.useFakeTimers();
   const [, link] = await render(post);

@@ -7,6 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import art.yesulin.auditionpost.application.AuditionPostWriteCommand;
+import art.yesulin.auditionpost.application.AuditionPostWriteService;
+import art.yesulin.auditionpost.domain.AuditionPostRepository;
 import art.yesulin.auth.application.MemberPrincipal;
 import art.yesulin.auth.application.social.SocialProvider;
 import art.yesulin.auth.domain.member.Member;
@@ -33,6 +36,7 @@ import art.yesulin.support.ObjectStorageTestConfiguration;
 import art.yesulin.support.ShowTestFixture;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +65,12 @@ class AdminDashboardControllerTest {
 
     @Autowired
     private ProducerRepository producerRepository;
+
+    @Autowired
+    private AuditionPostWriteService auditionPostWriteService;
+
+    @Autowired
+    private AuditionPostRepository auditionPostRepository;
 
     @Autowired
     private AdminAuditLogRepository adminAuditLogRepository;
@@ -93,6 +103,7 @@ class AdminDashboardControllerTest {
                 showRepository, sessionRepository, reservationRepository, fileAssetRepository, fileReferenceRepository
         );
         showFixture.cleanUp();
+        auditionPostRepository.deleteAll();
         socialAccountRepository.deleteAll();
         adminAuditLogRepository.deleteAll();
         producerRepository.deleteAll();
@@ -192,13 +203,21 @@ class AdminDashboardControllerTest {
 
     @Test
     void listsProducersWithCompanyInformation() throws Exception {
+        var command = new AuditionPostWriteCommand("뮤지컬", "배우 모집", "", "상시", "운영팀", "", List.of(), List.of());
+        auditionPostWriteService.publishByOwner(activeProducerId, command);
+        long linked = auditionPostWriteService.write(ADMIN.memberId(), command).id();
+        auditionPostWriteService.changeOwner(ADMIN.memberId(), linked, activeProducerId);
+        auditionPostWriteService.write(ADMIN.memberId(), command);
+
         mockMvc.perform(get("/api/v1/admin/producers")
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, ADMIN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.producers.length()").value(2))
                 .andExpect(jsonPath("$.producers[0].status").value("PENDING"))
                 .andExpect(jsonPath("$.producers[0].companyName").value("대기 기획사"))
-                .andExpect(jsonPath("$.producers[0].performanceCount").value(0));
+                .andExpect(jsonPath("$.producers[0].performanceCount").value(0))
+                .andExpect(jsonPath("$.producers[0].auditionCount").value(0))
+                .andExpect(jsonPath("$.producers[1].auditionCount").value(2));
     }
 
     @Test

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import art.yesulin.auditionpost.application.AuditionPostEditResult.Attachment;
 import art.yesulin.auditionpost.application.AuditionPostImportServiceTest.FakeSource;
 import art.yesulin.auditionpost.domain.AuditionPost;
+import art.yesulin.auditionpost.domain.AuditionPostContent;
 import art.yesulin.auditionpost.domain.AuditionPostCreation;
 import art.yesulin.auditionpost.domain.AuditionPostErrorCode;
 import art.yesulin.auditionpost.domain.AuditionPostFileKind;
@@ -22,6 +23,7 @@ import art.yesulin.producer.domain.Producer;
 import art.yesulin.producer.domain.ProducerRepository;
 import art.yesulin.support.FakeObjectStorage;
 import art.yesulin.support.ObjectStorageTestConfiguration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -29,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -125,6 +128,25 @@ class AuditionPostOwnerWriteTest {
         AdminAuditionPostResult listed = auditionPostService.findAllForAdmin(null).getFirst();
         assertEquals(COMPANY, listed.ownerName());
         assertEquals(AuditionPostCreation.PRODUCER_WRITE, listed.createdVia());
+    }
+
+    @Test
+    void filtersProducerPostsBeforeApplyingTheAdminListLimit() {
+        long older = writeService.publishByOwner(PRODUCER_ID, command("이전 공고", "", List.of())).id();
+        final long other = writeService.publishByOwner(OTHER_PRODUCER_ID, command("다른 회원 공고", "", List.of())).id();
+        auditionPostService.changeStatus(ADMIN_ID, older, AuditionPostStatus.HIDDEN);
+        repository.saveAll(IntStream.range(0, 200).mapToObj(index -> AuditionPost.write(
+                new AuditionPostContent("뮤지컬", "운영자 공고 " + index, "", "상시", "", null, ""),
+                List.of(), List.of(), ADMIN_ID, Instant.EPOCH
+        )).toList());
+
+        var recent = auditionPostService.findAllForAdmin(null);
+        assertEquals(200, recent.size());
+        assertTrue(recent.stream().allMatch(post -> post.createdVia() == AuditionPostCreation.ADMIN_WRITE));
+        var producerPosts = auditionPostService.findAllForAdmin(null, AuditionPostCreation.PRODUCER_WRITE);
+        assertEquals(List.of(other, older), producerPosts.stream().map(AdminAuditionPostResult::id).toList());
+        var ownedPosts = auditionPostService.findAllForAdmin(PRODUCER_ID, AuditionPostCreation.PRODUCER_WRITE);
+        assertEquals(List.of(older), ownedPosts.stream().map(AdminAuditionPostResult::id).toList());
     }
 
     @Test

@@ -369,7 +369,7 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 | GET | `/api/v1/public/audition-posts/{postId}/recommendations` | 공개 | 없음 | `200 PublicAuditionPostRecommendations`, 비공개·없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/views` | 공개(CSRF 필요) | 선택 쿼리 `src=kakao` | `204`, 공개 중이 아니거나 없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/redirects` | 공개 | 없음 | `204`, 공개 중·없는 공고는 `404` |
-| GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`(선택) query | `200 AdminAuditionPostsResponse(posts)` |
+| GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`, `createdVia`(각각 선택) query | `200 AdminAuditionPostsResponse(posts)` |
 | POST | `/api/v1/admin/audition-posts` | Admin | `WriteAuditionPostRequest(category, title, pay, deadlineText, authorName, bodyHtml?, tags, attachmentUrls)` | `201 AdminAuditionPostResult` |
 | POST | `/api/v1/admin/audition-posts/uploads` | Admin | `PrepareAuditionPostUploadRequest(kind: IMAGE/ATTACHMENT, filename, contentType?, size)` | `201 AuditionPostUploadResult(url, method, headers, expiresAt, publicUrl)` |
 | POST | `/api/v1/admin/audition-posts/otr-imports` | Admin | `ImportOtrAuditionPostRequest(otrId, overwriteEdited?)` | 처음이면 `201`, 다시 가져오면 `200 AuditionPostImportResult` |
@@ -485,7 +485,8 @@ page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_R
 지운다. 덮어쓰면 수정 표시가 지워진다. 자동 가져오기는 이미 있는 번호를 건너뛰므로 고친 내용을 덮어쓰지 않는다.
 수정과 다시 가져오기는 공고 행을 잠그고 순서대로 처리한다. 나중에 저장한 요청은 앞 요청이 뺀 파일을 이 공고의 파일로 보지 않는다.
 
-운영 목록에 `ownerId`를 주면 그 기획사에 연결된 공고만 최근 200건 준다.
+운영 목록은 `ownerId`로 연결된 기획사를, `createdVia`로 처음 만든 경로를 거른 뒤 최근 200건을 준다.
+두 조건을 함께 적용할 수 있다. 관리자 검색의 ‘공연사 직접 등록’은 `createdVia=PRODUCER_WRITE`를 사용한다.
 
 OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`getUserMenu('회원 번호','공고 번호',…)`)에서 회원 번호를 읽어
 `sourceAuthorId`로 저장한다. 공고 번호가 맞지 않거나 링크가 없으면 비운다. `author-links` POST는 그 OTR 회원 번호를 기획사에
@@ -1384,6 +1385,7 @@ submission ID와 변경할 status·memo·note 중 하나 이상을 요구한다.
 비밀번호가 틀리면 전체 요청을 거부하고 어떤 파일도 삭제하지 않는다. 파일별 실패는 다른 파일의 처리를 막지 않는다.
 S3 삭제 실패 시 `DELETING` 상태가 남으며 같은 파일 ID로 재시도할 수 있다. 완료된 단건 삭제 재요청은 `204`다.
 
+`AdminProducersResponse`의 `auditionCount`는 각 가입 회원에 연결된 현재 공고의 수다. 공개 상태와 작성 경로에 관계없이 `ownerId`로 집계한다.
 기획사 목록은 이메일 미인증(`PENDING`) 계정을 앞에 두고 최근 가입 순으로 정렬한다. 공고 목록은 최근 생성 순으로 전체를 반환한다.
 무료 공연 목록은 최근 생성 순으로 전체를 반환한다. 각 공연은 `showId`, `title`, `status`, `companyName`(계정 기획사명),
 `hostName`(공연에 따로 적은 주최 이름, 없으면 빈 문자열이며 관객에게는 `companyName`이 보임),
