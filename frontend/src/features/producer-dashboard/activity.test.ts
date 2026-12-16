@@ -9,7 +9,8 @@ const now = Date.parse("2026-11-17T06:00:00Z");
 function post(overrides: Partial<ProducerAuditionPost> = {}): ProducerAuditionPost {
   return {
     id: 1, title: "공고", category: "연극", deadlineText: "오늘까지", status: "PUBLISHED", closed: false,
-    viewCount: 0, createdAt: "2026-10-01T00:00:00Z", updatedAt: "2026-11-16T06:00:00Z", ...overrides,
+    viewCount: 0, postedAt: "2026-10-01T00:00:00Z", alertChatMembers: 109,
+    createdAt: "2026-10-01T00:00:00Z", updatedAt: "2026-11-16T06:00:00Z", ...overrides,
   };
 }
 

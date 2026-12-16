@@ -8,6 +8,7 @@ import art.yesulin.auditionpost.application.AuditionPostService;
 import art.yesulin.auditionpost.application.AuditionPostUploadResult;
 import art.yesulin.auditionpost.application.AuditionPostUploadService;
 import art.yesulin.auditionpost.application.AuditionPostWriteService;
+import art.yesulin.auditionpost.domain.AuditionPostCreation;
 import art.yesulin.auditionpost.presentation.api.PrepareAuditionPostUploadRequest;
 import art.yesulin.auth.application.MemberPrincipal;
 import art.yesulin.auth.application.annotation.LoginMember;
@@ -42,13 +43,15 @@ public class AdminAuditionPostController {
     private final AuditionPostWriteService writeService;
     private final AuditionPostUploadService uploadService;
 
-    /** {@code ownerId}를 주면 그 기획사에 연결된 공고만 준다. */
     @GetMapping
     public ResponseEntity<AdminAuditionPostsResponse> findAll(
             @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
-            @RequestParam(required = false) Long ownerId
+            @RequestParam(required = false) Long ownerId,
+            @RequestParam(required = false) AuditionPostCreation createdVia
     ) {
-        return ResponseEntity.ok(new AdminAuditionPostsResponse(auditionPostService.findAllForAdmin(ownerId)));
+        return ResponseEntity.ok(new AdminAuditionPostsResponse(
+                auditionPostService.findAllForAdmin(ownerId, createdVia)
+        ));
     }
 
     /** 원문 없이 쓴 공고는 숨김으로 만든다. */

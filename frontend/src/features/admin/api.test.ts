@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { reportError } from "../monitoring/report-error";
 import { isRequestId, REQUEST_ID_HEADER } from "../monitoring/request-id";
 import {
-  changeMemberStatus, deleteUnusedFiles, fetchAuditLogs, fetchLogs, fetchOpenChatVisits, fetchOtrRedirects,
+  changeMemberStatus, deleteUnusedFiles, fetchAuditLogs, fetchAuditionPosts, fetchLogs, fetchOpenChatVisits, fetchOtrRedirects,
   fetchShows, fetchUnusedFiles, normalizeAdminLog, resendMemberVerification,
 } from "./api";
 
@@ -14,6 +14,32 @@ afterEach(() => {
 });
 
 describe("admin API", () => {
+  it("공고 목록은 선택한 가입 회원과 등록 경로만 서버로 보낸다", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => Response.json({ posts: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchAuditionPosts(11, "PRODUCER_WRITE");
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/v1/admin/audition-posts?ownerId=11&createdVia=PRODUCER_WRITE",
+      { method: "GET", credentials: "include" },
+    );
+    await fetchAuditionPosts();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/admin/audition-posts", { method: "GET", credentials: "include" });
+  });
+
+  it("서버가 등록 경로를 무시한 경우 일부 결과를 정상 목록으로 반환하지 않는다", async () => {
+    const mixed = [{ createdVia: "ADMIN_WRITE" }, { createdVia: "PRODUCER_WRITE" }];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ posts: mixed }))
+      .mockResolvedValueOnce(Response.json({ posts: mixed }))
+      .mockResolvedValueOnce(Response.json({ posts: [mixed[1]] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchAuditionPosts(undefined, "PRODUCER_WRITE")).rejects.toThrow("등록 경로");
+    await expect(fetchAuditionPosts()).resolves.toEqual(mixed);
+    await expect(fetchAuditionPosts(undefined, "PRODUCER_WRITE")).resolves.toEqual([mixed[1]]);
+  });
+
   it("관리자 인증 메일 재전송은 대상 ID와 세션을 사용하고 60초 제한을 전달한다", async () => {
     vi.stubGlobal("document", { cookie: "XSRF-TOKEN=admin-csrf" });
     const fetchMock = vi.fn()

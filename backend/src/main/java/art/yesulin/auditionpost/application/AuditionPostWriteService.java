@@ -26,11 +26,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -45,9 +50,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class AuditionPostWriteService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(AuditionPostWriteService.class);
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private static final String TARGET_TYPE = "AUDITION_POST";
     private static final int OWNER_LIST_LIMIT = 200;
+    private static final ToIntFunction<Instant> NO_ESTIMATE = ignored -> 0;
 
     private final AuditionPostRepository repository;
     private final AuditionPostCountQuery countQuery;
@@ -55,6 +62,7 @@ public class AuditionPostWriteService {
     private final AuditionPostUploadService uploadService;
     private final AdminAuditLogRepository auditLogRepository;
     private final AuditionPostOwners owners;
+    private final AlertChatMemberService alertChatMemberService;
     private final AuditionPostAuthorLinkRepository authorLinkRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactions;
@@ -67,6 +75,7 @@ public class AuditionPostWriteService {
             AuditionPostUploadService uploadService,
             AdminAuditLogRepository auditLogRepository,
             AuditionPostOwners owners,
+            AlertChatMemberService alertChatMemberService,
             AuditionPostAuthorLinkRepository authorLinkRepository,
             ApplicationEventPublisher eventPublisher,
             PlatformTransactionManager transactionManager,
@@ -78,6 +87,7 @@ public class AuditionPostWriteService {
         this.uploadService = uploadService;
         this.auditLogRepository = auditLogRepository;
         this.owners = owners;
+        this.alertChatMemberService = alertChatMemberService;
         this.authorLinkRepository = authorLinkRepository;
         this.eventPublisher = eventPublisher;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -91,12 +101,25 @@ public class AuditionPostWriteService {
     }
 
     /** 기획사가 올렸거나 운영자가 연결해 준 공고를 최근 순서로. 운영자가 숨긴 공고도 포함한다. */
-    @Transactional(readOnly = true)
     public List<ProducerAuditionPostResult> findOwned(long ownerId) {
         LocalDate today = LocalDate.now(clock.withZone(KOREA));
-        return repository.findAllByOwnerIdOrderByIdDesc(ownerId, PageRequest.of(0, OWNER_LIST_LIMIT)).stream()
-                .map(post -> ProducerAuditionPostResult.from(post, today))
+        var posts = repository.findAllByOwnerIdOrderByIdDesc(ownerId, PageRequest.of(0, OWNER_LIST_LIMIT));
+        var membersAt = alertChatMembersFor(posts);
+        return posts.stream()
+                .map(post -> ProducerAuditionPostResult.from(post, today, KOREA, membersAt))
                 .toList();
+    }
+
+    private ToIntFunction<Instant> alertChatMembersFor(List<AuditionPost> posts) {
+        if (posts.stream().noneMatch(AuditionPost::isPublished)) {
+            return NO_ESTIMATE;
+        }
+        try {
+            return alertChatMemberService.members()::at;
+        } catch (DataAccessException | TransactionException failure) {
+            LOGGER.warn("공고 알림 인원 이력 조회 실패로 내 공고에 실측 조회수를 표시합니다.", failure);
+            return NO_ESTIMATE;
+        }
     }
 
     /** 다른 기획사의 공고는 없는 공고처럼 404다. */
@@ -163,7 +186,7 @@ public class AuditionPostWriteService {
                     content.getPay(), content.getDeadlineText()
             ));
             countQuery.invalidateAfterCommit();
-            return ProducerAuditionPostResult.from(post, LocalDate.ofInstant(now, KOREA));
+            return ProducerAuditionPostResult.from(post, LocalDate.ofInstant(now, KOREA), KOREA, NO_ESTIMATE);
         }));
     }
 
@@ -194,7 +217,8 @@ public class AuditionPostWriteService {
                         post.getId(), owners.nameOf(post), post.getContent().getTitle(), applied.changes()
                 ));
             }
-            return new Edited<>(ProducerAuditionPostResult.from(post, applied.today()), applied.removed());
+            var result = ProducerAuditionPostResult.from(post, applied.today(), KOREA, NO_ESTIMATE);
+            return new Edited<>(result, applied.removed());
         }));
         deleteRemoved(edited);
         return edited.post();
