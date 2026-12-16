@@ -61,3 +61,7 @@
 수정 평가표 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 0. 작업 누적 발견 3 / 해결 3 / 미해결 0 / P0 0 / P1 0 / P2 2 / P3 1. PRECHECK 1 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 1 / EXTERNAL 0. 오탐 0.
 
 프런트 표적 테스트 24건과 ESLint, `npm run build -- --webpack`이 통과했다. 백엔드 표적 테스트 25건, Checkstyle과 `bootJar`가 통과했다. 브라우저에는 테스트 공고를 사용했으며 운영의 개별 공고 상태는 미확인이다.
+
+## 최초 기록 PR 연결
+
+[PR #687](https://github.com/woowacourse-teams/2026-yesulin/pull/687)에 이 작업의 F01·F02·F03을 처음 기록했다. 위 사건 이력의 최초 PR `PENDING`은 모두 #687에 연결한다. 조사 v1과 수정 v2를 합쳐 필수 PASS 8 / FAIL 0 / UNVERIFIED 1 / N/A 0이다. 조사 E05는 운영 데이터 확인이 필요한 항목으로 남는다.

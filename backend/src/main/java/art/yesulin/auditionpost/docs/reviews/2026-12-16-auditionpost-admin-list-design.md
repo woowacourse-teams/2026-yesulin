@@ -37,3 +37,7 @@
 | F02-E02 | 2026-12-16-auditionpost-admin-list-design-F02 | FIXED | 2026-12-16T17:52+09:00 | 입력 전후 이름과 별도 도움말 연결 확인 · PENDING |
 
 필수 PASS 5 / FAIL 0 / UNVERIFIED 0 / N/A 0. 발견 2 / 해결 2 / 미해결 0 / P0 0 / P1 0 / P2 1 / P3 1. PRECHECK 0 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0. 오탐 0.
+
+## 최초 기록 PR 연결
+
+[PR #687](https://github.com/woowacourse-teams/2026-yesulin/pull/687)에 이 작업의 F01·F02를 처음 기록했다. 위 사건 이력의 최초 PR `PENDING`은 모두 #687에 연결한다.
