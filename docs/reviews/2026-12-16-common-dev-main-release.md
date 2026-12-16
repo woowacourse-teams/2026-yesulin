@@ -14,6 +14,7 @@
 | R06 | 자동 병합 중 불필요한 코드·설정·의존성 유입 | 별도 평가에서 병합 결과, 변경 범위의 참조와 남은 릴리즈 위험을 확인한다. | 예 |
 | R07 | 새 프론트와 기존 백엔드가 함께 노출될 때 심사 저장 실패 | 배포와 롤백에서 판정·되돌리기 API가 유지되는지 두 버전의 계약을 비교한다. | 예 |
 | R08 | 실제 운영에서 마이그레이션·외부 서비스·화면 전환 실패 | 운영 DB 적용, 배포 전환, SMTP·PostHog 실제 연동, 브라우저·실기기 확인. | 예 |
+| R09 | 공개된 치명 등급 의존성이 운영에 남음 | 열린 Dependabot 경보의 영향 범위를 확인하고 운영 및 후보의 고정 버전을 비교한다. | 예 |
 
 ## 판정
 
@@ -27,8 +28,21 @@
 | R06 | PASS | 독립 평가 1회에서 두 원격 브랜치, 충돌 해결, API·마이그레이션·운영 설정과 변경 범위의 미사용 코드·파일·의존성·문서 참조를 검토했다. 추가 P0·P1 및 새로 깨진 상대 링크를 발견하지 않았다. |
 | R07 | FAIL | 새 프론트의 판정·되돌리기 요청은 `/decision`만 사용한다. 현 `main` 백엔드에는 이 경로가 없고, 새 백엔드는 기존 통합 PATCH도 제공한다. 프론트가 먼저 공개되거나 백엔드만 롤백되면 판정 저장이 실패한다. |
 | R08 | UNVERIFIED | 운영 DB 적용, 실제 배포 순서·롤백, 운영 SMTP·PostHog, 브라우저·실기기 스모크 및 이 릴리즈 PR의 원격 CI는 로컬 평가에서 확인하지 않았다. |
+| R09 | FAIL | GitHub Dependabot의 열린 Critical 경보 12건에 해당하는 버전이 후보에도 있다. 런타임 11건, 개발 1건이다. 의존성 선언과 잠금 파일은 운영 기준과 동일하다. |
 
 심사 판정의 배포 순서가 병합 차단 항목이다. 운영 백엔드에서 판정 전용 경로가 동작하는 것을 확인한 뒤 프론트를 공개할 수 있어야 한다. 백엔드 롤백 시 프론트도 호환되는 버전으로 되돌릴 수 있어야 한다. 공고 추천은 운영 API 응답을 확인한 뒤 별도 플래그로 활성화한다.
+
+## 기존 Critical 의존성 경보
+
+GitHub가 추적 중인 기존 경보를 참조한다. 이번 작업의 신규 결함 수에는 합산하지 않는다.
+릴리즈 후보의 `next` 16.2.12, `@sentry/nextjs` 10.72.0과 PDF 워커의 Pillow 12.3.0이 런타임 11건에 해당한다.
+개발 의존성 `cross-spawn` 7.0.6 경보는 1건이다. 영향 버전은 각 경보의 범위와 잠금 파일을 대조했다.
+서비스별 실제 노출 조건 확인과 의존성 수정은 남아 있다.
+
+- Next.js [#13](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/13), [#15](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/15), [#28](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/28), [#47](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/47), [#49](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/49).
+- Sentry [#48](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/48).
+- Pillow [#55](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/55), [#64](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/64), [#81](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/81), [#86](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/86), [#95](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/95).
+- cross-spawn [#127](https://github.com/woowacourse-teams/2026-yesulin/security/dependabot/127).
 
 ## 문제 이력
 
@@ -40,7 +54,7 @@
 | E04 | 2026-12-16-common-dev-main-release-F03 | CONFIRMED | 2026-12-16T17:15:46+09:00 | PRECHECK · P3 / TEST / EXISTING. 운영 브랜치에서 온 홈 공연 fixture가 문자열 필수 타입 `posterUrl`에 null을 넣어 별도 TypeScript 검사 실패. |
 | E05 | 2026-12-16-common-dev-main-release-F03 | FIXED | 2026-12-16T17:16:43+09:00 | 유효한 로컬 포스터 경로를 넣고 관련 테스트·타입·린트 재검증. |
 
-- 필수 PASS 6 / FAIL 1 / UNVERIFIED 1 / N/A 0. 검증률 6/8.
+- 필수 PASS 6 / FAIL 2 / UNVERIFIED 1 / N/A 0. 검증률 6/9.
 - 신규 발견 3 / 해결 2 / 미해결 1 / P0 0 / P1 1 / P2 1 / P3 1.
 - PRECHECK 3 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0.
 
