@@ -7,7 +7,6 @@ import art.yesulin.auditionpost.domain.alertchat.AlertChatMembers;
 import art.yesulin.company.application.CompanySummary;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.function.Function;
@@ -53,8 +52,7 @@ public record PublicAuditionPostResult(
             Function<String, String> publicUrl
     ) {
         AuditionPostContent content = post.getContent();
-        LocalDateTime sourcePostedAt = content.getSourcePostedAt();
-        Instant postedAt = sourcePostedAt == null ? null : sourcePostedAt.atZone(zone).toInstant();
+        Instant postedAt = content.postedAt(zone);
         List<String> imageUrls = post.images().stream().map(image -> publicUrl.apply(image.getObjectKey())).toList();
         return new PublicAuditionPostResult(
                 post.getId(),

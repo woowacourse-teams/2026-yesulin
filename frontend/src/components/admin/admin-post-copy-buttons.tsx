@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { IconType } from "react-icons";
+import { PiLinkSimple, PiMegaphoneSimple } from "react-icons/pi";
 import type { AdminAuditionPost } from "@/features/admin/types";
 import { OPENCHAT_SOURCE } from "@/features/audition-posts/openchat-reminder-tag";
 import { auditionPostRoutes } from "@/features/audition-posts/types";
@@ -20,7 +22,14 @@ function alertText(post: SharePost, link: URL) {
   ].join("\n");
 }
 
-function CopyButton({ label, getText }: { label: string; getText: () => string }) {
+type CopyButtonProps = {
+  label: string;
+  getText: () => string;
+  compact: boolean;
+  icon: IconType;
+};
+
+function CopyButton({ label, getText, icon: Icon, compact }: CopyButtonProps) {
   const [feedback, setFeedback] = useState<{ message: string } | null>(null);
   useEffect(() => {
     if (!feedback) return;
@@ -37,6 +46,21 @@ function CopyButton({ label, getText }: { label: string; getText: () => string }
     }
   }
 
+  if (compact) {
+    return (
+      <div className="relative">
+        <button type="button" onClick={copy}
+          className="inline-flex min-h-11 items-center justify-center gap-1 rounded-control px-1 text-xs font-medium text-muted-strong transition-colors hover:bg-brand-soft hover:text-brand-strong active:bg-brand-soft-strong sm:gap-1.5 sm:px-2.5 sm:text-dense">
+          <Icon aria-hidden size={17} className="max-[385px]:hidden" />
+          {label}
+        </button>
+        <span role="status" className="absolute bottom-full left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-foreground px-2 py-1 text-xs text-white empty:sr-only">
+          {feedback?.message}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <AdminActionButton onClick={copy} aria-live="polite">
       {feedback && <span className="sr-only">{label} · </span>}
@@ -45,13 +69,17 @@ function CopyButton({ label, getText }: { label: string; getText: () => string }
   );
 }
 
-export function AdminPostCopyButtons({ post }: { post: SharePost }) {
+export function AdminPostCopyButtons({ post, compact = false }: { post: SharePost; compact?: boolean }) {
   if (post.status !== "PUBLISHED" && !post.sourceUrl) return null;
   const link = () => new URL(auditionPostRoutes.detail(post.id), window.location.origin);
-  return (
+  const buttons = (
     <>
-      {typeof post.pay === "string" && <CopyButton label="알림 문구 복사" getText={() => alertText(post, link())} />}
-      <CopyButton label="링크 복사" getText={() => link().href} />
+      {typeof post.pay === "string" && (
+        <CopyButton label="알림 문구 복사" compact={compact} icon={PiMegaphoneSimple} getText={() => alertText(post, link())} />
+      )}
+      <CopyButton label="링크 복사" compact={compact} icon={PiLinkSimple} getText={() => link().href} />
     </>
   );
+  if (compact) return <div className="flex items-center sm:gap-1">{buttons}</div>;
+  return buttons;
 }

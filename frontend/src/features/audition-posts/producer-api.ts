@@ -24,6 +24,8 @@ export type ProducerAuditionPost = {
   readonly closed: boolean;
   readonly status: EditableAuditionPostStatus;
   readonly viewCount: number;
+  readonly postedAt: string | null;
+  readonly alertChatMembers: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 };

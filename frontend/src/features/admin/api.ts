@@ -21,6 +21,7 @@ import type {
   AdminAuditionPost,
   AdminAuditionPostAuthorFill,
   AdminAuditionPostAuthorLinkResult,
+  AdminAuditionPostCreation,
   AdminAuditionPostImport,
   AdminAuditionPostOwnerOverview,
   AdminAuditionPostStatus,
@@ -329,12 +330,21 @@ export async function completeTimetableMessages(messageIds: readonly number[]): 
   return body.messages;
 }
 
-/** 최근 공고 200건. `ownerId`를 주면 그 기획사에 연결된 공고만 준다. */
-export async function fetchAuditionPosts(ownerId?: number): Promise<readonly AdminAuditionPost[]> {
+export async function fetchAuditionPosts(
+  ownerId?: number,
+  createdVia?: AdminAuditionPostCreation,
+): Promise<readonly AdminAuditionPost[]> {
+  const params = new URLSearchParams();
+  if (ownerId !== undefined) params.set("ownerId", String(ownerId));
+  if (createdVia !== undefined) params.set("createdVia", createdVia);
+  const query = params.toString();
   const body = await getJson<{ readonly posts: readonly AdminAuditionPost[] }>(
-    ownerId === undefined ? "/audition-posts" : `/audition-posts?ownerId=${ownerId}`,
+    `/audition-posts${query && `?${query}`}`,
     "공고 목록을 불러오지 못했습니다.",
   );
+  if (createdVia && body.posts.some((post) => post.createdVia !== createdVia)) {
+    throw new Error("등록 경로 필터가 적용되지 않았어요. 전체 등록 경로로 전환하거나 잠시 후 다시 시도해 주세요.");
+  }
   return body.posts;
 }
 

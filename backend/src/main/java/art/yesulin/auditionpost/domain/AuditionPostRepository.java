@@ -160,7 +160,14 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
 
     List<AuditionPost> findAllByOrderByIdDesc(Pageable pageable);
 
+    @Transactional(readOnly = true)
     List<AuditionPost> findAllByOwnerIdOrderByIdDesc(long ownerId, Pageable pageable);
+
+    @Query("select p from AuditionPost p where p.createdVia = :createdVia"
+            + " and (:ownerId is null or p.ownerId = :ownerId) order by p.id desc")
+    List<AuditionPost> findRecentByCreation(
+            @Param("createdVia") AuditionPostCreation createdVia, @Param("ownerId") Long ownerId, Pageable pageable
+    );
 
     /** 공연사 화면의 공고 목록. 마감한 공고도 원문 작성 최신순으로 함께 보여 준다. */
     @Query("select p from AuditionPost p where p.companyId = :companyId and p.status = :status"

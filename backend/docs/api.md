@@ -369,7 +369,7 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 | GET | `/api/v1/public/audition-posts/{postId}/recommendations` | 공개 | 없음 | `200 PublicAuditionPostRecommendations`, 비공개·없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/views` | 공개(CSRF 필요) | 선택 쿼리 `src=kakao` | `204`, 공개 중이 아니거나 없는 공고는 `404` |
 | POST | `/api/v1/public/audition-posts/{postId}/redirects` | 공개 | 없음 | `204`, 공개 중·없는 공고는 `404` |
-| GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`(선택) query | `200 AdminAuditionPostsResponse(posts)` |
+| GET | `/api/v1/admin/audition-posts` | Admin | `ownerId`, `createdVia`(각각 선택) query | `200 AdminAuditionPostsResponse(posts)` |
 | POST | `/api/v1/admin/audition-posts` | Admin | `WriteAuditionPostRequest(category, title, pay, deadlineText, authorName, bodyHtml?, tags, attachmentUrls)` | `201 AdminAuditionPostResult` |
 | POST | `/api/v1/admin/audition-posts/uploads` | Admin | `PrepareAuditionPostUploadRequest(kind: IMAGE/ATTACHMENT, filename, contentType?, size)` | `201 AuditionPostUploadResult(url, method, headers, expiresAt, publicUrl)` |
 | POST | `/api/v1/admin/audition-posts/otr-imports` | Admin | `ImportOtrAuditionPostRequest(otrId, overwriteEdited?)` | 처음이면 `201`, 다시 가져오면 `200 AuditionPostImportResult` |
@@ -485,7 +485,8 @@ page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_R
 지운다. 덮어쓰면 수정 표시가 지워진다. 자동 가져오기는 이미 있는 번호를 건너뛰므로 고친 내용을 덮어쓰지 않는다.
 수정과 다시 가져오기는 공고 행을 잠그고 순서대로 처리한다. 나중에 저장한 요청은 앞 요청이 뺀 파일을 이 공고의 파일로 보지 않는다.
 
-운영 목록에 `ownerId`를 주면 그 기획사에 연결된 공고만 최근 200건 준다.
+운영 목록은 `ownerId`로 연결된 기획사를, `createdVia`로 처음 만든 경로를 거른 뒤 최근 200건을 준다.
+두 조건을 함께 적용할 수 있다. 관리자 검색의 ‘공연사 직접 등록’은 `createdVia=PRODUCER_WRITE`를 사용한다.
 
 OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`getUserMenu('회원 번호','공고 번호',…)`)에서 회원 번호를 읽어
 `sourceAuthorId`로 저장한다. 공고 번호가 맞지 않거나 링크가 없으면 비운다. `author-links` POST는 그 OTR 회원 번호를 기획사에
@@ -502,10 +503,12 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 `unlinkedAuthors`는 기획사가 없는 원문 공고를 작성자별로 묶은 `source`, `sourceAuthorId`(번호가 없으면 null이고 닉네임으로만 묶음),
 `authorName`, `postCount`, `latestCreatedAt`를 공고가 많은 순서로 100명까지 담고, 자동 연결이 있는 작성자는 뺀다.
 
-공고 알림 오픈채팅방 인원: 공개 목록·상세·공연사 공고 목록의 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
+공개 목록·상세·공연사 공고 목록과 기획사 내 공고 목록의 공개 공고에서 `alertChatMembers`는 공고를 올린 시각(`postedAt`)까지 운영자가
 마지막으로 적은 공고 알림 카카오톡 오픈채팅방 인원이다. 인기순 목록과 홈 ‘많이 본 공고’의 순위 및 조회수에는 `viewCount`만 쓴다.
-그 외 공개 공고 카드와 상세에서는 이 인원으로 알림을 보고 공고를 확인했을 인원을 추정해
-실제 조회수와 큰 값을 보여 준다. 처음 적기 전에 올라왔거나 `postedAt`이 null인 공고는 기록 전 인원 109명이다.
+그 외 공개 공고 카드와 상세, 기획사 내 공고 목록의 공개 중인 공고에는 오픈채팅방 확인 추정치와 실제 조회수 중 큰 값을 보여 준다.
+응답의 `viewCount`는 항상 실제 조회수다. 처음 적기 전에 올라왔거나 `postedAt`이 null인 공고는 기록 전 인원 109명이다.
+기획사 내 공고 목록에서 인원 이력 조회에 실패하면 `alertChatMembers`는 0이며 실측 조회수만 표시한다. 기획사의 올리기·수정
+응답과 검토 전·숨김 공고에도 추정치를 사용하지 않으므로 이 값은 0이다. 이력 장애는 공고 저장에 영향을 주지 않는다.
 `alert-chat-members` POST는 지금 인원(1~10,000)을 요청 시각으로 적고, 그 시각부터 올라오는 공고에만 적용한다. 이미 올라온 공고의
 인원은 바뀌지 않으며 기록은 고치거나 지우지 않는다. 범위 밖이거나 빠진 값은 `400 INVALID_REQUEST`다. 응답과 GET의
 `currentMemberCount`는 지금 적용하는 인원(기록이 없으면 109), `initialMemberCount`는 기록 전 인원, `history(id, memberCount, recordedAt)`는
@@ -518,9 +521,10 @@ OTR 작성자 자동 연결: 가져오기는 OTR 상세의 작성자 링크(`get
 검토 전인 공연사도 연결할 수 있고 같은 공연사로 다시 보내면 기록하지 않는다. `AUDITION_POST_COMPANY_CHANGED`로 남긴다.
 
 기획사 API는 자기가 올렸거나 운영자가 연결한 공고만 다룬다. 다른 기획사의 공고는 없는 공고처럼 `404 AUDITION_POST_NOT_FOUND`다.
-목록 `ProducerAuditionPostResult`는 `id`, `category`, `title`, `deadlineText`, `closed`, `status`, `viewCount`, `createdAt`,
-`updatedAt`을 최근 순 200건까지 담고, 검토 전·내린 공고도 포함한다. 올리기는 바로 `PUBLISHED`로 만들고 작성자를 기획사 이름으로
-정한다. 요청에 작성자는 없다. 고치기는 작성자와 공개 상태를 바꾸지 않는다. 본문·첨부 규칙과 업로드는 운영자와 같고, 저장할 때
+목록 항목과 올리기·수정 응답 `ProducerAuditionPostResult`는 `id`, `category`, `title`, `deadlineText`, `closed`, `status`, `viewCount`,
+`postedAt`, `alertChatMembers`, `createdAt`, `updatedAt`을 담는다. 목록은 검토 전·내린 공고도 포함해 최근 순 200건까지 반환한다.
+올리기는 바로 `PUBLISHED`로 만들고 작성자를 기획사 이름으로 정한다. 요청에 작성자는 없다.
+고치기는 작성자와 공개 상태를 바꾸지 않는다. 본문·첨부 규칙과 업로드는 운영자와 같고, 저장할 때
 그 기획사가 올린 업로드만 확정한다. 올리기와 바뀐 항목이 있는 고치기는 커밋 뒤 공고 알림 Slack 채널로 알린다
 (`YESULIN_SLACK_WEBHOOK_URL`, 없으면 로그만 남긴다). 알림 실패는 저장 결과에 영향을 주지 않는다.
 
@@ -1384,6 +1388,7 @@ submission ID와 변경할 status·memo·note 중 하나 이상을 요구한다.
 비밀번호가 틀리면 전체 요청을 거부하고 어떤 파일도 삭제하지 않는다. 파일별 실패는 다른 파일의 처리를 막지 않는다.
 S3 삭제 실패 시 `DELETING` 상태가 남으며 같은 파일 ID로 재시도할 수 있다. 완료된 단건 삭제 재요청은 `204`다.
 
+`AdminProducersResponse`의 `auditionCount`는 각 가입 회원에 연결된 현재 공고의 수다. 공개 상태와 작성 경로에 관계없이 `ownerId`로 집계한다.
 기획사 목록은 이메일 미인증(`PENDING`) 계정을 앞에 두고 최근 가입 순으로 정렬한다. 공고 목록은 최근 생성 순으로 전체를 반환한다.
 무료 공연 목록은 최근 생성 순으로 전체를 반환한다. 각 공연은 `showId`, `title`, `status`, `companyName`(계정 기획사명),
 `hostName`(공연에 따로 적은 주최 이름, 없으면 빈 문자열이며 관객에게는 `companyName`이 보임),
