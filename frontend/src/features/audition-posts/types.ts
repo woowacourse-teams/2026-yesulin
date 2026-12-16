@@ -21,6 +21,15 @@ export type AuditionPostSummary = {
   readonly attachmentCount: number;
 };
 
+export type AuditionRecommendationCard = Pick<AuditionPostSummary,
+  "id" | "category" | "title" | "deadline" | "deadlineText" | "thumbnailUrl">;
+
+export type PostRecommendations = {
+  readonly popular: readonly AuditionRecommendationCard[];
+  readonly deadline: readonly AuditionRecommendationCard[];
+  readonly category: string | null;
+};
+
 export type AuditionPostPage = {
   readonly posts: readonly AuditionPostSummary[];
   /** 0부터 시작하는 서버 페이지. 주소의 `page`는 1부터다. */
@@ -34,7 +43,8 @@ export type AuditionPostPage = {
 };
 
 /** 목록 주소 조건. `page`는 0부터 시작한다. */
-export type AuditionPostSort = "latest" | "deadline";
+export const AUDITION_POST_SORT_LABELS = { latest: "최신순", deadline: "마감 임박순", popular: "인기순" } as const;
+export type AuditionPostSort = keyof typeof AUDITION_POST_SORT_LABELS;
 
 export type AuditionPostQuery = {
   readonly page: number;
@@ -84,7 +94,7 @@ export const auditionPostApiPaths = {
   list: ({ page, includeClosed, category, sort }: AuditionPostQuery, size = AUDITION_POST_PAGE_SIZE) => {
     const params = new URLSearchParams({ page: String(page), size: String(size), includeClosed: String(includeClosed) });
     if (category) params.set("category", category);
-    if (sort === "deadline") params.set("sort", sort);
+    if (sort && sort !== "latest") params.set("sort", sort);
     return `/v1/public/audition-posts?${params}`;
   },
   detail: (postId: number | string) => `/v1/public/audition-posts/${encodeURIComponent(String(postId))}`,
@@ -93,6 +103,7 @@ export const auditionPostApiPaths = {
     if (fromOpenChat) return path + "?src=kakao";
     return path;
   },
+  recommendations: (postId: number | string) => `/v1/public/audition-posts/${encodeURIComponent(String(postId))}/recommendations`,
   redirect: (postId: number | string) => `/v1/public/audition-posts/${encodeURIComponent(String(postId))}/redirects`,
 } as const;
 
@@ -127,7 +138,7 @@ export const auditionPostRoutes = {
     const params = new URLSearchParams();
     if (includeClosed) params.set("closed", "1");
     if (page > 0) params.set("page", String(page + 1));
-    if (sort === "deadline") params.set("sort", sort);
+    if (sort && sort !== "latest") params.set("sort", sort);
     const query = params.toString();
     return query ? `${path}?${query}` : path;
   },
@@ -146,12 +157,20 @@ export function parseAuditionPostQuery(params: {
   readonly page?: string | readonly string[];
   readonly closed?: string | readonly string[];
   readonly sort?: string | readonly string[];
-}): AuditionPostQuery {
+}, allowPopular = true): AuditionPostQuery {
   const first = (value: string | readonly string[] | undefined) => Array.isArray(value) ? value[0] : value;
   const page = Number(first(params.page));
+  const sort = first(params.sort);
   return {
-    page: Number.isInteger(page) && page >= 1 && page <= 10_000 ? page - 1 : 0,
+    page: parseListPage(page, sort === "popular" && !allowPopular),
     includeClosed: first(params.closed) === "1",
-    ...(first(params.sort) === "deadline" ? { sort: "deadline" as const } : {}),
+    ...(sort === "deadline" && { sort }),
+    ...(allowPopular && sort === "popular" && { sort }),
   };
+}
+
+
+function parseListPage(page: number, reset: boolean) {
+  if (reset || !Number.isInteger(page) || page < 1 || page > 10_000) return 0;
+  return page - 1;
 }

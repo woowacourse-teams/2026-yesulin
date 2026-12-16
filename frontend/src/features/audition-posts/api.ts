@@ -1,6 +1,7 @@
 import { OPENCHAT_COUNTED_PREFIX, recordOpenChatVisit, releaseOpenChatVisit, reserveOpenChatVisit } from "./openchat-visit";
 import { request } from "@/features/auditions/api-client";
-import { auditionPostApiPaths, type AuditionPost, type AuditionPostPage, type AuditionPostQuery } from "./types";
+import { parsePostRecommendations } from "./recommendations";
+import { auditionPostApiPaths, type AuditionPost, type AuditionPostPage, type PostRecommendations, type AuditionPostQuery } from "./types";
 
 export function getAuditionPosts(query: AuditionPostQuery, size?: number): Promise<AuditionPostPage> {
   return request<AuditionPostPage>(auditionPostApiPaths.list(query, size));
@@ -66,4 +67,9 @@ async function sendKakaoView(postId: number, openChatKey: string, visitKey: stri
 
 export function getAuditionPost(postId: number | string): Promise<AuditionPost> {
   return request<AuditionPost>(auditionPostApiPaths.detail(postId));
+}
+
+export async function getPostRecommendations(postId: number): Promise<PostRecommendations | null> {
+  const result = await request<unknown>(auditionPostApiPaths.recommendations(postId));
+  return parsePostRecommendations(result);
 }

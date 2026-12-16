@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { formatDeadline } from "@/features/audition-posts/format";
-import { auditionPostRoutes, type AuditionPost, type AuditionPostQuery } from "@/features/audition-posts/types";
+import { AUDITION_POST_SORT_LABELS, auditionPostRoutes, type AuditionPost, type AuditionPostQuery } from "@/features/audition-posts/types";
 
 export const HOME_TITLE = "예술in | 뮤지컬·연극 오디션과 무료 공연";
 export const HOME_DESCRIPTION = "뮤지컬·연극 배우 모집 공고를 모아 모집 배역과 마감일, 지원 방법을 안내합니다. 무료 공연 일정과 예매도 예술in에서 확인하세요.";
@@ -42,7 +42,7 @@ export function socialMetadata({ title, description, url, type = "website", imag
 
 export function auditionListMetadata(query: AuditionPostQuery): Metadata {
   const subject = query.category ? `${query.category} 오디션 공고` : AUDITION_LIST_TITLE;
-  const suffix = [query.includeClosed ? "마감 포함" : "", query.sort === "deadline" ? "마감 임박순" : "", query.page > 0 ? `${query.page + 1}페이지` : ""]
+  const suffix = [query.includeClosed ? "마감 포함" : "", query.sort && query.sort !== "latest" && AUDITION_POST_SORT_LABELS[query.sort], query.page > 0 ? `${query.page + 1}페이지` : ""]
     .filter(Boolean).join(" · ");
   const title = suffix ? `${subject} · ${suffix}` : subject;
   const description = query.category

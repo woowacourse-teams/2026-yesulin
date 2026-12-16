@@ -78,6 +78,9 @@ public class AuditionPostService {
         PageRequest pageable = PageRequest.of(page, size);
         List<AuditionPost> result = switch (selectedSort) {
             case LATEST -> repository.findPublished(PUBLISHED, today, includeClosed, selectedCategory, pageable);
+            case POPULAR -> repository.findPublishedByPopularity(
+                    PUBLISHED, today, includeClosed, selectedCategory, pageable
+            );
             case DEADLINE -> repository.findPublishedByDeadline(
                     PUBLISHED, today, includeClosed, selectedCategory, pageable
             );

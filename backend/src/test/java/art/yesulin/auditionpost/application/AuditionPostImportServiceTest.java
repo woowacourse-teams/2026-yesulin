@@ -59,6 +59,9 @@ class AuditionPostImportServiceTest {
     private AuditionPostService auditionPostService;
 
     @Autowired
+    private AuditionPostRecommendationService recommendations;
+
+    @Autowired
     private AuditionPostViewCountService viewCounts;
 
     @Autowired
@@ -300,9 +303,44 @@ class AuditionPostImportServiceTest {
     }
 
     @Test
+    void listsByRecordedViewsAndExcludesTheOpenSourceFromBothRecommendationLists() {
+        long sourceId = publishedWithViews("1", "연극", 29);
+        long popularId = publishedWithViews("2", "뮤지컬", 10);
+        long recentId = publishedWithViews("3", "연극", 0);
+
+        var page = auditionPostService.findPublishedPage(0, 12, false, null, "popular");
+        assertEquals(List.of(sourceId, popularId, recentId),
+                page.posts().stream().map(PublicAuditionPostSummaryResult::id).toList());
+        var result = recommendations.find(sourceId);
+        assertEquals(List.of(popularId, recentId),
+                result.popular().stream().map(PublicAuditionPostRecommendations.Card::id).toList());
+        assertTrue(result.deadline().isEmpty());
+    }
+
+    @Test
+    void closedSourcePrioritizesItsCategoryThenFillsByRecordedViews() {
+        source.post("연극", "2000-01-01", "<p>마감</p>", List.of(), List.of());
+        long sourceId = importAndPublish("1").post().id();
+        long sameId = publishedWithViews("2", "연극", 1);
+        long otherId = publishedWithViews("3", "뮤지컬", 29);
+
+        var result = recommendations.find(sourceId);
+        assertEquals("연극", result.category());
+        assertEquals(List.of(sameId, otherId),
+                result.popular().stream().map(PublicAuditionPostRecommendations.Card::id).toList());
+    }
+
+    private long publishedWithViews(String externalId, String category, int views) {
+        source.post(category, "2099-01-01", "<p>모집 중</p>", List.of(), List.of());
+        long id = importAndPublish(externalId).post().id();
+        repository.addCounts(id, views, 0, AuditionPostStatus.PUBLISHED);
+        return id;
+    }
+
+    @Test
     void rejectsUnsupportedPublicSort() {
         assertThrows(IllegalArgumentException.class,
-                () -> auditionPostService.findPublishedPage(0, 12, false, null, "popular"));
+                () -> auditionPostService.findPublishedPage(0, 12, false, null, "unsupported"));
     }
 
     @Test

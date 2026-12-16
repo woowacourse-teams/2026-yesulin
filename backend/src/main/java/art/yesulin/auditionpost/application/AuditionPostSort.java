@@ -2,7 +2,8 @@ package art.yesulin.auditionpost.application;
 
 public enum AuditionPostSort {
     LATEST,
-    DEADLINE;
+    DEADLINE,
+    POPULAR;
 
     public static AuditionPostSort from(String value) {
         if ("latest".equals(value)) {
@@ -11,6 +12,9 @@ public enum AuditionPostSort {
         if ("deadline".equals(value)) {
             return DEADLINE;
         }
-        throw new IllegalArgumentException("공고 정렬은 latest 또는 deadline이어야 합니다.");
+        if ("popular".equals(value)) {
+            return POPULAR;
+        }
+        throw new IllegalArgumentException("공고 정렬은 latest, deadline, popular 중 하나여야 합니다.");
     }
 }
