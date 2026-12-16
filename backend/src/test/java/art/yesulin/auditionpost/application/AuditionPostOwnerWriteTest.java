@@ -14,6 +14,8 @@ import art.yesulin.auditionpost.domain.AuditionPostErrorCode;
 import art.yesulin.auditionpost.domain.AuditionPostFileKind;
 import art.yesulin.auditionpost.domain.AuditionPostRepository;
 import art.yesulin.auditionpost.domain.AuditionPostStatus;
+import art.yesulin.auditionpost.domain.alertchat.AlertChatMemberCount;
+import art.yesulin.auditionpost.domain.alertchat.AlertChatMemberCountRepository;
 import art.yesulin.auditionpost.domain.upload.AuditionPostUploadRepository;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
@@ -41,6 +43,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
@@ -65,6 +68,9 @@ class AuditionPostOwnerWriteTest {
     private AuditionPostService auditionPostService;
 
     @Autowired
+    private AuditionPostViewCountService viewCounts;
+
+    @Autowired
     private AuditionPostImportService importService;
 
     @Autowired
@@ -72,6 +78,9 @@ class AuditionPostOwnerWriteTest {
 
     @Autowired
     private AuditionPostRepository repository;
+
+    @Autowired
+    private AlertChatMemberCountRepository memberCounts;
 
     @Autowired
     private AuditionPostUploadRepository uploadRepository;
@@ -128,6 +137,31 @@ class AuditionPostOwnerWriteTest {
         AdminAuditionPostResult listed = auditionPostService.findAllForAdmin(null).getFirst();
         assertEquals(COMPANY, listed.ownerName());
         assertEquals(AuditionPostCreation.PRODUCER_WRITE, listed.createdVia());
+    }
+
+    @Test
+    @Transactional
+    void producerAndPublicViewsUseTheSameOriginalPostingTimeAndChatMembers() {
+        Instant postedAt = Instant.parse("2026-10-04T01:16:00Z");
+        memberCounts.save(new AlertChatMemberCount(150, ADMIN_ID, postedAt));
+        memberCounts.save(new AlertChatMemberCount(200, ADMIN_ID, postedAt.plusSeconds(1)));
+        source.post("<p>원문</p>", List.of(), List.of());
+        long id = importService.importPost(ADMIN_ID, "22397").post().id();
+        writeService.changeOwner(ADMIN_ID, id, PRODUCER_ID);
+        auditionPostService.changeStatus(ADMIN_ID, id, AuditionPostStatus.PUBLISHED);
+        viewCounts.record(id, false);
+        viewCounts.flush();
+
+        var edited = writeService.editOwned(PRODUCER_ID, id, command("수정 공고", null, List.of()));
+        var owned = writeService.findOwned(PRODUCER_ID).getFirst();
+        var detail = ((PublicAuditionPostView.Published) auditionPostService.findPublicPost(id)).post();
+
+        assertEquals(postedAt, edited.postedAt());
+        assertEquals(150, edited.alertChatMembers());
+        assertEquals(detail.postedAt(), owned.postedAt());
+        assertEquals(detail.alertChatMembers(), owned.alertChatMembers());
+        assertEquals(1, owned.viewCount());
+        assertEquals(1, auditionPostService.findAllForAdmin(PRODUCER_ID).getFirst().viewCount());
     }
 
     @Test

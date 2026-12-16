@@ -8,6 +8,7 @@ import art.yesulin.auditionpost.domain.AuditionPostContent;
 import art.yesulin.auditionpost.domain.AuditionPostFile;
 import art.yesulin.auditionpost.domain.AuditionPostFileKind;
 import art.yesulin.auditionpost.domain.AuditionPostRepository;
+import art.yesulin.auditionpost.domain.alertchat.AlertChatMembers;
 import art.yesulin.auditionpost.domain.authorlink.AuditionPostAuthorLinkRepository;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
@@ -55,6 +56,7 @@ public class AuditionPostWriteService {
     private final AuditionPostUploadService uploadService;
     private final AdminAuditLogRepository auditLogRepository;
     private final AuditionPostOwners owners;
+    private final AlertChatMemberService alertChatMemberService;
     private final AuditionPostAuthorLinkRepository authorLinkRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactions;
@@ -67,6 +69,7 @@ public class AuditionPostWriteService {
             AuditionPostUploadService uploadService,
             AdminAuditLogRepository auditLogRepository,
             AuditionPostOwners owners,
+            AlertChatMemberService alertChatMemberService,
             AuditionPostAuthorLinkRepository authorLinkRepository,
             ApplicationEventPublisher eventPublisher,
             PlatformTransactionManager transactionManager,
@@ -78,6 +81,7 @@ public class AuditionPostWriteService {
         this.uploadService = uploadService;
         this.auditLogRepository = auditLogRepository;
         this.owners = owners;
+        this.alertChatMemberService = alertChatMemberService;
         this.authorLinkRepository = authorLinkRepository;
         this.eventPublisher = eventPublisher;
         this.transactions = new TransactionTemplate(transactionManager);
@@ -94,8 +98,9 @@ public class AuditionPostWriteService {
     @Transactional(readOnly = true)
     public List<ProducerAuditionPostResult> findOwned(long ownerId) {
         LocalDate today = LocalDate.now(clock.withZone(KOREA));
+        AlertChatMembers members = alertChatMemberService.members();
         return repository.findAllByOwnerIdOrderByIdDesc(ownerId, PageRequest.of(0, OWNER_LIST_LIMIT)).stream()
-                .map(post -> ProducerAuditionPostResult.from(post, today))
+                .map(post -> ProducerAuditionPostResult.from(post, today, KOREA, members))
                 .toList();
     }
 
@@ -163,7 +168,7 @@ public class AuditionPostWriteService {
                     content.getPay(), content.getDeadlineText()
             ));
             countQuery.invalidateAfterCommit();
-            return ProducerAuditionPostResult.from(post, LocalDate.ofInstant(now, KOREA));
+            return ownerResult(post, LocalDate.ofInstant(now, KOREA));
         }));
     }
 
@@ -194,10 +199,14 @@ public class AuditionPostWriteService {
                         post.getId(), owners.nameOf(post), post.getContent().getTitle(), applied.changes()
                 ));
             }
-            return new Edited<>(ProducerAuditionPostResult.from(post, applied.today()), applied.removed());
+            return new Edited<>(ownerResult(post, applied.today()), applied.removed());
         }));
         deleteRemoved(edited);
         return edited.post();
+    }
+
+    private ProducerAuditionPostResult ownerResult(AuditionPost post, LocalDate today) {
+        return ProducerAuditionPostResult.from(post, today, KOREA, alertChatMemberService.members());
     }
 
     /** 운영자가 공고를 기획사 계정에 연결하거나 연결을 끊는다. 연결된 기획사는 이 공고를 직접 고칠 수 있다. */

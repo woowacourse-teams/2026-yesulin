@@ -5,7 +5,6 @@ import art.yesulin.auditionpost.domain.AuditionPostContent;
 import art.yesulin.auditionpost.domain.alertchat.AlertChatMembers;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.function.Function;
 
@@ -42,8 +41,7 @@ public record PublicAuditionPostSummaryResult(
             Function<String, String> publicUrl
     ) {
         AuditionPostContent content = post.getContent();
-        LocalDateTime sourcePostedAt = content.getSourcePostedAt();
-        Instant postedAt = sourcePostedAt == null ? null : sourcePostedAt.atZone(zone).toInstant();
+        Instant postedAt = content.postedAt(zone);
         String thumbnailUrl = post.images().stream()
                 .findFirst()
                 .map(image -> publicUrl.apply(image.getObjectKey()))

@@ -6,8 +6,10 @@ import static art.yesulin.auditionpost.domain.AuditionPostErrorCode.INVALID_INPU
 import art.yesulin.global.exception.BusinessException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -84,6 +86,13 @@ public class AuditionPostContent {
             throw invalid("공고 본문은 %d자 이하여야 합니다.".formatted(MAX_BODY_LENGTH));
         }
         this.bodyHtml = bodyHtml;
+    }
+
+    public Instant postedAt(ZoneId zone) {
+        if (sourcePostedAt == null) {
+            return null;
+        }
+        return sourcePostedAt.atZone(zone).toInstant();
     }
 
     /** 날짜 마감은 당일까지 모집 중이다. 날짜가 아닌 마감(상시·채용 시 마감 등)은 모집 중으로 본다. */
