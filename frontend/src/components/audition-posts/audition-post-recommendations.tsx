@@ -8,7 +8,6 @@ import { trackRecommendationClick, trackRecommendationImpression } from "@/featu
 import { deadlineBadge } from "@/features/audition-posts/format";
 import { auditionPostRoutes, type AuditionPost, type AuditionRecommendationCard } from "@/features/audition-posts/types";
 import { SiteIcon } from "@/components/ui/site-icon";
-import { AuditionPostArtwork } from "./audition-post-artwork";
 
 type RecommendationOrigin = {
   readonly source: Pick<AuditionPost, "id" | "closed" | "category">;
@@ -50,7 +49,7 @@ export function PopularPostPanel({ categoryHref, loading = false, ...props }: Pa
     </div>}
     {!!props.posts.length && <>
       <div className="post-recommendation-heading">
-        <h2 id={headingId}><SiteIcon name="fire" size={22} />인기 공고</h2>
+        <h2 id={headingId}><SiteIcon name="fire" size={20} />인기 공고</h2>
         {collapsible && <button type="button" aria-controls={listId} aria-expanded={expanded}
           onClick={() => setExpanded(value => !value)}>
           {(expanded && "접기") || `${props.posts.length}개 모두 보기`}
@@ -77,11 +76,17 @@ function openPostLabel(href: string, category: string) {
   return `모집 중인 ${category} 공고 보기`;
 }
 
-export function DeadlinePostPanel(props: Omit<PanelProps, "placement">) {
+export function DeadlinePostPanel({ hasMore, ...props }: Omit<PanelProps, "placement"> & { readonly hasMore: boolean }) {
   const headingId = useId();
   if (!props.posts.length) return null;
   return <section className="post-recommendation-panel post-recommendation-deadline" aria-labelledby={headingId}>
-    <div className="post-recommendation-heading"><h2 id={headingId}><SiteIcon name="clock" size={19} />마감 임박 공고</h2></div>
+    <div className="post-recommendation-heading">
+      <h2 id={headingId}><SiteIcon name="clock" size={20} />마감 임박 공고</h2>
+      {hasMore && <Link className="post-deadline-more" href={auditionPostRoutes.list({ sort: "deadline" })}
+        aria-label="마감 임박 공고 더보기" prefetch={false}>
+        더보기 <SiteIcon name="next" size={14} />
+      </Link>}
+    </div>
     <ol className="post-recommendation-list">
       {props.posts.map((post, index) => <RecommendationRow key={post.id} {...props} post={post} rank={index + 1}
         placement="desktop_sidebar" section="deadline" />)}
@@ -110,20 +115,19 @@ function RecommendationRow(props: RowProps) {
       onAuxClick={event => {
         if (event.button === 1 && !event.defaultPrevented) trackRecommendationClick(impressionOf(props), false);
       }}>
-      {section === "popular" && <PopularPostDetails post={post} rank={rank} today={today} />}
-      {section === "deadline" && <><DeadlineLabel post={post} today={today} /><span>{post.title}</span></>}
+      <RecommendationDetails post={post} rank={rank} section={section} today={today} />
     </Link>
   </li>;
 }
 
-function PopularPostDetails({ post, rank, today }: Pick<RowProps, "post" | "rank" | "today">) {
+function RecommendationDetails({ post, rank, section, today }: Pick<RowProps, "post" | "rank" | "section" | "today">) {
   return <>
-    <span className="post-recommendation-rank num" aria-hidden="true">{rank}</span>
-    <span className="post-recommendation-thumbnail notebook-poster"><AuditionPostArtwork post={post} sizes="44px" /></span>
-    <span className="min-w-0">
-      <span className="post-recommendation-title">{post.title}</span>
-      <span className="post-recommendation-meta">{post.category} <DeadlineLabel post={post} today={today} /></span>
-    </span>
+    {section === "popular" && <span className="post-recommendation-rank num" aria-hidden="true">{rank}</span>}
+    {section === "deadline" && <DeadlineLabel post={post} today={today} />}
+    <span className="post-recommendation-title">{post.title}</span>
+    {section === "popular" && <span className="post-recommendation-meta">
+      {post.category} <DeadlineLabel post={post} today={today} />
+    </span>}
   </>;
 }
 

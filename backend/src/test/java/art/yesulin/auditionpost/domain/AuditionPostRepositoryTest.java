@@ -4,6 +4,7 @@ import static art.yesulin.auditionpost.domain.AuditionPostStatus.HIDDEN;
 import static art.yesulin.auditionpost.domain.AuditionPostStatus.PENDING;
 import static art.yesulin.auditionpost.domain.AuditionPostStatus.PUBLISHED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import art.yesulin.infrastructure.persistence.QueryDslConfiguration;
@@ -170,10 +171,11 @@ class AuditionPostRepositoryTest {
         withImage.changeStatus(PUBLISHED);
         repository.saveAndFlush(withImage);
 
-        var cards = repository.findDeadlineRecommendations(List.of(used.getId()), TODAY);
+        var cards = repository.findDeadlineRecommendations(List.of(used.getId()), TODAY, PageRequest.of(0, 2));
         assertEquals(List.of(withImage.getId(), later.getId()),
                 cards.stream().map(AuditionPostRepository.RecommendationCard::getId).toList());
-        assertEquals("first-image", cards.getFirst().getImageKey());
+        assertEquals("first-image", cards.getContent().getFirst().getImageKey());
+        assertFalse(cards.hasNext());
     }
 
     private List<AuditionPostFile> recommendationFiles() {

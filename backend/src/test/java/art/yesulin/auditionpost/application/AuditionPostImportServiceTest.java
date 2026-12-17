@@ -315,6 +315,24 @@ class AuditionPostImportServiceTest {
         assertEquals(List.of(popularId, recentId),
                 result.popular().stream().map(PublicAuditionPostRecommendations.Card::id).toList());
         assertTrue(result.deadline().isEmpty());
+        assertFalse(result.hasMoreDeadlinePosts());
+    }
+
+    @Test
+    void signalsMoreOnlyWithFourEligibleDeadlinePosts() {
+        long sourceId = publishedWithViews("1", "연극", 0);
+        for (int id = 2; id <= 9; id++) {
+            publishedWithViews(String.valueOf(id), "연극", id);
+        }
+        var three = recommendations.find(sourceId);
+        assertEquals(3, three.deadline().size());
+        assertFalse(three.hasMoreDeadlinePosts());
+
+        source.post("연극", "2099-12-31", "<p>네 번째 마감</p>", List.of(), List.of());
+        importAndPublish("10");
+        var four = recommendations.find(sourceId);
+        assertTrue(four.hasMoreDeadlinePosts());
+        assertEquals(three.deadline(), four.deadline());
     }
 
     @Test

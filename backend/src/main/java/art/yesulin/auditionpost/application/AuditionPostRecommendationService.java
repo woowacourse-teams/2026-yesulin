@@ -17,6 +17,8 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuditionPostRecommendationService {
 
+    private static final int DEADLINE_LIMIT = 3;
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
     private final AuditionPostRepository repository;
@@ -37,10 +40,11 @@ public class AuditionPostRecommendationService {
         LocalDate today = LocalDate.now(clock.withZone(KOREA));
         String category = preferredCategory(source, today);
         List<RecommendationCard> popular = repository.findPopularRecommendations(postId, today, category);
-        List<RecommendationCard> deadline = repository.findDeadlineRecommendations(excludedIds(postId, popular), today);
-        Function<String, String> urls = thumbnails.publicUrls(imageKeys(popular, deadline));
-        return new PublicAuditionPostRecommendations(cards(popular, urls), cards(deadline, urls),
-                availableCategory(category, popular));
+        Slice<RecommendationCard> deadline = repository.findDeadlineRecommendations(
+                excludedIds(postId, popular), today, PageRequest.of(0, DEADLINE_LIMIT));
+        Function<String, String> urls = thumbnails.publicUrls(imageKeys(popular, deadline.getContent()));
+        return new PublicAuditionPostRecommendations(cards(popular, urls), cards(deadline.getContent(), urls),
+                availableCategory(category, popular), deadline.hasNext());
     }
 
     private String preferredCategory(RecommendationSource source, LocalDate today) {

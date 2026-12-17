@@ -419,9 +419,10 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 DB에서 1을 더하고 다시 가져와도 유지한다.
 page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_REQUEST`다.
 
-추천 응답은 `{ popular, deadline, category }`다. 카드는 `id, category, title, deadline, deadlineText, thumbnailUrl`을 반환한다.
+추천 응답은 `{ popular, deadline, category, hasMoreDeadlinePosts }`다. 카드는 `id, category, title, deadline, deadlineText, thumbnailUrl`을 반환한다.
 두 배열은 최대 인기 5개, 마감 임박 3개다. 추천은 공개·모집 중 공고에서 현재 공고를 제외하고, 마감 임박은 날짜가 있는
-후보만 마감일 순서로 반환하며 인기 영역에 들어간 공고를 뺀다. 마감 상세에서 같은 분야의 모집 공고가 추천에 있으면
+후보만 마감일 순서로 반환하며 인기 영역에 들어간 공고를 뺀다. 이 조건을 만족하는 마감 임박 후보가 4개 이상이면
+`hasMoreDeadlinePosts`가 `true`다. 마감 상세에서 같은 분야의 모집 공고가 추천에 있으면
 `category`로 분야를 준다. 그 외에는 `null`이다. 조회수를 증가시키지 않는다.
 
 공개 공고를 해당 탭에서 처음 열고 브라우저에서도 첫 오픈채팅 유입이면 `POST /views?src=kakao` 한 번으로

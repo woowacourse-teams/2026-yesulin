@@ -70,6 +70,7 @@ describe("공고 상세 추천 목 응답", () => {
     expect(result.popular.map((post: { id: number }) => post.id)).toEqual([2, 3, 5]);
     expect(Object.keys(result.popular[0]).sort()).toEqual(["category", "deadline", "deadlineText", "id", "thumbnailUrl", "title"]);
     expect(result.deadline).toEqual([]);
+    expect(result.hasMoreDeadlinePosts).toBe(false);
     expect(result.category).toBeNull();
   });
 
