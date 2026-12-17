@@ -1,6 +1,6 @@
 # 공고 상세 추천 목록의 사진과 내부 스크롤 제거
 
-작업 ID `2026-12-17-auditionpost-text-recommendations` · 2026-12-17 · 공고 v1 · 로컬 변경
+작업 ID `2026-12-17-auditionpost-text-recommendations` · 2026-12-17 · 공고 v1 · 최초 기록 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688)
 
 | ID | 흐름 및 실패 조건 | 기대 결과 | 검증 방법 | 필수 | 판정 |
 | --- | --- | --- | --- | --- | --- |
@@ -22,4 +22,4 @@
 - Claude CLI를 사용할 수 없어 별도 Codex 평가자가 읽기 전용으로 1회 확인했다. 추가 결함과 미사용 코드·파일·설정·의존성·문서가 없었다.
 - 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 1. 검증률 4/4. 운영 배포 및 실제 데이터는 대상에서 제외했다.
 - 신규 발견 0 / 해결 0 / 미해결 0 / P0 0 · P1 0 · P2 0 · P3 0. PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0.
-- 사용자 요청에 따른 표시 변경이며 신규 확정 문제와 사건 이력은 없다. 최초 기록 PR은 PENDING이다.
+- 사용자 요청에 따른 표시 변경이며 신규 확정 문제와 사건 이력은 없다. 최초 기록 PR은 [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688)이다.

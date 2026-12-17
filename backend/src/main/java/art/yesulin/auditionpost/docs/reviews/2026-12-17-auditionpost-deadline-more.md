@@ -1,6 +1,6 @@
 # 마감 임박 추천 더보기
 
-작업 ID `2026-12-17-auditionpost-deadline-more` · 2026-12-17 · 공고 v2 · 로컬 변경
+작업 ID `2026-12-17-auditionpost-deadline-more` · 2026-12-17 · 공고 v2 · 최초 기록 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688)
 
 | ID | 흐름 및 실패 조건 | 기대 결과 | 검증 방법 | 필수 | 판정 |
 | --- | --- | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ Claude CLI를 사용할 수 없어 별도 Codex 평가자가 읽기 전용으로
 
 - 필수 PASS 4 / FAIL 0 / UNVERIFIED 0 / N/A 1. 검증률 4/4.
 - 발견 1 / 해결 1 / 미해결 0 / P0 0 · P1 0 · P2 0 · P3 1. PRECHECK 1 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0.
-- `2026-12-17-auditionpost-deadline-more-F01` · P3 TEST INTRODUCED PRECHECK FIXED · 최초 PR PENDING. 새 테스트에서 마감이 같은 최신 공고를 추가하고도 기존 세 공고 순위가 유지된다고 가정했다. 네 번째 후보의 마감일을 뒤로 정하고 테스트 메서드 이름도 검사 기준에 맞췄다.
+- `2026-12-17-auditionpost-deadline-more-F01` · P3 TEST INTRODUCED PRECHECK FIXED · 최초 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688). 새 테스트에서 마감이 같은 최신 공고를 추가하고도 기존 세 공고 순위가 유지된다고 가정했다. 네 번째 후보의 마감일을 뒤로 정하고 테스트 메서드 이름도 검사 기준에 맞췄다.
 
 | 사건 | 문제 ID | 상태 | 발생 시각 | 근거 · 최초 PR |
 | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ Claude CLI를 사용할 수 없어 별도 Codex 평가자가 읽기 전용으로
 
 ## 더보기 세로 정렬
 
-작업 ID `2026-12-17-auditionpost-deadline-align` · 공고 v3 · 2026-12-17 · 로컬 변경
+작업 ID `2026-12-17-auditionpost-deadline-align` · 공고 v3 · 2026-12-17 · 최초 기록 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688)
 
 | ID | 실패 조건 | 기대 결과 | 검증 방법 | 필수 | 판정 |
 | --- | --- | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ Claude CLI를 사용할 수 없어 별도 Codex 평가자가 읽기 전용으로
 - 1260px 로컬 화면에서 제목·링크 중심은 각각 502.21px, 화살표 중심은 502.21px였다. 44px 클릭 영역과 첫 행은 겹치지 않는다. 사이드바 높이와 콘텐츠 높이 모두 575px이며 3행과 `/auditions?sort=deadline` 경로를 유지했다.
 - 마감 임박 영역의 CSS만 조정했다. 공고 상세 테스트 13건, `npm run lint`, `git diff --check` 통과. Claude CLI가 없어 별도 Codex 평가자가 읽기 전용으로 독립 평가 1회 진행했다. 추가 문제나 미사용 항목은 없었다.
 - 필수 PASS 2 / FAIL 0 / UNVERIFIED 0 / N/A 1. 발견 1 / 해결 1 / 미해결 0 / P0 0 · P1 0 · P2 0 · P3 1. PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 1 / 오탐 0.
-- `2026-12-17-auditionpost-deadline-align-F01` · P3 CODE INTRODUCED EXTERNAL FIXED · 최초 PR PENDING.
+- `2026-12-17-auditionpost-deadline-align-F01` · P3 CODE INTRODUCED EXTERNAL FIXED · 최초 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688).
 
 | 사건 | 문제 ID | 상태 | 발생 시각 | 근거 · 최초 PR |
 | --- | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Claude CLI를 사용할 수 없어 별도 Codex 평가자가 읽기 전용으로
 
 ## 추천 카드 행과 열
 
-작업 ID `2026-12-17-auditionpost-recommendation-grid` · 공고 v4 · 2026-12-17 · 로컬 변경
+작업 ID `2026-12-17-auditionpost-recommendation-grid` · 공고 v4 · 2026-12-17 · 최초 기록 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688)
 
 | ID | 실패 조건 | 기대 결과 | 검증 방법 | 필수 | 판정 |
 | --- | --- | --- | --- | --- | --- |
@@ -65,9 +65,11 @@ Claude CLI를 사용할 수 없어 별도 Codex 평가자가 읽기 전용으로
 - G02. 320·390·999·1001·1260px에서 가로 넘침이 없었다. PC 더보기의 클릭 높이는 44px였고 사이드바 표시 높이와 콘텐츠 높이가 561px로 같았다. 추천 제목 렌더링과 스타일만 변경했다. 공고·분석 테스트 231건, 린트와 `git diff --check` 통과.
 - Claude CLI가 없어 별도 Codex 평가자가 읽기 전용으로 독립 평가 1회 진행했다. 추가 결함 및 미사용 항목은 없었다.
 - 필수 PASS 2 / FAIL 0 / UNVERIFIED 0 / N/A 1. 발견 1 / 해결 1 / 미해결 0 / P0 0 · P1 0 · P2 0 · P3 1. PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 1 / 오탐 0.
-- `2026-12-17-auditionpost-recommendation-grid-F01` · P3 CODE INTRODUCED EXTERNAL FIXED · 최초 PR PENDING.
+- `2026-12-17-auditionpost-recommendation-grid-F01` · P3 CODE INTRODUCED EXTERNAL FIXED · 최초 PR [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688).
 
 | 사건 | 문제 ID | 상태 | 발생 시각 | 근거 · 최초 PR |
 | --- | --- | --- | --- | --- |
 | E01 | 2026-12-17-auditionpost-recommendation-grid-F01 | CONFIRMED | 2026-12-17T13:41:52+09:00 | 공고명 시작선 17px 차이, 44~53.6px로 다른 행 높이 확인 · PENDING |
 | E02 | 2026-12-17-auditionpost-recommendation-grid-F01 | FIXED | 2026-12-17T13:43:56+09:00 | 두 카드에서 열 너비와 최소 행 높이를 공유한 후 화면과 테스트 확인 · PENDING |
+
+이력의 `PENDING`은 게시 전 상태를 보존한 표기이며, 세 문제의 최초 기록 PR은 [#688](https://github.com/woowacourse-teams/2026-yesulin/pull/688)이다.
