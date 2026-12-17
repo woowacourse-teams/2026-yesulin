@@ -12,7 +12,8 @@ public enum PdfExtractionErrorCode implements ErrorCode {
     PDF_UPLOAD_NOT_READY(ErrorType.CONFLICT),
     PDF_UPLOAD_EXPIRED(ErrorType.CONFLICT),
     INVALID_PDF_EXTRACTION_RESULT(ErrorType.BAD_REQUEST),
-    PDF_EXTRACTION_RESULT_CONFLICT(ErrorType.CONFLICT);
+    PDF_EXTRACTION_RESULT_CONFLICT(ErrorType.CONFLICT),
+    PDF_PREVIEW_STALE_ATTEMPT(ErrorType.CONFLICT);
 
     private final ErrorType type;
 
