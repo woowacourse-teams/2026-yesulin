@@ -58,6 +58,7 @@ MSW도 한국 시간의 게시일 필터·정렬·합계를 동일하게 적용�
   최신순은 `sort`를 생략한다. 마감 임박순은 `sort=deadline`, 인기순은 `sort=popular`를 보낸다. 서버가 전체 결과를 정렬한 뒤 페이지를 나누며,
   분야·모집 상태·페이지 이동에서도 선택한 정렬을 주소에 유지한다. MSW도 같은 정렬과 분야별 목록·개수를 응답한다.
   상세의 인기·마감 임박 목록은 `GET /api/v1/public/audition-posts/{postId}/recommendations`로 한 번 읽는다.
+  `hasMoreDeadlinePosts`가 `true`이면 마감 임박 목록에 더보기를 표시한다. 이 값이 없는 이전 응답도 추천은 유지한다.
   추천과 별도로 원문 상세를 서버 렌더링한다. 추천 API가 늦거나 실패해도 원문을 볼 수 있다.
 - `/api/v1/public/companies/**` (공연사 화면과 그 공연사의 공개 공고). 공고 상세 응답의 `company`도 같은 요약이다. MSW가 공연사
   3곳과 고정 연결을 응답하고, 운영자 공연사 관리(`/api/v1/admin/companies/**`)도 같은 메모리로 응답한다.

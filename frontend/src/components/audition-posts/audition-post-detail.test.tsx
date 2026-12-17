@@ -92,7 +92,7 @@ describe("공고 상세 추천", () => {
   const card = (id: number) => ({
     id, category: "연극", title: `추천 공고 ${id}`, deadline: null, deadlineText: "상시", thumbnailUrl: null,
   });
-  const result = { popular: [11, 12, 13, 14, 15].map(card), deadline: [card(16)], category: "연극" };
+  const result = { popular: [11, 12, 13, 14, 15].map(card), deadline: [card(16)], category: "연극", hasMoreDeadlinePosts: false };
 
   it("추천 응답이 들어오기 전에도 원문 제목과 본문을 렌더링한다", async () => {
     let resolve!: (recommendations: PostRecommendations) => void;
@@ -104,6 +104,29 @@ describe("공고 상세 추천", () => {
     expect(container.querySelector('[aria-label="추천 공고"]')).toBeNull();
     await act(async () => resolve(result));
     expect(container.querySelector('[aria-label="추천 공고"]')?.textContent).toContain("마감 임박 공고");
+  });
+
+  it.each([false, true])("네 번째 후보가 있을 때만 마감 임박순 목록으로 연결한다 (추가 후보 %s)", async hasMoreDeadlinePosts => {
+    const recommendations = { ...result, deadline: [16, 17, 18].map(card), hasMoreDeadlinePosts };
+    await act(async () => root.render(<AuditionPostRoute postId="7" initialPost={post("본문")}
+      serverRecommendations={Promise.resolve(recommendations)} recommendationsEnabled />));
+    const panel = container.querySelector(".post-recommendation-deadline");
+    expect(panel?.querySelectorAll('li a[href$="?recommendation=deadline"]')).toHaveLength(3);
+    const more = panel?.querySelector('a[aria-label="마감 임박 공고 더보기"]');
+    expect(Boolean(more)).toBe(hasMoreDeadlinePosts);
+    if (hasMoreDeadlinePosts) expect(more?.getAttribute("href")).toBe("/auditions?sort=deadline");
+  });
+
+  it("PC와 모바일 인기 공고는 사진 유무와 관계없이 순위와 공고 정보만 표시한다", async () => {
+    const popular = [{ ...card(11), thumbnailUrl: "/poster.jpg" }, card(12)];
+    await act(async () => root.render(<AuditionPostRoute postId="7" initialPost={post("본문")}
+      serverRecommendations={Promise.resolve({ ...result, popular })} recommendationsEnabled />));
+    const links = container.querySelectorAll('a[href$="?recommendation=popular"]');
+    expect(links).toHaveLength(4);
+    for (const link of links) {
+      expect(link.querySelector("img, .notebook-poster")).toBeNull();
+      expect(link.textContent).toMatch(/^[12]추천 공고 1[12]연극\s*상시$/);
+    }
   });
 
   it("추천을 사용할 수 없어도 원문과 본문 사진 보기를 유지한다", async () => {

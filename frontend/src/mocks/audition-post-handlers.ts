@@ -23,6 +23,7 @@ function daysFromToday(days: number): string {
 
 const realLoginEnabled = frontendEnvironment.producerLoginEnabled;
 const HOUR_MS = 60 * 60 * 1000;
+const DEADLINE_LIMIT = 3;
 const INITIAL_ALERT_CHAT_MEMBERS = 109;
 /** 최근 것부터. */
 const alertChatHistory: AdminAlertChatMemberEntry[] = [
@@ -265,9 +266,13 @@ export const auditionPostHandlers = [
     const popular = [...candidates].sort((left, right) => priority(right) - priority(left) || comparePopularity(left, right)).slice(0, 5);
     const used = new Set(popular.map(post => post.id));
     const deadline = candidates.filter(post => post.deadline && !used.has(post.id))
-      .sort((left, right) => (left.deadline ?? "").localeCompare(right.deadline ?? "") || comparePosted(left, right)).slice(0, 3);
+      .sort((left, right) => (left.deadline ?? "").localeCompare(right.deadline ?? "") || comparePosted(left, right));
     const category = (popular.some(priority) && source.category) || null;
-    return HttpResponse.json({ popular: popular.map(toRecommendationCard), deadline: deadline.map(toRecommendationCard), category });
+    return HttpResponse.json({
+      popular: popular.map(toRecommendationCard), category,
+      deadline: deadline.slice(0, DEADLINE_LIMIT).map(toRecommendationCard),
+      hasMoreDeadlinePosts: deadline.length > DEADLINE_LIMIT,
+    });
   }),
 
   http.get("/api/v1/public/audition-posts/:postId", async ({ params }) => {
