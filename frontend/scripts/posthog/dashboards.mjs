@@ -18,6 +18,18 @@ export function dashboardDefinitions(environment = "production") {
     kind: "DataVisualizationNode", source: { kind: "HogQLQuery", query: sql, filters: { dateRange: { date_from: dateFrom } } }, display: "ActionsTable",
   } });
   const eventFilter = (key, value) => ({ key, value, type: "event", operator: "exact" });
+  const socialLandings = table("SNS 링크별로 몇 명이 들어오나요?", `SELECT
+    multiIf(platform = 'youtube', '유튜브', platform = 'instagram', '인스타그램', platform = 'tiktok', '틱톡', '기타') AS \`채널\`,
+    multiIf(placement = 'profile', '프로필', placement = 'video', '영상 설명', placement = 'comment', '고정 댓글',
+      placement = 'story', '스토리', placement = 'post', '게시물', '미지정') AS \`링크 위치\`,
+    uniqExact(person_id) AS \`고유 방문자\`, count() AS \`도착 횟수\`
+    FROM (
+      SELECT person_id,
+        if(event = 'instagram_profile_landed', 'instagram', properties.social_platform) AS platform,
+        if(event = 'instagram_profile_landed', 'profile', properties.link_placement) AS placement
+      FROM events WHERE event IN ('instagram_profile_landed', 'social_link_landed') AND ${base} AND {filters}
+    ) GROUP BY platform, placement ORDER BY count() DESC`,
+    "홈에 도착한 사람을 채널과 링크 위치별로 셉니다. 같은 사람이 여러 행에 포함될 수 있습니다. 새로고침과 전달된 링크도 도착 횟수에 포함됩니다. 기존 인스타그램 프로필 기록을 포함하며 다른 링크는 배포 후부터 집계합니다.", "-30d");
   const homeBannerClicks = table("홈 배너를 몇 명이 누르나요?", `SELECT
     if(properties.banner_id = 'audition-alert', '오디션 알림', '공연 제작팀 모집') AS \`홈 배너\`,
     uniqExact(person_id) AS \`누른 사람 수\`, count() AS \`총 클릭 수\`
@@ -191,6 +203,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
         ) SELECT uniqIf(person_id, landed = 1) AS \`알림 유입자\`, uniqIf(person_id, landed = 1 AND explored = 1) AS \`다른 공고 탐색자\`,
           round(100.0 * uniqIf(person_id, landed = 1 AND explored = 1) / nullIf(uniqIf(person_id, landed = 1), 0), 1) AS \`탐색률 퍼센트\` FROM visits`,
           "선택 기간 알림 유입 중 동일 방문에서 다른 공고를 연 사람의 비율. 새로고침은 다른 공고 탐색으로 세지 않습니다."),
+        socialLandings,
         table("인스타그램 프로필 링크로 몇 명이 들어오나요?", `SELECT uniqExact(person_id) AS \`프로필 링크 방문자\`
           FROM events WHERE event = 'instagram_profile_landed' AND ${base} AND {filters}`,
           "선택 기간에 프로필용 링크(yesulin.art/?src=instagram)로 홈에 도착한 고유 방문자입니다. 반복 방문은 한 명으로 세며, 같은 링크를 다른 곳에 공유하면 그 방문도 포함됩니다. 새 이벤트 수집이 시작된 뒤의 방문부터 집계합니다.", "-30d"),
@@ -353,7 +366,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
   });
   if (environment === "development") {
     return [{ ...dashboards[3], name: "개발 전용 · 측정 점검", description: "개발 사이트와 로컬 테스트 기록만 확인합니다. 운영 성과에 합산하지 않습니다.",
-      insights: [...dashboards[3].insights, homeBannerClicks, documentPreviewAvailability, ...recommendationInsights].map(insight => ({ ...insight, name: `개발 · ${insight.name}` })) }];
+      insights: [...dashboards[3].insights, socialLandings, homeBannerClicks, documentPreviewAvailability, ...recommendationInsights].map(insight => ({ ...insight, name: `개발 · ${insight.name}` })) }];
   }
   return dashboards;
 }
