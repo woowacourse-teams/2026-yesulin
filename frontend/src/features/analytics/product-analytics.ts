@@ -2,6 +2,7 @@
 
 import { clearAcquisition, observeAcquisition, rememberOpenchatAcquisition } from "./acquisition";
 import { isOpenChatSource, OPENCHAT_SOURCE, type ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
+import { homeLanding, type HomeLanding } from "./home-landing";
 import type { PostHog } from "posthog-js";
 import { isAnalyticsEnabled, readAnalyticsConsent } from "./consent";
 import {
@@ -13,7 +14,6 @@ let client: PostHog | undefined;
 let starting: Promise<boolean> | undefined;
 let context: AnalyticsContext | undefined;
 let generation = 0;
-type HomeLanding = "instagram_profile_landed" | "email_signature_landed";
 let pendingHomeLanding: HomeLanding | false | undefined;
 const pending = new Set<string>();
 const VIEW_HISTORY = "yesulin:posthog:visit:v1";
@@ -73,17 +73,6 @@ export function refreshProductContext() {
   pending.clear();
 }
 
-function homeLanding(): HomeLanding | false {
-  if (window.location.pathname !== "/") return false;
-  const query = new URLSearchParams(window.location.search);
-  if (query.get("src") === "instagram") return "instagram_profile_landed";
-  if (query.has("src")) return false;
-  const tags = { utm_source: "gmail", utm_medium: "email", utm_campaign: "signature" };
-  const matches = Object.entries(tags).every(([key, value]) => query.getAll(key).length === 1 && query.get(key) === value);
-  if (matches) return "email_signature_landed";
-  return false;
-}
-
 async function fetchProductContext(version: number) {
   const request = () => fetch("/api/analytics/context", { credentials: "same-origin", cache: "no-store" });
   const response = await request().catch(() => undefined);
@@ -96,7 +85,7 @@ async function fetchProductContext(version: number) {
 
 export async function startProductAnalytics() {
   if (!enabled()) return false;
-  pendingHomeLanding ??= homeLanding();
+  pendingHomeLanding ??= homeLanding(window.location);
   observeAcquisition();
   if (starting) return starting;
   const version = generation;
@@ -141,7 +130,7 @@ export async function startProductAnalytics() {
     // 식별자는 서버 HMAC이다. 이름·이메일·원문 회원 ID를 보내지 않는다.
     if (next.identity) client.identify(next.identity);
     if (pendingHomeLanding) {
-      captureProductEvent(client, next, pendingHomeLanding, {});
+      captureProductEvent(client, next, pendingHomeLanding.event, pendingHomeLanding.properties);
       pendingHomeLanding = false;
     }
     return true;

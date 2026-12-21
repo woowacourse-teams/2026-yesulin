@@ -24,6 +24,72 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+describe("SNS 링크 홈 도착", () => {
+  it.each([
+    ["src=youtube", "youtube", "profile"],
+    ["src=tiktok", "tiktok", "profile"],
+    ["src=instagram&pos=story", "instagram", "story"],
+    ["src=tiktok&pos=post", "tiktok", "post"],
+    ["src=youtube&pos=video", "youtube", "video"],
+    ["src=youtube&pos=comment", "youtube", "comment"],
+    ["utm_source=instagram", "instagram", "unspecified"],
+    ["utm_source=youtube&utm_medium=social&utm_campaign=channel_profile", "youtube", "profile"],
+    ["utm_source=youtube&utm_campaign=video_description", "youtube", "video"],
+    ["utm_source=tiktok&utm_campaign=pinned_comment", "tiktok", "comment"],
+    ["utm_source=instagram&utm_campaign=private", "instagram", "unspecified"],
+  ])("%s는 플랫폼과 위치만 구분하고 홈 도착을 한 번 기록한다", async (query, platform, placement) => {
+    window.history.replaceState(null, "", "/?" + query + "&utm_content=private");
+    localStorage.setItem("yesulin:analytics-internal:v1", "true");
+    const { startProductAnalytics, refreshProductContext } = await import("./product-analytics");
+    const first = startProductAnalytics();
+    window.history.replaceState(null, "", "/auditions");
+    await Promise.all([first, startProductAnalytics()]);
+    refreshProductContext();
+    await startProductAnalytics();
+    expect(sdk.capture).toHaveBeenCalledExactlyOnceWith("social_link_landed", expect.objectContaining({
+      social_platform: platform, link_placement: placement, environment: "development", internal: true, test_object: false,
+    }));
+    expect(JSON.stringify(sdk.capture.mock.calls)).not.toContain("private");
+  });
+
+  it.each([
+    "/admin?src=youtube", "/posts/1?src=tiktok", "/?src=private", "/?src=youtube&src=instagram",
+    "/?src=tiktok&utm_source=youtube", "/?utm_source=youtube&utm_source=youtube",
+    "/?src=youtube&pos=comment&pos=video", "/?src=tiktok&pos=post&utm_campaign=story",
+    "/?utm_source=instagram&utm_medium=email", "/?utm_source=tiktok&utm_medium=social&utm_medium=email",
+  ])("%s는 홈 SNS 링크 도착에서 제외한다", async path => {
+    window.history.replaceState(null, "", path);
+    const { startProductAnalytics } = await import("./product-analytics");
+    await startProductAnalytics();
+    expect(sdk.capture).not.toHaveBeenCalled();
+  });
+
+  it("SDK 최종 필터는 허용한 플랫폼과 위치만 남긴다", async () => {
+    window.history.replaceState(null, "", "/?src=tiktok&pos=private");
+    const { startProductAnalytics } = await import("./product-analytics");
+    await startProductAnalytics();
+    const beforeSend = init.mock.calls[0][1].before_send;
+    const [event, properties] = sdk.capture.mock.calls[0];
+    expect(properties.link_placement).toBe("unspecified");
+    expect(beforeSend({ event, properties: { ...properties, $current_url: "private", utm_source: "private",
+      utm_campaign: "private", $referrer: "private" } }).properties).toEqual(properties);
+    expect(beforeSend({ event, properties: { social_platform: "private", link_placement: 12 } }).properties).toEqual({});
+  });
+
+  it("분석을 거부하면 새 요청과 대기하던 SNS 도착 모두 전송하지 않는다", async () => {
+    window.history.replaceState(null, "", "/?src=youtube");
+    const { startProductAnalytics, resetProductAnalytics } = await import("./product-analytics");
+    const pending = startProductAnalytics();
+    localStorage.setItem("yesulin:analytics-consent:v1", "denied");
+    resetProductAnalytics();
+    expect(await pending).toBe(false);
+    expect(await startProductAnalytics()).toBe(false);
+    localStorage.removeItem("yesulin:analytics-consent:v1");
+    await startProductAnalytics();
+    expect(sdk.capture).not.toHaveBeenCalled();
+  });
+});
+
 describe("이메일 서명 홈 도착", () => {
   const url = "/?utm_source=gmail&utm_medium=email&utm_campaign=signature";
 
@@ -149,7 +215,7 @@ describe("PostHog 수집 경계", () => {
     expect(clean.properties).toEqual(properties);
   });
 
-  it.each(["/", "/?utm_source=instagram", "/posts/10?src=instagram"])(
+  it.each(["/", "/posts/10?src=instagram"])(
     "일반 인스타그램 유입인 %s는 프로필 도착으로 기록하지 않는다",
     async path => {
       window.history.replaceState(null, "", path);
