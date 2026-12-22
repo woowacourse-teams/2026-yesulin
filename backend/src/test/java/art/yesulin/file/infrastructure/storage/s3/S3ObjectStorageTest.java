@@ -46,7 +46,7 @@ class S3ObjectStorageTest {
         S3StorageProperties properties = new S3StorageProperties(
                 BUCKET, KEY_PREFIX, PUBLIC_BASE_URL, "ap-northeast-2", UPLOAD_EXPIRATION, UPLOAD_EXPIRATION
         );
-        objectStorage = new S3ObjectStorage(s3Client, presigner, properties);
+        objectStorage = new S3ObjectStorage(s3Client, presigner, properties, s3Client);
     }
 
     @Test

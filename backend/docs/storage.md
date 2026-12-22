@@ -15,6 +15,13 @@ iOS WebKit의 disk-backed `File` 접근 실패를 피하기 위해 지원서 사
 `FILE_METADATA_MISMATCH`만 같은 presigned URL로 최대 한 번 덮어쓴다. completion은 0바이트를 포함해 기대한
 Content-Type·크기와 다르면 `READY`로 전환하지 않는다.
 
+## 이벤트 명함 사진
+
+이벤트 명함 사진은 `createUploadIfAbsent`에서 `If-None-Match: *`를 서명한다. 기존 객체가 없을 때만 PUT을 허용하므로
+별도의 존재 확인과 쓰기 사이에 다른 요청이 끼어들 수 없다. 브라우저 PUT을 위해 버킷 CORS에서 이 헤더를 허용해야 한다.
+[신청 계약](api.md#이벤트-참가-신청)에 따라 재발급한 경우 확정하지 않은 이전 키는 기존 미사용 사진 정리 대상이다.
+서명 전에 발급된 일반 URL의 조건은 바뀌지 않는다. 현재 객체가 삭제된 키의 재생성이나 별도 쓰기 권한까지 막는 정책은 아니다.
+
 ## 공개·비공개 경로
 
 - 공연 포스터는 `public/files/{UTC yyyyMMdd}/{UUID}` 논리 키로 저장한다. CloudFront 원본 경로는

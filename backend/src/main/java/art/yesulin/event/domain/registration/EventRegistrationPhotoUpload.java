@@ -41,6 +41,9 @@ public class EventRegistrationPhotoUpload {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "cleanup_started", nullable = false, updatable = false)
+    private boolean cleanupStarted;
+
     public EventRegistrationPhotoUpload(String objectKey, String contentType, long size, Instant createdAt) {
         if (objectKey == null || objectKey.isBlank() || contentType == null || contentType.isBlank()) {
             throw new BusinessException(INVALID_INPUT, "올릴 사진 정보는 필수입니다.");

@@ -7,7 +7,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** 확정하지 않은 채 하루가 지난 이벤트 이미지와 참가 신청 사진 업로드를 매일 새벽에 저장소에서 지운다. 모든 환경에서 실행한다. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -33,7 +32,7 @@ public class EventImageUploadCleanupScheduler {
         try {
             int deleted = registrationService.deleteUnclaimedPhotos();
             if (deleted > 0) {
-                log.info("확정하지 않은 참가 신청 사진 업로드 {}개를 지움", deleted);
+                log.info("참가 신청 사진 삭제 대기·만료 건 {}개를 정리함", deleted);
             }
         } catch (RuntimeException exception) {
             log.error("참가 신청 사진 업로드 정리 중 예외 발생", exception);

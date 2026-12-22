@@ -49,6 +49,8 @@ dependencies {
     implementation("software.amazon.awssdk:cloudfront")
     implementation("software.amazon.awssdk:bedrockruntime")
     implementation("software.amazon.awssdk:url-connection-client")
+    implementation("software.amazon.awssdk:apache5-client")
+    implementation("org.apache.httpcomponents.core5:httpcore5")
     implementation("org.testcontainers:testcontainers-localstack")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
