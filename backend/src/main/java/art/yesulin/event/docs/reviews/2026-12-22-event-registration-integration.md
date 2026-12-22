@@ -1,6 +1,6 @@
 # 이벤트 신청 변경 통합 검증
 
-작업 ID `2026-12-22-event-registration-integration` · 2026-12-22 KST · 이벤트 신청과 사진 · v1 · PR PENDING
+작업 ID `2026-12-22-event-registration-integration` · 2026-12-22 KST · 이벤트 신청과 사진 · v1 · PR #690
 
 [도메인](../README.md) · [규칙](../AGENTS.md) · [참가 신청 API](../../../../../../../../docs/api.md) · [제품 정책](../../../../../../../../../docs/domain.md)
 
@@ -19,7 +19,7 @@
 ## 통합 단계 검증 근거
 
 - 기준 커밋은 dev의 `7b62e029`이다. 2026-12-22에 제품 구현과 테스트, 계약 문서를 적용하고 공고 추천 등 최신 변경을 보존했다. 성능 측정용 코드와 모의 저장소 설정은 제품에 포함하지 않았다.
-- R1~R3 및 R5의 검증 대상은 JDK 25의 `./gradlew build --offline --no-daemon --max-workers=3`과 정적 검사, `EventRegistrationServiceTest`, `EventRegistrationPhotoStorageTest`, `PhotoVerificationBudgetTest`, `JdbcErrorLogFilterTest`다. 첫 실행의 1,722건 중 이벤트 132건은 통과했다. 시간표 4건은 JVM 힙 부족 때문에 실행하지 못했다. 첫 컨텍스트 생성의 `OutOfMemoryError: Java heap space`와 이후 3건의 컨텍스트 로딩 실패를 구분했다. `tasks.withType<Test>`에만 최대 힙을 1g에서 2g로 조정했다. 서비스의 JVM 옵션은 유지했다. 전체 빌드를 다시 진행 중이다.
+- R1~R3 및 R5의 검증 대상은 JDK 25의 `./gradlew build --offline --no-daemon --max-workers=3`과 정적 검사, `EventRegistrationServiceTest`, `EventRegistrationPhotoStorageTest`, `PhotoVerificationBudgetTest`, `JdbcErrorLogFilterTest`다. 첫 실행의 1,722건 중 이벤트 132건은 통과했다. 시간표 4건은 JVM 힙 부족 때문에 실행하지 못했다. 첫 컨텍스트 생성의 `OutOfMemoryError: Java heap space`와 이후 3건의 컨텍스트 로딩 실패를 구분했다. `tasks.withType<Test>`에만 최대 힙을 1g에서 2g로 조정했다. 서비스의 JVM 옵션은 유지했다. 전체 빌드를 다시 실행해 1,722건이 모두 통과했다. 실패·오류·건너뜀은 0건이다.
 - 조립한 앱을 내부망에서 새 MySQL 8.4.11과 모의 사진 서버로 기동했다. 각 환경에 Flyway 131개를 적용했다. 실제 HTTP로 응답 유실·동시 접수 등 16개, CSRF·형식·유일성·재기동 등 28개 검사를 통과했다. 50석 중 49석이 찬 행사에 30건을 경합시켜 1건이 저장되고 29건이 마감 응답을 받았다.
 - 같은 앱에서 조회 11종 107건과 사진 검증을 보류한 사이 공고 조회 3건을 확인했다. 잘못된 키와 파일 서명, 모의 저장소 실패, 저장 실패에서 각각 400·400·502·500과 신규 저장 없음, 사진 키 보존을 확인했다. 이 세 검사는 별도 로컬 검증 도구로 수행했고 각 임시 환경을 정리했다.
 - R4는 Node 24.22.3에서 `npm test`, `npm run lint`, `npm run build`로 확인했다. 232개 파일의 테스트 1,477개가 통과했다. `event-registration-form.test.tsx`, `events/api.test.ts`, `event-handlers.test.ts`에서 동일 번호 재전송과 입력 보존, 거절·수정·이탈 흐름을 확인했다. 기본 Node 26의 기존 배우 화면 테스트 6건은 localStorage를 사용할 수 없어 실패했다. 로컬 포트 사용이 제한된 환경의 모의 서버 바인딩 오류도 분리했다. 저장소와 CI가 지정한 Node 24로 로컬 모의 서버를 사용할 수 있는 환경에서 재검증했다.
@@ -37,12 +37,12 @@
 |R3|PASS|삭제 예약을 같은 트랜잭션에 저장하고 재시도하는 흐름과 입금·수동 마감 보존, 롤백 검사를 확인했다.|
 |R4|PASS|입력·사진·요청 번호를 같은 화면에서 유지하고 편집과 이탈, 실패 시 동작을 구분했다.|
 |R5|PASS|저장 실패와 중복 판정, 조건부 PUT 재시도, 로그 필터 등록과 개인정보 비노출 검사를 대조했다.|
-|R6|UNVERIFIED|백엔드 전체 빌드는 테스트 힙 조정 후 재검증 중이다. 프론트 빌드 및 변경 범위를 확인했다. 사용하지 않는 파일·설정·의존성·코드·이전 문서와 끊긴 링크를 발견하지 못했다.|
+|R6|PASS|독립 평가 때 전체 빌드 결과는 미확인이었다. 이후 테스트 힙만 조정하고 백엔드 전체 재검증과 프론트 빌드 및 검사, 변경 범위를 확인했다. 사용하지 않는 파일·설정·의존성·코드·이전 문서와 끊긴 링크를 발견하지 못했다.|
 |R7|UNVERIFIED|외부 저장소·알림·실기기·배포 환경은 이번 통합 검증 범위에 포함하지 않았다.|
 
-필수 PASS 5 / FAIL 0 / UNVERIFIED 1 / N/A 0 · 검증률 5/6 · 선택 UNVERIFIED 1건(R7)
+필수 PASS 6 / FAIL 0 / UNVERIFIED 0 / N/A 0 · 검증률 6/6 · 선택 UNVERIFIED 1건(R7)
 
-통합 작업 신규 발견 1 / 해결 0 / 미해결 1 · P0 0 / P1 0 / P2 1 / P3 0 · PRECHECK 0 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 0 / EXTERNAL 0 · 오탐 0.
+통합 작업 신규 발견 1 / 해결 1 / 미해결 0 · P0 0 / P1 0 / P2 1 / P3 0 · PRECHECK 0 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 0 / EXTERNAL 0 · 오탐 0.
 
 기존 `2026-12-21-event-admission-review-F01`(P2, OPEN)은 동일 요청이 확인돼도 인원과 번호를 함께 조회하는 비용이다. 집계 생략 후보에서 신규 접수 비용이 늘어 현재 통합 조회를 유지했다. 선행 검토의 상태 변경은 [아래 이력](#선행-사건-이력)에 한 번씩 기록했다.
 
@@ -50,15 +50,16 @@
 
 |문제 ID|심각도·유형·유입|경로|최초 확인 KST|최초 기록 PR|조치·재검증|상태|
 |---|---|---|---|---|---|---|
-|2026-12-22-event-registration-integration-F01|P2 TEST UNKNOWN|INDEPENDENT_REVIEW|2026-12-22T17:21:17+09:00|PENDING|전체 테스트 JVM의 힙 부족으로 마지막 컨텍스트 생성 실패. 테스트만 최대 2g로 조정. 재확인 중.|OPEN|
+|2026-12-22-event-registration-integration-F01|P2 TEST UNKNOWN|INDEPENDENT_REVIEW|2026-12-22T17:21:17+09:00|#690|전체 테스트 JVM의 힙 부족으로 마지막 컨텍스트 생성 실패. 테스트만 최대 2g로 조정. 전체 빌드를 다시 실행해 1,722건이 모두 통과했다. 실패·오류·건너뜀은 0건이다.|FIXED|
 
 |사건 ID|문제 ID|사건|발생 시각|근거|관련 PR|
 |---|---|---|---|---|---|
-|INT-E01|2026-12-22-event-registration-integration-F01|CONFIRMED|2026-12-22T17:21:17+09:00|TimetableControllerTest 최초 오류의 원인이 Java heap space임을 확인|PENDING|
+|INT-E01|2026-12-22-event-registration-integration-F01|CONFIRMED|2026-12-22T17:21:17+09:00|TimetableControllerTest 최초 오류의 원인이 Java heap space임을 확인|#690|
+|INT-E02|2026-12-22-event-registration-integration-F01|FIXED|2026-12-22T17:25:54+09:00|테스트 JVM 2g에서 전체 1,722건 통과|#690|
 
 ## 이벤트 신청 구현의 선행 평가
 
-작업별 평가일은 작업 ID의 날짜(한국 시각)다. 각 작업은 이벤트 평가표 v1로 독립 평가를 한 차례 진행했고 오탐은 0건이었다. 모든 최초 기록 PR과 아래 사건의 관련 PR은 PENDING으로 기록한다. 이 기록은 당시 판정과 이후 수정 확인을 연결한다. 과거에 확정된 문제를 통합 검토에서 새로 발견한 문제로 합산하지 않는다.
+작업별 평가일은 작업 ID의 날짜(한국 시각)다. 각 작업은 이벤트 평가표 v1로 독립 평가를 한 차례 진행했고 오탐은 0건이었다. 모든 최초 기록 PR과 아래 사건의 관련 PR은 #690으로 기록한다. 이 기록은 당시 판정과 이후 수정 확인을 연결한다. 과거에 확정된 문제를 통합 검토에서 새로 발견한 문제로 합산하지 않는다.
 
 구현 작업 12개의 최초 확정 문제 31건을 각 원래 작업에 한 번씩 배정했다. 발견 31 / 해결 31 / 미해결 0, P0 0 / P1 0 / P2 6 / P3 25, PRECHECK 17 / INDEPENDENT_REVIEW 10 / POST_FIX_CHECK 4 / EXTERNAL 0이다. 저장 실패 구분의 F01은 뒤이은 JDBC 로그 작업에서 해결했다. 이 표의 문제 수는 후속 해결을 반영했다.
 
