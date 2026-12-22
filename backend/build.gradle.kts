@@ -75,7 +75,7 @@ dependencies {
 tasks.withType<Test> {
     inputs.file("scripts/rearm_document_conversion.sql")
     useJUnitPlatform()
-    maxHeapSize = "1g"
+    maxHeapSize = "2g"
     systemProperty("spring.profiles.active", "test")
     systemProperty("spring.flyway.locations", "classpath:db/migration")
     systemProperty("spring.test.context.cache.maxSize", "16")
