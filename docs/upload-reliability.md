@@ -23,7 +23,9 @@ iOS 26.5~26.6 WebKit에서는 사진 선택기나 IndexedDB에서 얻은 disk-ba
 4. 메모리 `Blob`만 S3 PUT body로 보낸다.
 5. 파일 종류별 completion 콜백을 호출한다.
 6. `NotFoundError`, `Failed to fetch` 계열 또는 `FILE_METADATA_MISMATCH`에 한해서 같은 URL과
-   메모리 `Blob`으로 최대 한 번 PUT과 completion을 다시 수행한다.
+   메모리 `Blob`으로 최대 한 번 PUT과 completion을 다시 수행한다. 단, 이벤트 명함 사진처럼 `If-None-Match: *`로
+   서명한 PUT은 [신청 계약](../backend/docs/api.md#이벤트-참가-신청)에 따라 새 주소로 재시도한다.
+   이때만 PUT 409·412도 같은 1회 한도에 포함한다.
 7. 준비, upload-request, PUT, completion, retry 단계를 구분한 오류를 반환한다.
 
 프로필 보관함 연결, 공연 생성·수정, 지원서 제출과 같은 도메인 동작은 각 기능 모듈이 계속 책임진다.
@@ -63,7 +65,7 @@ Content-Type을 기록하되 소유자 ID는 기록하지 않는다.
 
 - PUT body가 원본 `File`이 아닌 같은 크기·Content-Type의 메모리 `Blob`인지
 - 읽기 실패와 복사 크기 불일치가 PUT 전에 차단되는지
-- 허용된 WebKit 증상만 같은 URL로 한 번 재시도하는지
+- 일반 PUT에서 허용된 오류만 같은 URL로 한 번 재시도하고 조건부 PUT은 새 주소를 쓰는지
 - 0바이트 객체가 completion mismatch를 일으킬 때 재업로드하는지
 - 비허용 HTTP 오류와 두 번째 실패는 더 재시도하지 않는지
 - 여러 파일이 동시에 메모리 복사·업로드되지 않고 순차 처리되는지
