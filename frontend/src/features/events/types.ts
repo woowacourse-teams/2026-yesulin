@@ -114,6 +114,7 @@ export const MAX_EVENT_SNS_HANDLE_LENGTH = 20;
 
 /** 참가 신청 요청. 백엔드 `RegisterRequest`와 같다. 구분에 맞지 않는 칸은 서버가 저장하지 않는다. */
 export type EventRegistrationWrite = {
+  readonly requestId?: string | null;
   readonly participantType: EventParticipantType;
   readonly name: string;
   readonly phone: string;

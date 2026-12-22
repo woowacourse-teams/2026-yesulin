@@ -7,7 +7,9 @@ import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/e
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
 import { EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
-import { registrationSnsProblem } from "@/features/events/registration-draft";
+import {
+  invalidCareerMonth, invalidRegistration, registrationInput, sameRegistration, validRegistrationRequest, type RegistrationInput,
+} from "./event-registration-input";
 
 /**
  * 이벤트 화면과 운영자 이벤트 관리 확인용 메모리 목. 운영자가 공개한 글만 이벤트 화면에 보이고, 배너를 켠 글은 노출 종료일까지
@@ -81,9 +83,11 @@ const events: Mutable<AdminEvent>[] = [
   },
 ];
 
+let nextEventId = Math.max(...events.map((event) => event.id)) + 1;
+let nextRegistrationId = 1;
 const registrations: AdminEventRegistration[] = [];
-const registrationEventIds = new Map<number, number>();
-const pendingPhotoKeys = new Set<string>();
+const registrationSources = new Map<number, { eventId: number; requestId?: string; photoKey?: string }>();
+const photoUploads = new Map<string, "issued" | "uploaded" | "claimed">();
 
 const apiError = (status: number, code: string, message: string) =>
   HttpResponse.json({ code, message }, { status });
@@ -139,7 +143,7 @@ function toSummary(event: AdminEvent): PublicEventSummary {
 }
 
 function countOf(eventId: number): number {
-  return registrations.filter((registration) => registrationEventIds.get(registration.id) === eventId).length;
+  return registrations.filter((registration) => registrationSources.get(registration.id)?.eventId === eventId).length;
 }
 
 function registrationStatusOf(event: AdminEvent): EventRegistrationStatus {
@@ -180,23 +184,74 @@ function acceptsBusinessCards(event: AdminEvent): boolean {
   return acceptsRegistrations(event) && (!event.businessCardClosesAt || Date.now() < Date.parse(event.businessCardClosesAt));
 }
 
-/** 서버처럼 구분에 맞는 칸만 확인한다. 문제가 없으면 null이다. */
-function invalidRegistration(write: EventRegistrationWrite): string | null {
-  if (!["ACTOR", "PRODUCER"].includes(write.participantType)) return "참가 구분을 선택해 주세요.";
-  if (!write.name?.trim() || !/^01[016789]-\d{3,4}-\d{4}$/.test(write.phone ?? "")) return "이름과 휴대폰 번호를 확인해 주세요.";
-  if (write.participantType === "ACTOR" && write.businessCardRequested) {
-    const snsProblem = registrationSnsProblem(write.snsPlatform ?? null, write.snsHandle ?? null);
-    if (snsProblem) return snsProblem;
-    if (!/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(write.email ?? "")) return "이메일 주소를 확인해 주세요.";
-    if (!write.birthDate || !write.photoUploadKey || !pendingPhotoKeys.has(write.photoUploadKey)) return "생년월일과 프로필 사진을 확인해 주세요.";
-    if (!write.activityFields?.length) return "활동 분야를 하나 이상 골라 주세요.";
-    if (write.activityFields.includes("OTHER") && !write.otherActivity?.trim()) return "기타 분야를 입력해 주세요.";
-    if (write.noCareer ? write.careers?.length : !write.careers?.length) return "경력을 한 줄 이상 적거나 경력 없음을 골라 주세요.";
+function previousRegistration(eventId: number, requestId?: string) {
+  if (!requestId) return;
+  return registrations.find(({ id }) => {
+    const source = registrationSources.get(id);
+    return source?.eventId === eventId && source.requestId === requestId;
+  });
+}
+
+function refusal(event: AdminEvent, input: RegistrationInput, privacyAgreed: boolean) {
+  if (!acceptsRegistrations(event)) return apiError(409, "EVENT_REGISTRATION_CLOSED", registrationClosedMessage(registrationStatusOf(event)));
+  if (!privacyAgreed) return consentRequired();
+  if (registrations.some((item) => registrationSources.get(item.id)?.eventId === event.id && item.phone === input.phone)) {
+    return apiError(409, "EVENT_REGISTRATION_DUPLICATE", "이미 이 휴대폰 번호로 신청했습니다.");
   }
-  if (write.participantType === "PRODUCER" && !write.affiliation?.trim()) return "소속을 입력해 주세요.";
-  if (write.participantType === "PRODUCER" && !write.currentWork?.trim()) return "지금 하고 계신 일을 입력해 주세요.";
-  if (!write.privacyAgreed) return "개인정보 수집·이용에 동의해 주세요.";
-  return null;
+  if (input.businessCardRequested && !acceptsBusinessCards(event)) {
+    return apiError(409, "EVENT_BUSINESS_CARD_CLOSED", "프로필 명함 제작 신청 기간이 끝났습니다. 명함 희망을 끄고 신청해 주십시오.");
+  }
+}
+
+function consentRequired() {
+  return apiError(400, "EVENT_INVALID_INPUT", "개인정보 수집·이용에 동의해 주세요.");
+}
+
+function newBusinessCard(requested: boolean): AdminEventBusinessCard | null {
+  if (!requested) return null;
+  const publicId = crypto.randomUUID();
+  return { publicId, url: `${window.location.origin}/events/cards/${publicId}`, profileUrl: null, memberId: null };
+}
+
+function saveRegistration(eventId: number, input: RegistrationInput, write: EventRegistrationWrite) {
+  const photoKey = (input.businessCardRequested && write.photoUploadKey) || undefined;
+  if (photoKey && photoUploads.get(photoKey) !== "uploaded") {
+    return apiError(400, "EVENT_INVALID_INPUT", "사진을 찾을 수 없습니다. 다시 올려 주세요.");
+  }
+  const id = nextRegistrationId++;
+  registrations.push({
+    ...input, id, createdAt: new Date().toISOString(), businessCard: newBusinessCard(input.businessCardRequested),
+    paymentStatus: "PENDING", paymentConfirmedAt: null,
+  });
+  registrationSources.set(id, { eventId, requestId: write.requestId?.toLowerCase(), photoKey });
+  if (photoKey) photoUploads.set(photoKey, "claimed");
+  return HttpResponse.json({ id }, { status: 201 });
+}
+
+function removeRegistration(index: number) {
+  const [{ id }] = registrations.splice(index, 1);
+  const photoKey = registrationSources.get(id)?.photoKey;
+  registrationSources.delete(id);
+  if (!photoKey) return;
+  photoUploads.delete(photoKey);
+  mockImages.delete(photoKey);
+}
+
+function register(event: AdminEvent, write: EventRegistrationWrite) {
+  if (write.requestId && !write.privacyAgreed) return consentRequired();
+  const previous = previousRegistration(event.id, write.requestId?.toLowerCase());
+  const input = registrationInput(write, MOCK_STORAGE);
+  if (!previous) {
+    const error = refusal(event, input, write.privacyAgreed);
+    if (error) return error;
+  }
+  const invalid = invalidRegistration(input, koreaToday());
+  if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
+  if (!previous) return saveRegistration(event.id, input, write);
+  if (!sameRegistration(previous, input)) {
+    return apiError(409, "EVENT_REGISTRATION_REQUEST_MISMATCH", "처음 제출한 신청 내용과 다릅니다.");
+  }
+  return HttpResponse.json({ id: previous.id }, { status: 201 });
 }
 
 function toBanner(event: AdminEvent): EventBanner {
@@ -299,11 +354,11 @@ export const eventHandlers = [
     }
     if (upload.size <= 0 || upload.size > 5 * 1024 * 1024) return apiError(400, "EVENT_INVALID_INPUT", "사진은 5MB까지 올릴 수 있습니다.");
     const key = crypto.randomUUID();
-    pendingPhotoKeys.add(key);
+    photoUploads.set(key, "issued");
     return HttpResponse.json({
       url: `${MOCK_STORAGE}/${key}`,
       method: "PUT",
-      headers: { "Content-Type": upload.contentType },
+      headers: { "Content-Type": upload.contentType, "If-None-Match": "*" },
       expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       uploadKey: key,
     }, { status: 201 });
@@ -311,50 +366,13 @@ export const eventHandlers = [
 
   http.post("/api/v1/public/events/:eventId/registrations", async ({ params, request }) => {
     if (realEventsEnabled) return passthrough();
+    const write = await request.json().catch(() => null) as EventRegistrationWrite | null;
+    if (!write || !validRegistrationRequest(write)) return apiError(400, "INVALID_REQUEST", "신청 입력을 확인해 주세요.");
+    if (invalidCareerMonth(write)) return apiError(400, "EVENT_INVALID_INPUT", "경력 시기는 연월(예: 2026-03)로 적어 주세요.");
     await delay(150);
     const event = published().find((candidate) => candidate.id === Number(params.eventId));
     if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    if (!acceptsRegistrations(event)) return apiError(409, "EVENT_REGISTRATION_CLOSED", registrationClosedMessage(registrationStatusOf(event)));
-    const write = await request.json() as EventRegistrationWrite;
-    if (!acceptsRegistrations(event)) return apiError(409, "EVENT_REGISTRATION_CLOSED", registrationClosedMessage(registrationStatusOf(event)));
-    const invalid = invalidRegistration(write);
-    if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
-    if (registrations.some((item) => registrationEventIds.get(item.id) === event.id && item.phone === write.phone)) {
-      return apiError(409, "EVENT_REGISTRATION_DUPLICATE", "이미 이 휴대폰 번호로 신청했습니다.");
-    }
-    const actor = write.participantType === "ACTOR";
-    const card = actor && write.businessCardRequested;
-    const publicId = card ? crypto.randomUUID() : null;
-    if (card && !acceptsBusinessCards(event)) {
-      return apiError(409, "EVENT_BUSINESS_CARD_CLOSED", "프로필 명함 제작 신청 기간이 끝났습니다. 명함 희망을 끄고 신청해 주십시오.");
-    }
-    if (card && write.photoUploadKey) pendingPhotoKeys.delete(write.photoUploadKey);
-    const id = Math.max(0, ...registrations.map((item) => item.id)) + 1;
-    registrations.push({
-      id,
-      participantType: write.participantType,
-      name: write.name.trim(),
-      phone: write.phone,
-      businessCardRequested: card,
-      email: card ? write.email?.trim() || null : null,
-      snsHandle: card ? write.snsHandle?.trim() || null : null,
-      snsPlatform: card && write.snsHandle?.trim() ? write.snsPlatform ?? null : null,
-      birthDate: card ? write.birthDate : null,
-      affiliation: write.participantType === "PRODUCER" ? write.affiliation?.trim() || null : null,
-      currentWork: write.participantType === "PRODUCER" ? write.currentWork?.trim() || null : null,
-      photoUrl: card ? `${MOCK_STORAGE}/${write.photoUploadKey}` : null,
-      activityFields: card ? write.activityFields : [],
-      otherActivity: card && write.activityFields.includes("OTHER") ? write.otherActivity : null,
-      noCareer: card && write.noCareer,
-      careers: card && !write.noCareer ? write.careers : [],
-      intro: card ? write.intro?.trim() || null : null,
-      createdAt: new Date().toISOString(),
-      businessCard: publicId ? { publicId, url: `${window.location.origin}/events/cards/${publicId}`, profileUrl: null, memberId: null } : null,
-      paymentStatus: "PENDING",
-      paymentConfirmedAt: null,
-    });
-    registrationEventIds.set(id, event.id);
-    return HttpResponse.json({ id }, { status: 201 });
+    return register(event, write);
   }),
 
   http.patch("/api/v1/admin/events/:eventId/registration-status", async ({ params, request }) => {
@@ -373,7 +391,7 @@ export const eventHandlers = [
     if (realEventsEnabled) return passthrough();
     const rejected = rejectNonAdmin(); if (rejected) return rejected;
     if (!events.some((item) => item.id === Number(params.eventId))) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    const index = registrations.findIndex((item) => item.id === Number(params.registrationId) && registrationEventIds.get(item.id) === Number(params.eventId));
+    const index = registrations.findIndex((item) => item.id === Number(params.registrationId) && registrationSources.get(item.id)?.eventId === Number(params.eventId));
     if (index < 0) return apiError(404, "EVENT_REGISTRATION_NOT_FOUND", "참가 신청을 찾을 수 없습니다.");
     const write = await request.json() as { paymentStatus: "PENDING" | "CONFIRMED" };
     if (!["PENDING", "CONFIRMED"].includes(write.paymentStatus)) return apiError(400, "EVENT_INVALID_INPUT", "입금 상태를 선택해 주세요.");
@@ -389,7 +407,7 @@ export const eventHandlers = [
     if (rejected) return rejected;
     const eventId = Number(params.eventId);
     if (!events.some((event) => event.id === eventId)) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    return HttpResponse.json({ registrations: registrations.filter((item) => registrationEventIds.get(item.id) === eventId) });
+    return HttpResponse.json({ registrations: registrations.filter((item) => registrationSources.get(item.id)?.eventId === eventId) });
   }),
 
   // 목에서는 zip 대신 명함 희망자 JSON만 내려 준다. 실제 서버는 CSV·JSON·사진을 묶은 zip을 준다.
@@ -398,7 +416,7 @@ export const eventHandlers = [
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
     const eventId = Number(params.eventId);
-    const cards = registrations.filter((item) => registrationEventIds.get(item.id) === eventId && item.businessCardRequested);
+    const cards = registrations.filter((item) => registrationSources.get(item.id)?.eventId === eventId && item.businessCardRequested);
     return new HttpResponse(JSON.stringify(cards, null, 2), { headers: { "Content-Type": "application/zip" } });
   }),
 
@@ -415,7 +433,7 @@ export const eventHandlers = [
     const card = registration?.businessCard;
     if (!registration || !card) return apiError(404, "EVENT_REGISTRATION_NOT_FOUND", "명함을 찾을 수 없습니다.");
     if (request.method === "GET") {
-      const eventId = registrationEventIds.get(registration.id)!;
+      const eventId = registrationSources.get(registration.id)!.eventId;
       const visits = cardVisits.get(eventId) ?? [];
       visits.push(koreaToday());
       cardVisits.set(eventId, visits);
@@ -444,7 +462,7 @@ export const eventHandlers = [
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
     const index = registrations.findIndex((item) => item.id === Number(params.registrationId)
-      && registrationEventIds.get(item.id) === Number(params.eventId));
+      && registrationSources.get(item.id)?.eventId === Number(params.eventId));
     const registration = registrations[index];
     if (!registration?.businessCard) return apiError(404, "EVENT_REGISTRATION_NOT_FOUND", "명함을 찾을 수 없습니다.");
     const write = await request.json() as Pick<AdminEventBusinessCard, "profileUrl">;
@@ -460,7 +478,7 @@ export const eventHandlers = [
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
     const index = registrations.findIndex((item) => item.id === Number(params.registrationId)
-      && registrationEventIds.get(item.id) === Number(params.eventId));
+      && registrationSources.get(item.id)?.eventId === Number(params.eventId));
     const registration = registrations[index];
     if (!registration?.businessCard) return apiError(404, "EVENT_REGISTRATION_NOT_FOUND", "명함을 찾을 수 없습니다.");
     const write = await request.json() as { code?: unknown };
@@ -477,7 +495,7 @@ export const eventHandlers = [
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
     const index = registrations.findIndex((item) => item.id === Number(params.registrationId)
-      && registrationEventIds.get(item.id) === Number(params.eventId));
+      && registrationSources.get(item.id)?.eventId === Number(params.eventId));
     const registration = registrations[index];
     if (!registration?.businessCard) return apiError(404, "EVENT_REGISTRATION_NOT_FOUND", "명함을 찾을 수 없습니다.");
     const businessCard = { ...registration.businessCard, memberId: null };
@@ -491,9 +509,9 @@ export const eventHandlers = [
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
     const index = registrations.findIndex((item) => item.id === Number(params.registrationId)
-      && registrationEventIds.get(item.id) === Number(params.eventId));
+      && registrationSources.get(item.id)?.eventId === Number(params.eventId));
     if (index < 0) return apiError(404, "EVENT_REGISTRATION_NOT_FOUND", "참가 신청을 찾을 수 없습니다.");
-    registrations.splice(index, 1);
+    removeRegistration(index);
     return new HttpResponse(null, { status: 204 });
   }),
 
@@ -518,7 +536,14 @@ export const eventHandlers = [
   }),
 
   http.put(`${MOCK_STORAGE}/:key`, async ({ params, request }) => {
-    mockImages.set(String(params.key), await request.blob());
+    const key = String(params.key);
+    const body = await request.blob();
+    if (photoUploads.has(key) || request.headers.has("If-None-Match")) {
+      if (request.headers.get("If-None-Match") !== "*") return new HttpResponse(null, { status: 403 });
+      if (photoUploads.get(key) !== "issued") return new HttpResponse(null, { status: 412 });
+      photoUploads.set(key, "uploaded");
+    }
+    mockImages.set(key, body);
     return new HttpResponse(null, { status: 200 });
   }),
 
@@ -548,7 +573,7 @@ export const eventHandlers = [
     const timestamp = new Date().toISOString();
     const created: Mutable<AdminEvent> = {
       ...events[0],
-      id: Math.max(0, ...events.map((event) => event.id)) + 1,
+      id: nextEventId++,
       status: "PENDING",
       createdAt: timestamp,
     };
@@ -588,9 +613,8 @@ export const eventHandlers = [
     if (index < 0) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
     const eventId = Number(params.eventId);
     for (let registrationIndex = registrations.length - 1; registrationIndex >= 0; registrationIndex--) {
-      if (registrationEventIds.get(registrations[registrationIndex].id) !== eventId) continue;
-      registrationEventIds.delete(registrations[registrationIndex].id);
-      registrations.splice(registrationIndex, 1);
+      if (registrationSources.get(registrations[registrationIndex].id)?.eventId !== eventId) continue;
+      removeRegistration(registrationIndex);
     }
     cardVisits.delete(eventId);
     events.splice(index, 1);

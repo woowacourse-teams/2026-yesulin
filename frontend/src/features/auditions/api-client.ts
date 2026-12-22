@@ -30,7 +30,9 @@ export class AuditionRequestError extends Error {
   }
 }
 
-export function request<T>(path: string, init?: RequestInit, onSuccess?: (headers: Headers) => void): Promise<T> {
+type OnSuccess = (headers: Headers, status?: number) => void;
+
+export function request<T>(path: string, init?: RequestInit, onSuccess?: OnSuccess): Promise<T> {
   return executeRequest(path, init, fetch, onSuccess);
 }
 
@@ -42,7 +44,7 @@ async function executeRequest<T>(
   path: string,
   init: RequestInit | undefined,
   fetcher: typeof fetch,
-  onSuccess?: (headers: Headers) => void,
+  onSuccess?: OnSuccess,
 ): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const baseHeaders = defaultHeaders(init);
@@ -90,7 +92,7 @@ async function executeRequest<T>(
     throw error;
   }
 
-  onSuccess?.(response.headers);
+  onSuccess?.(response.headers, response.status);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
