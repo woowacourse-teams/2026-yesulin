@@ -10,6 +10,19 @@ import org.springframework.data.repository.query.Param;
 
 public interface EventRegistrationRepository extends JpaRepository<EventRegistration, Long> {
 
+    Optional<EventRegistration> findByEventIdAndIdempotencyKey(long eventId, String idempotencyKey);
+
+    @Query("""
+            select new art.yesulin.event.domain.registration.RegistrationCheck(
+                (select r.id from EventRegistration r where r.eventId = :eventId and r.idempotencyKey = :requestId),
+                (select count(r.id) from EventRegistration r where r.eventId = :eventId),
+                (select r.id from EventRegistration r where r.eventId = :eventId and r.phone = :phone)
+            )
+            """)
+    RegistrationCheck checkAdmission(
+            @Param("eventId") long eventId, @Param("requestId") String requestId, @Param("phone") String phone
+    );
+
     boolean existsByEventIdAndPhone(long eventId, String phone);
 
     List<EventRegistration> findAllByEventIdOrderByIdAsc(long eventId);

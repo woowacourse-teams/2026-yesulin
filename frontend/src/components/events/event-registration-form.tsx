@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import { FieldInput, FieldTextarea, PrimaryButton, TextButton } from "@/components/ui/controls";
-import { registerForEvent } from "@/features/events/api";
+import { useRegistrationSubmission } from "@/features/events/use-registration-submission";
 import { formatKoreaDeadline } from "@/features/events/korea-time";
 import {
   businessCardProblem,
@@ -18,6 +18,7 @@ import { EventBusinessCardEditor } from "./event-business-card-editor";
 import { EventBusinessCardPreview, type CardPreviewSide } from "./event-business-card-preview";
 import { EventRegistrationConfirmation } from "./event-registration-confirmation";
 import { EventRegistrationHelp } from "./event-registration-help";
+import { EventRegistrationRecovery } from "./event-registration-recovery";
 import { RegistrationField, RequiredMark, koreaToday } from "./event-registration-field";
 
 const PARTICIPANT_HINTS: Readonly<Record<EventParticipantType, string>> = {
@@ -29,7 +30,9 @@ const PARTICIPANT_HINTS: Readonly<Record<EventParticipantType, string>> = {
  * 로그인 없이 쓰는 참가 신청서. 참가 구분을 먼저 고르면 이름·휴대폰 칸이 열리고, 공연사 관계자는 소속과 지금 하는 일을,
  * 프로필 명함을 희망한 배우는 명함에 들어갈 정보를 더 적는다.
  */
-export function EventRegistrationForm({ eventId, businessCardOpen, businessCardClosesAt, registrationConfirmationEnabled, registrationConfirmationMessage, registrationBankAccount, onDone }: {
+type RegistrationFormProps = {
+  readonly registrationOpen?: boolean;
+  readonly onHoldChange?: (hold: boolean) => void;
   readonly eventId: number;
   /** 지금 명함 제작 희망을 받는지. 마감 시각이 지나면 명함 체크 칸 대신 현장 안내를 보인다. */
   readonly businessCardOpen: boolean;
@@ -38,40 +41,41 @@ export function EventRegistrationForm({ eventId, businessCardOpen, businessCardC
   readonly registrationConfirmationMessage: string | null;
   readonly registrationBankAccount?: EventBankAccount | null;
   readonly onDone: () => void;
-}) {
+};
+
+export function EventRegistrationForm(props: RegistrationFormProps) {
+  return <RegistrationForm key={props.eventId} {...props} />;
+}
+
+function RegistrationForm({
+  eventId, businessCardOpen, businessCardClosesAt, registrationConfirmationEnabled, registrationConfirmationMessage,
+  registrationBankAccount, registrationOpen = true, onDone, onHoldChange,
+}: RegistrationFormProps) {
   const [draft, setDraft] = useState<RegistrationDraft>(emptyRegistrationDraft);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [cardEditorOpen, setCardEditorOpen] = useState(false);
   const [cardEditorError, setCardEditorError] = useState<string | null>(null);
   const [cardSide, setCardSide] = useState<CardPreviewSide>("front");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { submitting, recovery, error, setError, start, retry, edit } = useRegistrationSubmission(eventId, onDone, onHoldChange);
+  const locked = submitting || recovery !== null;
   const [pending, setPending] = useState<EventRegistrationWrite | null>(null);
-  const sending = useRef(false);
   const update = (patch: Partial<RegistrationDraft>) => setDraft((current) => ({ ...current, ...patch }));
   useEffect(() => () => { if (photoUrl) URL.revokeObjectURL(photoUrl); }, [photoUrl]);
 
-  const send = async (write: EventRegistrationWrite) => {
-    if (sending.current) return;
-    sending.current = true;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await registerForEvent(eventId, write);
-      onDone();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "신청을 보내지 못했습니다. 다시 시도해 주십시오.");
-    } finally {
-      sending.current = false;
-      setPending(null);
-      setSubmitting(false);
-    }
+  if (!businessCardOpen && cardEditorOpen) {
+    setCardEditorOpen(false);
+    setPhotoBusy(false);
+  }
+
+  const send = (write: EventRegistrationWrite) => {
+    setPending(null);
+    start(write);
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (sending.current || photoBusy || pending || cardEditorOpen) return;
+    if (locked || photoBusy || pending || cardEditorOpen || !registrationOpen) return;
     const current = businessCardOpen ? draft : { ...draft, businessCardRequested: false };
     const problem = registrationProblem(current, koreaToday());
     if (problem) {
@@ -88,7 +92,7 @@ export function EventRegistrationForm({ eventId, businessCardOpen, businessCardC
       setPending(write);
       return;
     }
-    await send(write);
+    send(write);
   };
 
   // 명함 제작을 취소하거나 공연사 관계자로 바꾸면 명함 사진도 해제한다. 모달을 닫을 때는 유지한다.
@@ -110,10 +114,17 @@ export function EventRegistrationForm({ eventId, businessCardOpen, businessCardC
   const cardComplete = draft.name.trim() && !businessCardProblem(draft, koreaToday());
   const cardPreview = <EventBusinessCardPreview draft={draft} photoUrl={photoUrl} side={cardSide} onSideChange={setCardSide} />;
 
+  const cardClosed = !!recovery?.submission.businessCardRequested && !businessCardOpen;
+  const resumeEditing = () => {
+    if (submitting) return;
+    if (cardClosed) chooseCard(false);
+    const name = document.getElementById("registration-name");
+    edit();
+    requestAnimationFrame(() => name?.focus());
+  };
   const type = draft.participantType;
-  return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
-      <EventRegistrationHelp />
+  const fields = (
+    <fieldset disabled={locked} aria-busy={submitting} className="flex min-w-0 flex-col gap-6">
       <fieldset className="flex flex-col gap-2" aria-describedby="registration-participant-guide registration-participant-hint">
         <legend className="mb-2 text-sm font-semibold">참가 구분<RequiredMark /></legend>
         <div className="event-participant-options">
@@ -191,12 +202,27 @@ export function EventRegistrationForm({ eventId, businessCardOpen, businessCardC
           {error ? <p role="alert" className="rounded-control border border-fail/30 bg-fail-bg px-4 py-3 text-sm text-fail">{error}</p> : null}
           <div className="flex flex-col gap-4 border-t border-border-soft pt-5 sm:flex-row sm:items-start sm:justify-between">
             <PrivacyConsent checked={draft.privacyAgreed} onChange={(privacyAgreed) => update({ privacyAgreed })} />
-            <PrimaryButton type="submit" disabled={submitting || photoBusy} className="w-full shrink-0 sm:w-auto">
-              {submitting ? "보내는 중…" : photoBusy ? "사진 올리는 중…" : "신청하기"}
-            </PrimaryButton>
+            {!recovery && (
+              <PrimaryButton type="submit" disabled={submitting || photoBusy} className="w-full shrink-0 sm:w-auto">
+                {submitting && "보내는 중…"}
+                {!submitting && photoBusy && "사진 올리는 중…"}
+                {!submitting && !photoBusy && "신청하기"}
+              </PrimaryButton>
+            )}
           </div>
         </>
       ) : null}
+    </fieldset>
+  );
+
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-col gap-6 px-5 py-6 sm:px-8 sm:py-8">
+      {!recovery && <EventRegistrationHelp />}
+      {fields}
+      {recovery && (
+        <EventRegistrationRecovery recovery={recovery} submitting={submitting} registrationOpen={registrationOpen}
+          cardClosed={cardClosed} onRetry={retry} onEdit={resumeEditing} />
+      )}
       <EventBusinessCardEditor
         open={cardEditorOpen && draft.participantType === "ACTOR" && businessCardOpen}
         eventId={eventId} draft={draft} preview={cardPreview} photoUrl={photoUrl} busy={photoBusy} error={cardEditorError}
@@ -210,7 +236,7 @@ export function EventRegistrationForm({ eventId, businessCardOpen, businessCardC
         bankAccount={registrationBankAccount}
         busy={submitting}
         onClose={() => setPending(null)}
-        onConfirm={() => { if (pending) void send(pending); }}
+        onConfirm={() => { if (pending) send(pending); }}
       />
     </form>
   );

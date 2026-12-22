@@ -1,9 +1,11 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 
 const flags = vi.hoisted(() => ({ producerLoginEnabled: false, socialLoginEnabled: false, applicantProfileApiEnabled: false }));
 vi.mock("@/config/environment", () => ({ frontendEnvironment: flags }));
+vi.mock("@/features/monitoring/report-error", () => ({ reportError: vi.fn() }));
 vi.mock("./auth-handlers", () => ({ mockSessionRole: () => "ADMIN" }));
 let worker: ReturnType<typeof setupServer> | undefined;
 let backend: Server;
@@ -76,17 +78,25 @@ it.each(["producerLoginEnabled", "socialLoginEnabled", "applicantProfileApiEnabl
   },
 );
 
+async function putPhoto(upload: { url: string; headers: Record<string, string> }) {
+  return fetch(new URL(upload.url, origin), { method: "PUT", headers: upload.headers, body: new Uint8Array(100) });
+}
+
 it("removes an event's registrations and QR destinations when the mock event is deleted", async () => {
   await start();
   const upload = await (await request("/public/events/2/registrations/photo-uploads", "POST", {
     contentType: "image/jpeg", size: 100,
   })).json();
+  expect((await putPhoto({ ...upload, headers: {} })).status).toBe(403);
+  expect((await putPhoto(upload)).status).toBe(200);
+  expect((await putPhoto(upload)).status).toBe(412);
   const registration = await request("/public/events/2/registrations", "POST", {
     participantType: "ACTOR", name: "테스트 배우", phone: "010-1234-5678", businessCardRequested: true,
     email: "actor@example.test", birthDate: "2000-01-01", photoUploadKey: upload.uploadKey,
     activityFields: ["THEATER"], noCareer: true, careers: [], privacyAgreed: true,
   });
   expect(registration.status).toBe(201);
+  expect((await putPhoto(upload)).status).toBe(412);
   const { id } = await registration.json();
   const { registrations } = await (await request("/admin/events/2/registrations")).json();
   const key = registrations[0].businessCard.publicId;
@@ -97,4 +107,178 @@ it("removes an event's registrations and QR destinations when the mock event is 
   expect((await request("/admin/events/2", "DELETE")).status).toBe(204);
   expect((await request(`/public/business-cards/${key}`)).status).toBe(404);
   expect((await request(`/public/business-cards/${key}/visit`)).status).toBe(404);
+});
+
+it.each([
+  { status: 502, code: "EVENT_PHOTO_UNAVAILABLE", message: "일시적으로 사진을 확인하지 못했습니다. 잠시 후 같은 사진으로 다시 신청해 주세요." },
+  { status: 500, code: "EVENT_REGISTRATION_SAVE_FAILED", message: "신청을 저장하지 못했습니다. 잠시 후 다시 신청해 주세요." },
+])("$code 오류를 전달하고 같은 사진으로 직접 재신청할 수 있다", async ({ status, code, message }) => {
+  await start();
+  const { registerForEvent } = await import("@/features/events/api");
+  const { emptyRegistrationDraft, writeOfRegistration } = await import("@/features/events/registration-draft");
+  const path = "/public/events/2/registrations";
+  const upload = await (await request(path + "/photo-uploads", "POST", { contentType: "image/jpeg", size: 100 })).json();
+  expect((await putPhoto(upload)).status).toBe(200);
+  const write = writeOfRegistration({
+    ...emptyRegistrationDraft(), participantType: "ACTOR", name: "테스트 배우", phone: "010-1234-5678",
+    businessCardRequested: true, email: "actor@example.test", birthDate: "2000-01-01", photoUploadKey: upload.uploadKey,
+    activityFields: ["THEATER"], noCareer: true, privacyAgreed: true,
+  });
+  worker!.use(http.post(origin + "/api/v1" + path, () => HttpResponse.json(
+    { code, message, detail: null }, { status },
+  ), { once: true }));
+  vi.stubGlobal("document", { cookie: "XSRF-TOKEN=csrf" });
+  const localFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => localFetch(new URL(url, origin), init));
+  await expect(registerForEvent(2, write)).rejects.toMatchObject({ status, code, message });
+  await expect(registerForEvent(2, write)).resolves.toMatchObject({ id: expect.any(Number) });
+});
+
+const ordinary = {
+  participantType: "ACTOR", name: "테스트 배우", phone: "01012345678",
+  businessCardRequested: false, noCareer: false, privacyAgreed: true,
+};
+
+function submit(write: object, eventId = 2) {
+  return request(`/public/events/${eventId}/registrations`, "POST", write);
+}
+
+async function registered(response: Response) {
+  expect(response.status).toBe(201);
+  const receipt = await response.json();
+  expect(receipt).toEqual({ id: expect.any(Number) });
+  return receipt.id as number;
+}
+
+async function rejected(response: Response, status: number, code: string) {
+  expect(response.status).toBe(status);
+  const error = await response.json();
+  expect(error).toMatchObject({ code });
+  expect(error).not.toHaveProperty("id");
+  expect(error).not.toHaveProperty("requestId");
+}
+
+async function uploadedCard() {
+  const upload = await (await request("/public/events/2/registrations/photo-uploads", "POST", {
+    contentType: "image/jpeg", size: 100,
+  })).json();
+  expect((await putPhoto(upload)).status).toBe(200);
+  return {
+    ...ordinary, requestId: crypto.randomUUID(), businessCardRequested: true, photoUploadKey: upload.uploadKey,
+    email: "actor@example.test", birthDate: "2000-01-01", activityFields: ["THEATER", "OTHER"],
+    otherActivity: "방송", careers: [
+      { performedMonth: "2025-04", workTitle: "작품 하나", role: "조연" },
+      { performedMonth: "2026-05", workTitle: "작품 둘", role: null },
+    ],
+  };
+}
+
+it("잘못된 UUID는 무키 접수로 바꾸지 않고 생략과 null은 종전대로 받는다", async () => {
+  await start();
+  const invalid = ["", "   ", "bad", "ab2b1cde-3aaf-1254-96a7-25aecce4678a", "ab2b1cde-3aaf-4254-76a7-25aecce4678a"];
+  await Promise.all(invalid.map(async (requestId) =>
+    rejected(await submit({ ...ordinary, requestId }), 400, "INVALID_REQUEST")));
+  await registered(await submit(ordinary));
+  await registered(await submit({ ...ordinary, requestId: null, phone: "010-0000-0002" }));
+  await rejected(await submit({ ...ordinary, requestId: null, phone: "010-1234-5678" }), 409, "EVENT_REGISTRATION_DUPLICATE");
+});
+
+it.each([
+  ["registration-status", { closed: true }, 409, "EVENT_REGISTRATION_CLOSED"],
+  ["status", { status: "HIDDEN" }, 404, "EVENT_NOT_FOUND"],
+] as const)("명함 희망 배우만 행사 %s 판정보다 경력 연월을 먼저 검사한다", async (path, patch, status, code) => {
+  await start();
+  const careers = [{ performedMonth: "2026-13", workTitle: "작품" }];
+  const write = { ...ordinary, businessCardRequested: true, careers, requestId: crypto.randomUUID() };
+  expect((await request("/admin/events/2/" + path, "PATCH", patch)).status).toBe(200);
+  await rejected(await submit(write), 400, "EVENT_INVALID_INPUT");
+  await rejected(await submit({ ...write, businessCardRequested: false }), status, code);
+  await rejected(await submit({ ...write, participantType: "PRODUCER" }), status, code);
+});
+
+it("같은 명함이 동시에 도착해도 한 건만 저장하고 마감 후에는 입력과 동의·공개 여부를 재검사한다", async () => {
+  await start();
+  const card = await uploadedCard();
+  const [first, next] = await Promise.all([submit(card), submit(card)]);
+  const id = await registered(first);
+  expect(await registered(next)).toBe(id);
+  await rejected(await submit({ ...card, requestId: null }), 409, "EVENT_REGISTRATION_DUPLICATE");
+  await rejected(await submit({ ...card, requestId: crypto.randomUUID() }), 409, "EVENT_REGISTRATION_DUPLICATE");
+  await rejected(await submit({ ...card, requestId: crypto.randomUUID(), phone: "01000000009" }), 400, "EVENT_INVALID_INPUT");
+  expect((await request("/admin/events/2/registration-status", "PATCH", { closed: true })).status).toBe(200);
+  expect(await registered(await submit(card))).toBe(id);
+  await rejected(await submit({ ...card, requestId: crypto.randomUUID() }), 409, "EVENT_REGISTRATION_CLOSED");
+  await rejected(await submit({ ...card, privacyAgreed: false }), 400, "EVENT_INVALID_INPUT");
+  await rejected(await submit({ ...card, phone: "01000000002" }), 409, "EVENT_REGISTRATION_REQUEST_MISMATCH");
+  expect((await request("/admin/events/2/status", "PATCH", { status: "HIDDEN" })).status).toBe(200);
+  await rejected(await submit(card), 404, "EVENT_NOT_FOUND");
+});
+
+it("전화 표기·활동 순서와 공백은 정리하고 경력 순서·사진이 바뀌면 충돌로 처리한다", async () => {
+  await start();
+  const card = await uploadedCard();
+  const id = await registered(await submit(card));
+  expect(await registered(await submit({
+    ...card, requestId: card.requestId.toUpperCase(), phone: "010-1234-5678", name: " 테스트 배우 ",
+    affiliation: "무시", email: " actor@example.test ", activityFields: ["OTHER", "THEATER", "OTHER"],
+    otherActivity: " 방송 ", intro: " ", careers: [card.careers[0], { ...card.careers[1], role: " " }],
+  }))).toBe(id);
+  const changed = await uploadedCard();
+  await rejected(await submit({ ...card, careers: card.careers.toReversed() }), 409, "EVENT_REGISTRATION_REQUEST_MISMATCH");
+  await rejected(await submit({ ...card, photoUploadKey: changed.photoUploadKey }), 409, "EVENT_REGISTRATION_REQUEST_MISMATCH");
+  await rejected(await submit({ ...card, noCareer: true }), 400, "EVENT_INVALID_INPUT");
+  await registered(await submit({ ...changed, phone: "01000000002" }));
+});
+
+it("입금·명함 연결과 사진을 보존하고 마감일 뒤에도 같은 ID만 반환한다", async () => {
+  await start();
+  const card = await uploadedCard();
+  const id = await registered(await submit(card));
+  const list = "/admin/events/2/registrations";
+  const profileUrl = "https://example.test/actor";
+  const linked = await (await request(`${list}/${id}/business-card`, "PUT", { profileUrl })).json();
+  const paid = await (await request(`${list}/${id}/payment-status`, "PATCH", { paymentStatus: "CONFIRMED" })).json();
+  vi.setSystemTime(new Date("2026-11-03T09:00:00Z"));
+  expect(await registered(await submit(card))).toBe(id);
+  await rejected(await submit({ ...card, requestId: crypto.randomUUID(), phone: "01000000003" }), 409, "EVENT_BUSINESS_CARD_CLOSED");
+  vi.setSystemTime(new Date("2026-11-10T09:00:00Z"));
+  expect(await registered(await submit(card))).toBe(id);
+  const admin = await (await request(list)).json();
+  expect(admin.registrations).toEqual([expect.objectContaining({
+    id, businessCard: linked, paymentStatus: "CONFIRMED", paymentConfirmedAt: paid.paymentConfirmedAt,
+  })]);
+  expect(linked.profileUrl).toBe(profileUrl);
+  expect(JSON.stringify(admin)).not.toContain(card.requestId);
+  expect(await (await request(list + "/business-card-archive")).text()).not.toContain(card.requestId);
+});
+
+it("관계자 신청은 유효한 칸만 대조하고 삭제한 일반 신청을 다시 보내면 새 ID를 준다", async () => {
+  await start();
+  const write = { ...ordinary, requestId: crypto.randomUUID(), participantType: "PRODUCER", affiliation: "극장", currentWork: "연출" };
+  const id = await registered(await submit(write));
+  expect(await registered(await submit({ ...write, currentWork: " 연출 ", businessCardRequested: true, email: "무시" }))).toBe(id);
+  await rejected(await submit({ ...write, currentWork: "제작" }), 409, "EVENT_REGISTRATION_REQUEST_MISMATCH");
+  expect((await request(`/admin/events/2/registrations/${id}`, "DELETE")).status).toBe(204);
+  expect(await registered(await submit(write))).toBeGreaterThan(id);
+});
+
+it("행사마다 요청 번호와 정원을 분리하고 신청·행사 삭제 뒤 원래 결과나 사진을 제공하지 않는다", async () => {
+  await start();
+  const card = await uploadedCard();
+  const first = await registered(await submit(card));
+  const created = await (await request("/admin/events", "POST", {
+    title: "두 번째 행사", body: "시험", registrationEnabled: true, registrationCapacity: 1,
+  })).json();
+  expect((await request(`/admin/events/${created.id}/status`, "PATCH", { status: "PUBLISHED" })).status).toBe(200);
+  const write = { ...ordinary, requestId: card.requestId };
+  const [a, b] = await Promise.all([submit(write, created.id), submit(write, created.id)]);
+  const second = await registered(a);
+  expect(second).not.toBe(first);
+  expect(await registered(b)).toBe(second);
+  await rejected(await submit(ordinary, created.id), 409, "EVENT_REGISTRATION_CLOSED");
+  expect((await request(`/admin/events/2/registrations/${first}`, "DELETE")).status).toBe(204);
+  await rejected(await submit(card), 400, "EVENT_INVALID_INPUT");
+  expect((await fetch(`${origin}/mock-storage/event-images/${card.photoUploadKey}`)).status).toBe(404);
+  expect((await request(`/admin/events/${created.id}`, "DELETE")).status).toBe(204);
+  await rejected(await submit(write, created.id), 404, "EVENT_NOT_FOUND");
 });

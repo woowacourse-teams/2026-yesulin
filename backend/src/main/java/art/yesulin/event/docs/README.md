@@ -6,5 +6,6 @@
 - 작업 평가 기준: [공통 평가 규칙](../../../../../../../../docs/agent-review.md)
 - 모바일 명함 사진 조사: [2026-10-30 평가 기록](reviews/2026-10-30-event-photo-upload-investigation.md)
 - 명함 사진 복구·진단 변경: [평가 기록](reviews/2026-10-30-event-photo-upload-recovery.md)
+- [참가 신청 재전송·사진 처리 통합 검증](reviews/2026-12-22-event-registration-integration.md)
 
 이 문서는 기존 API 계약을 연결하는 입구다. 조사에서 제시한 원인 후보는 구현된 정책이나 확정 장애 원인으로 취급하지 않는다.

@@ -89,6 +89,9 @@ infrastructure/    JPA·QueryDSL, OAuth, S3 등 외부 기술 adapter
   실패는 서비스 AOP에서 기록하지 않아 HTTP 경계 로그와 중복되지 않게 한다. HTTP 요청 밖의 빠른 예상 밖 예외는
   `UNEXPECTED_SERVICE_ERROR` ERROR와 stack trace를 남기며, BusinessException은 ERROR에서 제외한다.
 - 요청·응답 본문, Cookie, token, 비밀번호, 연락처, 지원서 원문과 파일 URL은 일반 로그에 남기지 않는다.
+- 이벤트 참가 신청의 `saveAndFlush` 중에는 `JdbcErrorLogFilter`가 `org.hibernate.orm.jdbc.error`에서
+  DB 오류 번호와 SQLState 형식에 맞는 메시지만 통과시킨다. 원문과 예외는 콘솔과 파일에 쓰기 전에 차단한다.
+  Hibernate를 바꿀 때는 이 로거와 진단 형식을 확인하고 실제 전화번호 제약 위반 테스트를 다시 실행한다.
 - 삭제 확인 DTO·Command의 `toString()`은 비밀번호를 `[REDACTED]`로 마스킹한다. 객체의 JSON 직렬화는
   로그에 사용하지 않는다.
 - 인증된 업로드 진단은 최종 실패와 재시도 성공만 기록한다. `X-Request-Id` incident ID, 허용된 흐름·단계·오류

@@ -40,6 +40,7 @@ public class S3StorageConfiguration {
             S3Presigner presigner,
             S3StorageProperties properties
     ) {
-        return new S3ObjectStorage(s3Client, presigner, properties);
+        return new S3ObjectStorage(s3Client, presigner, properties,
+                S3Client.builder().region(Region.of(properties.region())));
     }
 }

@@ -7,9 +7,12 @@ import art.yesulin.file.application.storage.StoredObjectContent;
 import art.yesulin.file.application.storage.StoredObjectMetadata;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -17,6 +20,7 @@ public class FakeObjectStorage implements ObjectStorage {
 
     private static final Instant EXPIRES_AT = Instant.parse("2030-01-01T00:00:00Z");
 
+    private final Set<String> createOnlyUrls = ConcurrentHashMap.newKeySet();
     private final Map<String, String> uploadTargets = new ConcurrentHashMap<>();
     private final Map<String, StoredObjectContent> objects = new ConcurrentHashMap<>();
     private final AtomicBoolean failNextDelete = new AtomicBoolean();
@@ -28,6 +32,14 @@ public class FakeObjectStorage implements ObjectStorage {
         String uploadUrl = "https://storage.test/uploads/" + objectKey;
         uploadTargets.put(uploadUrl, objectKey);
         return new PresignedUpload(uploadUrl, "PUT", EXPIRES_AT, Map.of("Content-Type", contentType));
+    }
+
+    @Override
+    public PresignedUpload createUploadIfAbsent(String objectKey, String contentType) {
+        String url = "https://storage.test/create/" + objectKey;
+        uploadTargets.put(url, objectKey);
+        createOnlyUrls.add(url);
+        return new PresignedUpload(url, "PUT", EXPIRES_AT, Map.of("Content-Type", contentType, "If-None-Match", "*"));
     }
 
     @Override
@@ -57,8 +69,27 @@ public class FakeObjectStorage implements ObjectStorage {
 
     @Override
     public Optional<StoredObjectMetadata> inspect(String objectKey) {
+        return metadata(objectKey);
+    }
+
+    @Override
+    public Optional<StoredObjectMetadata> inspectOnce(String objectKey, Duration timeout) {
+        return metadata(objectKey);
+    }
+
+    private Optional<StoredObjectMetadata> metadata(String objectKey) {
         return Optional.ofNullable(objects.get(objectKey))
                 .map(object -> new StoredObjectMetadata(object.contentType(), object.bytes().length));
+    }
+
+    @Override
+    public Optional<byte[]> readPrefix(
+            String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
+    ) {
+        return Optional.ofNullable(objects.get(objectKey))
+                .filter(object -> maxBytes > 0 && expected.size() > 0 && expected.size() == object.bytes().length)
+                .filter(object -> expected.contentType().equalsIgnoreCase(object.contentType()))
+                .map(object -> Arrays.copyOf(object.bytes(), Math.min(maxBytes, object.bytes().length)));
     }
 
     @Override
@@ -85,21 +116,26 @@ public class FakeObjectStorage implements ObjectStorage {
     }
 
     public void upload(String uploadUrl, String contentType, long size) {
-        String objectKey = uploadTargets.get(uploadUrl);
-        if (objectKey == null) {
-            throw new IllegalArgumentException("발급되지 않은 업로드 URL입니다.");
-        }
-        objects.put(objectKey, new StoredObjectContent(contentType, new byte[Math.toIntExact(size)]));
+        upload(uploadUrl, contentType, new byte[Math.toIntExact(size)]);
     }
 
-    /** 내용까지 정해서 올린다. 파일 앞부분으로 형식을 확인하는 업로드에 쓴다. */
     public void upload(String uploadUrl, String contentType, byte[] content) {
-        String objectKey = uploadTargets.get(uploadUrl);
-        if (objectKey == null) {
+        String key = uploadTargets.get(uploadUrl);
+        if (key == null) {
             throw new IllegalArgumentException("발급되지 않은 업로드 URL입니다.");
         }
-        objects.put(objectKey, new StoredObjectContent(contentType, content.clone()));
-        cacheControls.remove(objectKey);
+        storeUpload(uploadUrl, key, new StoredObjectContent(contentType, content.clone()));
+        cacheControls.remove(key);
+    }
+
+    private void storeUpload(String url, String key, StoredObjectContent content) {
+        if (!createOnlyUrls.contains(url)) {
+            objects.put(key, content);
+            return;
+        }
+        if (objects.putIfAbsent(key, content) != null) {
+            throw new IllegalStateException("이미 저장한 파일입니다.");
+        }
     }
 
     public String cacheControl(String objectKey) {

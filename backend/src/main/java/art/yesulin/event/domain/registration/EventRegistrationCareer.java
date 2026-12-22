@@ -8,6 +8,7 @@ import jakarta.persistence.Embeddable;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import lombok.AccessLevel;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -15,6 +16,7 @@ import lombok.NoArgsConstructor;
  * 배우 경력 한 줄. 언제(연월), 어떤 작품에서, 어떤 역을 했는지 적는다. 역은 비워 둘 수 있다.
  */
 @Getter
+@EqualsAndHashCode
 @Embeddable
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EventRegistrationCareer {
