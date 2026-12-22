@@ -70,7 +70,7 @@
 
 신규 발견 1 / 해결 1 / 미해결 0 · P0 0 / P1 0 / P2 0 / P3 1 · PRECHECK 0 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 0 / EXTERNAL 0 · 오탐 0 · 미확인 0
 
-`2026-12-22-event-mixed-load-report-F01` · P3 / DOC / INTRODUCED · INDEPENDENT_REVIEW · 최초 PR PENDING · FIXED
+`2026-12-22-event-mixed-load-report-F01` · P3 / DOC / INTRODUCED · INDEPENDENT_REVIEW · 최초 PR [#691](https://github.com/woowacourse-teams/2026-yesulin/pull/691) · FIXED
 
 | 사건 ID | 문제 ID | 사건 | 시각 (+09:00) | 근거·조치 |
 | --- | --- | --- | --- | --- |
