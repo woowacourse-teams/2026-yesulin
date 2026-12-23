@@ -194,6 +194,9 @@ LocalStack·Lambda·Spring 실행 방법은 [로컬 추출 실행 안내](../../
 
 ## 이벤트 정원과 입금 관리
 
+- 관리자 설정은 `registrationType`을 선택하고 `registrationEnabled`도 함께 보낸다. 기존 응답에서 유형이 없으면 신청서 사용 여부로 외부 링크·일반 참가 신청을 구분한다.
+  `PROFILE_REVIEW`는 목록과 기존 관리 주소에서 설정 탭으로 연결한다. 편집을 취소하면 목록으로 돌아가며 공개 신청서와 명함 관리로 연결하지 않는다.
+  MSW도 [이벤트 API](../../backend/docs/api.md#이벤트--17개)의 전환 제한을 적용한다.
 - 이벤트 쓰기는 registrationCapacity(number|null)를 보낸다. 공개 목록은 registrationStatus, 상세와 관리자 글은 총정원·신청 수·수동 마감 여부를 함께 받는다.
 - 모집 마감은 PATCH /api/v1/admin/events/{id}/registration-status의 closed로 바꾼다. 신청서를 끄는 동작과 분리해 안내와 기존 명단을 유지한다.
 - 참가 구분은 ACTOR·PRODUCER 두 가지이며 PRODUCER는 관계자로 표시한다. 일반 참가자는 안내에 따라 ACTOR를 선택하고 관리자에서도 배우로 집계한다. 명함 제작은 선택 사항이다.
@@ -221,7 +224,7 @@ LocalStack·Lambda·Spring 실행 방법은 [로컬 추출 실행 안내](../../
 
 ## 이벤트 명함과 계좌 안내
 
-‘무료 명함 만들기’는 명함 정보 입력창을 바로 연다. `registerForEvent`는 로그인 여부와 관계없이 공개 참가 신청 API를 쓴다.
+‘무료 명함 만들기’는 명함 정보 입력창을 바로 연다. 일반 참가 신청의 `registerForEvent`는 로그인 여부와 관계없이 공개 참가 신청 API를 쓴다.
 이벤트에서 프로필 등록·공개·자동 채움으로 이동하지 않으며, 기존 독립 프로필 편집과 PDF 가져오기는 그대로 사용한다.
 계좌는 이벤트의 `registrationBankAccount`를 확인 팝업에 표시하고 숫자만 복사한다. 복사 실패는 재시도를 안내한다.
 운영 신청 목록은 `businessCard`의 고정 URL로 QR SVG를 만들며 목적지 변경·회원 연결·날짜별 통계는 운영 API로 처리한다.

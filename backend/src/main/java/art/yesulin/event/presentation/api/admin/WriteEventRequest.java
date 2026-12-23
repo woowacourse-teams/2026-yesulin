@@ -6,6 +6,7 @@ import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventImages;
+import art.yesulin.event.domain.EventRegistrationType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -43,7 +44,8 @@ public record WriteEventRequest(
         boolean registrationConfirmationEnabled,
         @Size(max = Event.MAX_REGISTRATION_NOTICE_LENGTH) String registrationConfirmationMessage,
         @Min(1) Integer registrationCapacity,
-        BankAccount registrationBankAccount
+        BankAccount registrationBankAccount,
+        EventRegistrationType registrationType
 ) {
 
     private static final int MAX_IMAGE_URL_LENGTH = 1000;
@@ -53,9 +55,20 @@ public record WriteEventRequest(
                 title, summary, body, startsOn, endsOn, applyUrl, applyLabel,
                 registrationEnabled, registrationNotice, detailBody, businessCardClosesAt,
                 registrationConfirmationEnabled, registrationConfirmationMessage, registrationCapacity,
-                registrationEnabled && registrationConfirmationEnabled && registrationBankAccount != null
-                        ? registrationBankAccount.toDomain() : null
+                bankAccount(), registrationType
         );
+    }
+
+    private EventBankAccount bankAccount() {
+        EventRegistrationType type = registrationType;
+        if (type == null) {
+            type = EventRegistrationType.fromLegacy(registrationEnabled);
+        }
+        if (type != EventRegistrationType.GENERAL || !registrationConfirmationEnabled
+                || registrationBankAccount == null) {
+            return null;
+        }
+        return registrationBankAccount.toDomain();
     }
 
     public EventBannerSetting toBannerSetting() {

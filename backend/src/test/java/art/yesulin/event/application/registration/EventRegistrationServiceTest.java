@@ -35,6 +35,7 @@ import art.yesulin.event.application.EventService;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
 import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.event.domain.image.EventImageRules;
@@ -1551,6 +1552,33 @@ class EventRegistrationServiceTest {
     private void registerWithoutPhoto(long id, String phone) {
         registrationService.register(id, EventRegistrationForm.withoutBusinessCard(
                 EventParticipantType.ACTOR, "일반 신청", phone, null), null, true);
+    }
+
+    @Test
+    void profileReviewRejectsBothPublicWritesEvenIfMarkedPublished() {
+        long id = eventService.create(ADMIN_ID, review(), null, null).id();
+        jdbc.update("update events set status = 'PUBLISHED' where id = ?", id);
+        assertCode(EventErrorCode.REGISTRATION_CLOSED, () -> uploadedPhoto(id));
+        assertCode(EventErrorCode.REGISTRATION_CLOSED,
+                () -> registrationService.register(id, actor("010-1234-5678"), null, true));
+        assertFalse(eventService.findPublic(id).registrationOpen());
+        assertFalse(eventService.findPublic(id).businessCardOpen());
+        assertEquals(0, registrationService.count(id));
+    }
+
+    @Test
+    void cannotRepurposeAnEventWithRegistrationsEvenWhenHidden() {
+        long id = openEvent();
+        registrationService.register(id, actor("010-1234-5678"), uploadedPhoto(id), true);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.HIDDEN);
+        assertCode(EventErrorCode.INVALID_INPUT, () -> eventService.update(ADMIN_ID, id, review(), null, null));
+        assertEquals(EventRegistrationType.GENERAL, eventService.findForAdmin(id).registrationType());
+        assertTrue(registrationService.findAllForAdmin(id).getFirst().businessCardRequested());
+    }
+
+    private static EventContent review() {
+        return new EventContent("점검", null, "소개", null, null, null, null, true, null,
+                null, null, false, null, 5, null, EventRegistrationType.PROFILE_REVIEW);
     }
 
     private long openEvent() {

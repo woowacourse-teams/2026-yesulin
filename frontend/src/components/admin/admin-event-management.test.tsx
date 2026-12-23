@@ -27,7 +27,7 @@ vi.mock("./admin-shell", async () => {
   };
 });
 const event: AdminEvent = {
-  ...writeOfEvent({ ...emptyEventDraft(), title: "첫 번째 행사", body: "행사 개요", registrationEnabled: true, registrationCapacity: "3", registrationNotice: "보증금 안내" }),
+  ...writeOfEvent({ ...emptyEventDraft(), title: "첫 번째 행사", body: "행사 개요", registrationType: "GENERAL" as const, registrationCapacity: "3", registrationNotice: "보증금 안내" }),
   id: 6, status: "PUBLISHED", phase: "ONGOING", bannerVisible: false,
   registrationCount: 2, registrationClosed: false, registrationStatus: "OPEN",
   createdAt: "2026-10-28T06:00:00Z", updatedAt: "2026-10-28T06:00:00Z",
@@ -91,4 +91,58 @@ it("다른 행사 주소를 여는 동안 이전 행사의 참가자와 작업 �
   expect(container.textContent).not.toContain("첫 번째 행사");
   expect(container.querySelector('[aria-label="참가 신청자"]')).toBeNull();
   expect(container.textContent).toContain("이벤트를 불러오는 중");
+});
+
+it("기존 신청자가 있는 행사에서 점검 전환을 막고 명함 마감 설정을 유지한다", async () => {
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  expect(container.querySelector<HTMLInputElement>('input[value="GENERAL"]')?.checked).toBe(true);
+  expect(container.querySelector<HTMLInputElement>('input[value="PROFILE_REVIEW"]')?.disabled).toBe(true);
+  expect(container.querySelector("#event-business-card-closes-at")).not.toBeNull();
+});
+
+it("점검 초안은 공개·명함 메뉴 없이 저장하고 설정으로 다시 연다", async () => {
+  const draft = { ...event, status: "PENDING" as const, registrationCount: 0, registrationStatus: "DISABLED" as const };
+  vi.mocked(fetchAdminEvent).mockResolvedValue(draft);
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  const option = container.querySelector<HTMLInputElement>('input[value="PROFILE_REVIEW"]')!;
+  await act(async () => option.click());
+  expect(container.querySelector("#event-business-card-closes-at")).toBeNull();
+  expect(container.querySelector("#event-apply-url")).toBeNull();
+  expect(container.textContent).not.toContain("공개하기");
+  expect(container.querySelector("#event-registration-capacity")).not.toBeNull();
+  vi.mocked(updateEvent).mockResolvedValue({ ...draft, registrationType: "PROFILE_REVIEW" });
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(updateEvent).toHaveBeenCalledWith(6, expect.objectContaining({ registrationType: "PROFILE_REVIEW" }));
+  expect(container.textContent).not.toContain("공개하기");
+  expect(container.textContent).not.toContain("모집 마감");
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  expect(container.textContent).not.toContain("행사 6 참가자");
+  expect(container.textContent).toContain("공개 준비 중");
+  expect(router.replace).toHaveBeenCalledWith("/admin/events/6?tab=settings");
+});
+
+it("점검 초안은 목록에서 설정으로 열고 편집 취소 시 목록으로 돌아간다", async () => {
+  const review = { ...event, status: "PENDING" as const, registrationCount: 0, registrationType: "PROFILE_REVIEW" as const };
+  vi.mocked(fetchAdminEvents).mockResolvedValue([review]);
+  vi.mocked(fetchAdminEvent).mockResolvedValue(review);
+  await act(async () => root.render(<AdminEvents />));
+  expect(container.querySelectorAll('article a[href="/admin/events/6?tab=settings"]')).toHaveLength(2);
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "취소")!.click());
+  expect(router.push).toHaveBeenCalledWith("/admin/events");
+});
+
+it("점검 초안의 기존 관리 주소로 들어가 일반 신청으로 저장해도 설정과 완료 안내가 남는다", async () => {
+  const draft = { ...event, status: "PENDING" as const, registrationCount: 0, registrationStatus: "DISABLED" as const };
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...draft, registrationType: "PROFILE_REVIEW" });
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="history" />));
+  expect(router.replace).toHaveBeenCalledWith("/admin/events/6?tab=settings");
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  await act(async () => container.querySelector<HTMLInputElement>('input[value="GENERAL"]')!.click());
+  vi.mocked(updateEvent).mockResolvedValue(draft);
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(updateEvent).toHaveBeenCalledWith(6, expect.objectContaining({ registrationType: "GENERAL" }));
+  expect(container.textContent).toContain("이벤트 설정을 저장했습니다.");
+  expect(container.querySelector("#event-business-card-closes-at")).not.toBeNull();
+  expect(container.querySelector('[aria-label="참가 신청자"]')).toBeNull();
 });

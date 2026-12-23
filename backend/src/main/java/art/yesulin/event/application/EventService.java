@@ -1,5 +1,6 @@
 package art.yesulin.event.application;
 
+import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 
 import art.yesulin.event.application.image.EventImageService;
@@ -9,6 +10,7 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventImages;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.global.audit.AdminAction;
@@ -85,6 +87,10 @@ public class EventService {
             long adminId, long eventId, EventContent content, EventBannerSetting banner, EventImageUrls urls
     ) {
         Event event = findForUpdate(eventId);
+        if (content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW
+                && registrations.count(eventId) > 0) {
+            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있는 이벤트는 AI 프로필 점검으로 변경할 수 없습니다.");
+        }
         EventImages previous = event.images();
         EventImages keys = resolve(adminId, previous, urls);
         event.write(content, banner, keys, clock.instant());

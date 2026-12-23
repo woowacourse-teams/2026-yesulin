@@ -20,6 +20,16 @@ import { AdminActionButton, AdminActionLink, AdminShell } from "./admin-shell";
 type Props = { readonly eventId: number; readonly tab: "participants" | "settings" | "history" };
 type Phase = "loading" | "ready" | "unauthorized" | "failed" | "missing";
 
+function nextStatus(event: AdminEvent) {
+  if (event.status === "PUBLISHED") return "HIDDEN";
+  return "PUBLISHED";
+}
+
+function reviewRestriction(event: AdminEvent) {
+  if (event.registrationCount > 0) return "기존 신청자가 있어 AI 프로필 점검으로 변경할 수 없어요.";
+  if (event.status === "PUBLISHED") return "AI 프로필 점검으로 변경하려면 먼저 이벤트를 숨겨 주세요.";
+}
+
 /** 한 행사의 참가자와 설정, 접속 기록을 독립된 주소에서 관리한다. */
 export function AdminEventManagement({ eventId, tab }: Props) {
   const router = useRouter();
@@ -48,6 +58,12 @@ export function AdminEventManagement({ eventId, tab }: Props) {
     return () => { active = false; };
   }, [eventId, reloadToken]);
 
+  useEffect(() => {
+    if (event?.registrationType === "PROFILE_REVIEW" && tab !== "settings") {
+      router.replace(adminEventRoutes.settings(eventId));
+    }
+  }, [event?.registrationType, eventId, router, tab]);
+
   const change = async (operation: () => Promise<AdminEvent>) => {
     if (busy) return;
     setBusy(true); setError(null);
@@ -67,6 +83,12 @@ export function AdminEventManagement({ eventId, tab }: Props) {
     } finally { setBusy(false); }
   };
   if (phase === "unauthorized") return <AdminSessionEnded />;
+  const review = event?.registrationType === "PROFILE_REVIEW";
+  const settings = review || tab === "settings";
+  const cancelSettings = () => {
+    if (review) return router.push(adminEventRoutes.list);
+    router.push(adminEventRoutes.detail(eventId));
+  };
   return <AdminShell current="events" title="이벤트 관리" actions={<>
     <AdminActionButton onClick={refresh}>새로고침</AdminActionButton>
     <AdminActionButton tone="quiet" onClick={() => void logout().catch(() => null).then(unauthorized)}>로그아웃</AdminActionButton>
@@ -89,30 +111,33 @@ export function AdminEventManagement({ eventId, tab }: Props) {
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {event.status === "PUBLISHED" ? <AdminActionLink href={eventRoutes.detail(event.id)} target="_blank" rel="noopener noreferrer">공개 화면</AdminActionLink> : null}
-          {event.registrationEnabled ? <AdminActionButton disabled={busy} onClick={() => void change(() => changeEventRegistrationClosed(event.id, !event.registrationClosed))} title="기존 신청과 안내를 유지합니다. 정원이 차 있으면 다시 열어도 접수되지 않습니다.">{busy ? "변경 중…" : event.registrationClosed ? "모집 다시 열기" : "모집 마감"}</AdminActionButton> : null}
+          {event.registrationEnabled && !review && <AdminActionButton disabled={busy} onClick={() => void change(() => changeEventRegistrationClosed(event.id, !event.registrationClosed))} title="기존 신청과 안내를 유지합니다. 정원이 차 있으면 다시 열어도 접수되지 않습니다.">{busy ? "변경 중…" : event.registrationClosed ? "모집 다시 열기" : "모집 마감"}</AdminActionButton>}
         </div>
       </header>
       <nav aria-label="이벤트 관리 메뉴" className="flex flex-wrap gap-x-6 border-b border-border">
-        <Link href={adminEventRoutes.detail(eventId)} aria-current={tab === "participants" ? "page" : undefined} className={`flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold ${tab === "participants" ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>참가자 관리</Link>
-        <Link href={adminEventRoutes.settings(eventId)} aria-current={tab === "settings" ? "page" : undefined} className={`flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold ${tab === "settings" ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>이벤트 설정</Link>
-        <Link href={adminEventRoutes.history(eventId)} aria-current={tab === "history" ? "page" : undefined} className={`flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold ${tab === "history" ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>기록</Link>
+        {!review && <Link href={adminEventRoutes.detail(eventId)} aria-current={tab === "participants" ? "page" : undefined} className={`flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold ${tab === "participants" ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>참가자 관리</Link>}
+        <Link href={adminEventRoutes.settings(eventId)} aria-current={settings ? "page" : undefined} className={`flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold ${settings ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>이벤트 설정</Link>
+        {!review && <Link href={adminEventRoutes.history(eventId)} aria-current={tab === "history" ? "page" : undefined} className={`flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold ${tab === "history" ? "border-foreground text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>기록</Link>}
       </nav>
-      {tab === "participants" ? <AdminEventRegistrations key={eventId} eventId={eventId} onUnauthorized={unauthorized} onChanged={refresh} /> : null}
-      {tab === "history" ? <AdminEventBusinessCardStats key={eventId} eventId={eventId} onUnauthorized={unauthorized} /> : null}
-      {tab === "settings" ? <section aria-label="이벤트 설정" className="flex max-w-4xl flex-col gap-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-semibold">공개 설정</h3>
-          <AdminActionButton disabled={busy} onClick={() => void change(() => changeEventStatus(event.id, event.status === "PUBLISHED" ? "HIDDEN" : "PUBLISHED"))}>{event.status === "PUBLISHED" ? "숨기기" : "공개하기"}</AdminActionButton>
-        </div>
+      {!review && tab === "participants" && <AdminEventRegistrations key={eventId} eventId={eventId} onUnauthorized={unauthorized} onChanged={refresh} />}
+      {!review && tab === "history" && <AdminEventBusinessCardStats key={eventId} eventId={eventId} onUnauthorized={unauthorized} />}
+      {settings && <section aria-label="이벤트 설정" className="flex max-w-4xl flex-col gap-5">
         {saved ? <p role="status" className="text-sm text-pass">이벤트 설정을 저장했습니다.</p> : null}
-        <AdminEventForm key={eventId} initial={draftOfEvent(event)} submitLabel="변경 사항 저장" onCancel={() => router.push(adminEventRoutes.detail(eventId))} onUnauthorized={unauthorized} onSave={async (write) => {
-          setEvent(await updateEvent(eventId, write)); setSaved(true);
-        }} />
+        <AdminEventForm key={eventId + "-" + event.registrationType} initial={draftOfEvent(event)}
+          reviewRestriction={reviewRestriction(event)} submitLabel="변경 사항 저장"
+          publishAction={<AdminActionButton type="button" disabled={busy} onClick={() => void change(() => changeEventStatus(event.id, nextStatus(event)))}>
+            {event.status === "PUBLISHED" && "숨기기"}
+            {event.status !== "PUBLISHED" && "공개하기"}
+          </AdminActionButton>}
+          onCancel={cancelSettings} onUnauthorized={unauthorized} onSave={async (write) => {
+            setEvent(await updateEvent(eventId, write)); setSaved(true);
+          }}
+        />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
           <p className="text-sm text-muted-strong">이벤트를 삭제하면 받은 신청과 사진도 함께 지워집니다.</p>
           <AdminActionButton tone="destructive" disabled={busy} onClick={() => setDeleting(true)}>이벤트 삭제</AdminActionButton>
         </div>
-      </section> : null}
+      </section>}
     </> : null}
     {deleting && event ? <ConfirmDialog title="이벤트를 지울까요?" destructive confirmLabel="이벤트 삭제" busy={busy} onClose={() => setDeleting(false)} onConfirm={() => void remove()} description={<><strong>{event.title}</strong> 글과 이미지, 받은 참가 신청과 사진을 지웁니다. 되돌릴 수 없습니다. 잠시 내리려면 숨기기를 사용해 주세요.</>} /> : null}
   </AdminShell>;

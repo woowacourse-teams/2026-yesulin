@@ -12,6 +12,7 @@ import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.event.domain.image.EventImageUploadRepository;
@@ -23,6 +24,7 @@ import art.yesulin.global.exception.BusinessException;
 import art.yesulin.support.FakeObjectStorage;
 import art.yesulin.support.ObjectStorageTestConfiguration;
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:event-service;MODE=MySQL;DB_CLOSE_DELAY=-1",
@@ -49,6 +52,9 @@ class EventServiceTest {
 
     @Autowired
     private EventService eventService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private EventImageService imageService;
@@ -91,6 +97,48 @@ class EventServiceTest {
                 List.of(AdminAction.EVENT_CREATED, AdminAction.EVENT_STATUS_CHANGED, AdminAction.EVENT_STATUS_CHANGED),
                 auditLogRepository.findAll().stream().map(AdminAuditLog::getAction).toList()
         );
+    }
+
+    @Test
+    void preservesLegacyRowsAndExposesTheRegistrationType() {
+        EventContent general = new EventContent("행사", null, "소개", null, null, null, null, true, null);
+        long id = eventService.create(ADMIN_ID, general, null, null).id();
+        jdbc.update("update events set registration_type = null where id = ?", id);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
+        assertEquals(EventRegistrationType.GENERAL, eventService.findPublic(id).registrationType());
+        assertTrue(eventService.findPublic(id).businessCardOpen());
+        eventService.update(ADMIN_ID, id, content("링크"), null, null);
+        jdbc.update("update events set registration_type = null where id = ?", id);
+        assertEquals(EventRegistrationType.EXTERNAL, eventService.findPublic(id).registrationType());
+    }
+
+    @Test
+    void profileReviewDraftCannotBePublishedOrSilentlyReplaced() {
+        long id = eventService.create(ADMIN_ID, review(), null, null).id();
+        AdminEventResult stored = eventService.findForAdmin(id);
+        assertEquals(EventRegistrationType.PROFILE_REVIEW, stored.registrationType());
+        assertTrue(stored.registrationEnabled());
+        assertNull(stored.applyUrl());
+        assertNull(stored.businessCardClosesAt());
+        assertFalse(stored.registrationConfirmationEnabled());
+        assertNull(stored.registrationBankAccount());
+        assertThrows(BusinessException.class, () -> eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED));
+        assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, content("예전 요청"), null, null));
+        assertNotFound(id);
+    }
+
+    @Test
+    void publishedEventCannotBeConvertedIntoAnUnreleasedForm() {
+        long id = eventService.create(ADMIN_ID, content("기존 글"), null, null).id();
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
+        assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, review(), null, null));
+        assertEquals("기존 글", eventService.findPublic(id).title());
+    }
+
+    private static EventContent review() {
+        return new EventContent("점검", null, "소개", null, null, "https://example.org", null,
+                false, "안내", null, Instant.EPOCH, true, "입금", 5,
+                new EventBankAccount("테스트은행", "001-002-003", "예술인"), EventRegistrationType.PROFILE_REVIEW);
     }
 
     @Test

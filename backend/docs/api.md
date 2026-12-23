@@ -650,10 +650,23 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | PATCH | `/api/v1/admin/events/{eventId}/registration-status` | Admin | `{ closed: boolean }` | `200 AdminEventResult` |
 | PATCH | `/api/v1/admin/events/{eventId}/registrations/{registrationId}/payment-status` | Admin | `{ paymentStatus: PENDING 또는 CONFIRMED }` | `200 AdminEventRegistrationResult` |
 
+`WriteEventRequest`, 운영 목록·상세와 공개 상세는 `registrationType`으로 신청 방식을 구분한다.
+
+| registrationType | registrationEnabled 응답 | 동작 |
+| --- | --- | --- |
+| `EXTERNAL` | false | 외부 링크를 열고, 주소를 비우면 신청 버튼을 숨긴다. |
+| `GENERAL` | true | 기존 비회원 참가 신청서와 선택형 무료 명함을 사용한다. |
+| `PROFILE_REVIEW` | true | 점검용 초안을 저장한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
+
+명시한 유형이 `registrationEnabled`보다 우선한다. 유형이 없는 기존 글과 요청은 이 값이 true면 `GENERAL`, false면
+`EXTERNAL`로 해석한다. 기존 점검 글 수정 시에는 유형이 필수다. 공개 중이거나 신청이 남은 글은 점검 유형으로
+바꿀 수 없다. 점검 유형은 현재 공개·모집 상태 전환을 지원하지 않는다. 위반 시 `400 EVENT_INVALID_INPUT`이다.
+점검 유형의 `registrationStatus`는 `DISABLED`이고 공개 신청·사진 업로드 API로 접수되지 않는다.
+
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),
 `registrationCapacity`(관계자·배우(일반 참가자 포함) 합산 총정원, null은 무제한, 1명 이상의 정수),
 `startsOn`·`endsOn`(`YYYY-MM-DD`, 종료일이 시작일보다 앞서면 400), `applyUrl`(http·https 주소, 500자), `applyLabel`(신청 버튼 문구,
-30자, `applyUrl`도 참가 신청서도 없으면 지운다), `registrationEnabled`(켜면 신청 버튼이 외부 주소 대신 예술in 참가 신청서를 연다),
+30자, `applyUrl`도 참가 신청서도 없으면 지운다), `registrationEnabled`(기존 내부 신청서 사용 여부),
 `registrationNotice`(참가 신청서 위에 보일 보증금·계좌 같은 안내, 줄바꿈을 살린 2000자, 신청서를 끄면 지운다),
 `registrationConfirmationEnabled`(기본 false, 신청 전 확인 팝업 사용), `registrationConfirmationMessage`(팝업 안내, 줄바꿈 유지, 2000자,
 팝업을 켜면 필수이며 공백만 있는 값은 거절한다. 팝업이나 참가 신청서를 끄면 내용을 지운다),
@@ -674,8 +687,8 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 공개 목록·상세는 `PUBLISHED`인 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
 `id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`을 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
-`registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
-`businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationEnabled`,
+`registrationType`, `registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
+`businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationType`, `registrationEnabled`,
 `registrationNotice`, `businessCardClosesAt`, `registrationConfirmationEnabled`, `registrationConfirmationMessage`를 준다.
 공개 상세도 팝업 설정 두 필드를 포함한다. 팝업은 입력 검사를 통과한 뒤 표시하며 최종 확인 전에는 신청을 보내지 않는다.
 `phase`는 한국 날짜로 시작일 전이면 `UPCOMING`, 종료일이 지났으면 `ENDED`, 나머지(기간을 비운 글 포함)는 `ONGOING`이다.
@@ -691,7 +704,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 ### 이벤트 참가 신청
 
-`registrationEnabled`를 켠 이벤트는 로그인 없이 예술in 참가 신청서로 신청을 받는다. 신규 신청은 공개했고 참가 신청서를 켰으며 한국 날짜로
+`GENERAL` 이벤트는 로그인 없이 예술in 참가 신청서로 신청을 받는다. 신규 신청은 공개했고 참가 신청서를 켰으며 한국 날짜로
 종료일이 지나지 않은 이벤트만 받는다. 공개하지 않은 이벤트는 `404 EVENT_NOT_FOUND`, 신청서를 끄거나 종료일이 지난 이벤트는
 `409 EVENT_REGISTRATION_CLOSED`다. 명함 제작 마감 시각이 지나면 참가 신청은 계속 받되, 신규 명함 희망 신청과 명함 사진 업로드는
 `409 EVENT_BUSINESS_CARD_CLOSED`다. 쓰기 요청은 CSRF 헤더가 필요하다.
@@ -746,7 +759,7 @@ SNS 유형(`snsPlatform`, 기존 신청은 null 가능)과 관계자의 지금 �
 공개 목록도 `registrationStatus`를 포함하며 값은 `OPEN`·`CLOSED`(수동)·`FULL`(정원 도달)·`ENDED`·`DISABLED`다.
 `registrationOpen`은 이 상태가 OPEN일 때만 true다. 공개 여부·종료일·수동 마감·정원 순으로 판정한다.
 
-모집 상태 PATCH는 참가 신청서를 사용하는 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
+모집 상태 PATCH는 `GENERAL` 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
 false로 바꿔도 종료일과 정원 조건을 다시 검사한다. 변경은 `EVENT_REGISTRATION_STATUS_CHANGED`로 기록한다.
 신청 삭제로 빈자리가 생기면 자동 마감은 해제되지만 수동 마감은 유지한다.
 

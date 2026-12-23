@@ -9,6 +9,14 @@ export type EventBankAccount = {
 
 /** 진행 기간으로 본 이벤트 단계. 백엔드가 한국 날짜로 계산한다. 기간을 비운 이벤트는 늘 진행 중이다. */
 export type EventPhase = "UPCOMING" | "ONGOING" | "ENDED";
+export type EventRegistrationType = "EXTERNAL" | "GENERAL" | "PROFILE_REVIEW";
+
+export function registrationTypeOf(event: { registrationType?: EventRegistrationType; registrationEnabled: boolean }): EventRegistrationType {
+  if (event.registrationType) return event.registrationType;
+  if (event.registrationEnabled) return "GENERAL";
+  return "EXTERNAL";
+}
+
 export type EventRegistrationStatus = "OPEN" | "CLOSED" | "FULL" | "ENDED" | "DISABLED";
 export type EventPaymentStatus = "PENDING" | "CONFIRMED";
 export const EVENT_REGISTRATION_STATUS_LABELS: Readonly<Record<EventRegistrationStatus, string>> = {
@@ -51,6 +59,7 @@ export type PublicEvent = PublicEventSummary & {
   readonly applyLabel: string | null;
   /** 예술in 참가 신청서를 쓰는 글인지 */
   readonly registrationEnabled: boolean;
+  readonly registrationType: EventRegistrationType;
   /** 지금 참가 신청을 받는지. 신청서를 켠 글이 마감되면 false다. */
   readonly registrationOpen: boolean;
   readonly registrationCapacity: number | null;

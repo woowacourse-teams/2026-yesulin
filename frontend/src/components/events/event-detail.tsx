@@ -47,7 +47,7 @@ export function EventRoute({ eventId, initial }: { readonly eventId: string; rea
 function EventDetail({ event }: { readonly event: PublicEvent }) {
   const period = formatEventPeriod(event.startsOn, event.endsOn);
   const ended = event.phase === "ENDED";
-  const hasAction = Boolean(event.registrationEnabled || event.applyUrl);
+  const hasAction = event.registrationType !== "PROFILE_REVIEW" && Boolean(event.registrationEnabled || event.applyUrl);
   return (
     <article className={`event-detail ${event.coverImageUrl ? "event-detail--with-image" : ""} ${hasAction ? "event-detail--with-action" : ""} mt-3 overflow-hidden rounded-card border border-border bg-card`}>
       <header className="event-detail-header border-b border-border-soft px-5 py-6 sm:px-8 sm:py-8">

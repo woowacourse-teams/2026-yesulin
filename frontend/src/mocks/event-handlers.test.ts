@@ -134,6 +134,27 @@ it.each([
   await expect(registerForEvent(2, write)).resolves.toMatchObject({ id: expect.any(Number) });
 });
 
+it("기존 유형을 호환하며 점검 초안의 공개와 일반 신청을 차단한다", async () => {
+  await start();
+  const write = { title: "점검", body: "본문", registrationType: "PROFILE_REVIEW", registrationEnabled: true,
+    registrationConfirmationEnabled: true, businessCardClosesAt: "2026-11-02T00:00:00Z" };
+  const created = await request("/admin/events", "POST", write);
+  expect(created.status).toBe(201);
+  const event = await created.json();
+  expect(event).toMatchObject({ registrationType: "PROFILE_REVIEW", registrationStatus: "DISABLED",
+    registrationConfirmationEnabled: false, businessCardClosesAt: null });
+  const path = "/admin/events/" + event.id;
+  expect((await request(path + "/status", "PATCH", { status: "PUBLISHED" })).status).toBe(400);
+  expect((await request(path, "PUT", { title: "이전 요청", body: "본문", registrationEnabled: true })).status).toBe(400);
+  const publicPath = "/public/events/" + event.id + "/registrations";
+  expect((await request(publicPath, "POST", ordinary)).status).toBe(404);
+  expect((await request(publicPath + "/photo-uploads", "POST", { contentType: "image/jpeg", size: 100 })).status).toBe(404);
+  const before = await (await request("/public/events/2")).json();
+  expect(before.registrationType).toBe("GENERAL");
+  expect((await request("/admin/events/2", "PUT", write)).status).toBe(400);
+  expect((await (await request("/public/events/1")).json()).registrationType).toBe("EXTERNAL");
+});
+
 const ordinary = {
   participantType: "ACTOR", name: "테스트 배우", phone: "01012345678",
   businessCardRequested: false, noCareer: false, privacyAgreed: true,

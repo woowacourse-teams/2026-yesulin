@@ -5,14 +5,22 @@ import { FieldInput, FieldTextarea } from "@/components/ui/controls";
 import { AdminApiError, uploadEventImage } from "@/features/admin/api";
 import type { AdminEventWrite } from "@/features/admin/types";
 import { BANNER_RATIOS, bannerRatioWarning, EVENT_BODY_MAX_LENGTH, eventDraftProblem, writeOfEvent, type EventDraft, type EventImageSlot } from "@/features/events/draft";
-import { MAX_EVENT_DETAIL_IMAGES } from "@/features/events/types";
+import { MAX_EVENT_DETAIL_IMAGES, type EventRegistrationType } from "@/features/events/types";
 import { AdminActionButton } from "./admin-shell";
+
+const REGISTRATION_OPTIONS: readonly { value: EventRegistrationType; label: string }[] = [
+  { value: "EXTERNAL", label: "외부 링크" },
+  { value: "GENERAL", label: "일반 참가 신청 (무료 명함)" },
+  { value: "PROFILE_REVIEW", label: "AI 프로필 점검 리포트" },
+];
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-export function AdminEventForm({ initial, submitLabel, onSave, onCancel, onUnauthorized }: {
+export function AdminEventForm({ initial, reviewRestriction, publishAction, submitLabel, onSave, onCancel, onUnauthorized }: {
   readonly initial: EventDraft;
+  readonly reviewRestriction?: string;
+  readonly publishAction?: ReactNode;
   readonly submitLabel: string;
   readonly onSave: (write: AdminEventWrite) => Promise<void>;
   readonly onCancel: () => void;
@@ -24,6 +32,8 @@ export function AdminEventForm({ initial, submitLabel, onSave, onCancel, onUnaut
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof EventDraft>(key: K, value: EventDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
   const busy = saving || uploading > 0;
+  const general = draft.registrationType === "GENERAL";
+  const review = draft.registrationType === "PROFILE_REVIEW";
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -57,6 +67,12 @@ export function AdminEventForm({ initial, submitLabel, onSave, onCancel, onUnaut
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-4 rounded-card border border-brand-line bg-card p-4 sm:p-5">
+      {publishAction && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-4">
+        <h3 className="font-semibold">공개 설정</h3>
+        {review && <span className="text-sm font-semibold text-muted-strong">AI 프로필 점검 리포트 · 공개 준비 중</span>}
+        {!review && draft.registrationType !== initial.registrationType && <p className="text-sm text-muted-strong">신청 방식을 먼저 저장해 주세요.</p>}
+        {!review && draft.registrationType === initial.registrationType && publishAction}
+      </div>}
       <Field id="event-title" label="제목" required>
         <FieldInput id="event-title" value={draft.title} maxLength={100} onChange={(event) => set("title", event.target.value)} />
       </Field>
@@ -74,35 +90,39 @@ export function AdminEventForm({ initial, submitLabel, onSave, onCancel, onUnaut
           <FieldInput id="event-ends-on" type="date" value={draft.endsOn} onChange={(event) => set("endsOn", event.target.value)} />
         </Field>
       </div>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Field id="event-apply-url" label="신청 링크" hint="상세 화면의 신청 버튼이 이 주소를 새 창으로 열어요. 마감되면 버튼을 숨겨요.">
+      <fieldset className="flex min-w-0 flex-col gap-4 rounded-control border border-border p-4">
+        <legend className="px-1 text-sm font-semibold">신청 방식</legend>
+        <div className="grid gap-2 lg:grid-cols-3">
+          {REGISTRATION_OPTIONS.map(({ value, label }) => (
+            <label key={value} className="flex min-h-12 items-center gap-2 rounded-control border border-border px-3 text-sm font-semibold has-checked:border-brand has-checked:bg-brand-soft has-disabled:text-muted">
+              <input type="radio" name="registration-type" value={value} checked={draft.registrationType === value}
+                disabled={value === "PROFILE_REVIEW" && Boolean(reviewRestriction)}
+                onChange={() => set("registrationType", value)} className="size-4 shrink-0 accent-brand" />
+              {label}
+            </label>
+          ))}
+        </div>
+        {reviewRestriction && <p className="text-xs text-muted-strong">{reviewRestriction}</p>}
+        {review && <p role="status" className="text-sm leading-6 text-muted-strong">회원 전용 PDF 신청을 준비 중이에요. 지금은 설정만 저장할 수 있고 이벤트를 공개하거나 신청을 받을 수 없어요.</p>}
+        {general && <p className="text-sm leading-6 text-muted-strong">로그인 없이 참가 신청을 받아요. 배우는 무료 명함을 선택할 수 있어요. 종료일이 지나거나 정원이 차면 신청이 마감돼요.</p>}
+        {!review && <Field id="event-apply-url" label="신청 링크" hint="외부 링크 방식에서만 사용해요. 비우면 외부 신청 버튼을 표시하지 않아요.">
           <FieldInput id="event-apply-url" type="url" inputMode="url" placeholder="https://forms.gle/..." value={draft.applyUrl} maxLength={500} onChange={(event) => set("applyUrl", event.target.value)} />
-        </Field>
+        </Field>}
         <Field id="event-apply-label" label="버튼 문구" hint="비우면 '신청하기'">
           <FieldInput id="event-apply-label" value={draft.applyLabel} maxLength={30} onChange={(event) => set("applyLabel", event.target.value)} />
         </Field>
-      </div>
-      <fieldset className="flex flex-col gap-4 rounded-control border border-border-soft p-4">
-        <legend className="px-1 text-sm font-semibold">참가 신청서</legend>
-        <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-          <input type="checkbox" checked={draft.registrationEnabled} onChange={(event) => set("registrationEnabled", event.target.checked)} className="size-4 accent-brand" />
-          예술in 참가 신청서로 신청 받기
-        </label>
-        <p className="-mt-3 text-xs text-muted">
-          켜면 신청 버튼이 위 신청 링크 대신 로그인 없이 쓰는 신청서를 열어요. 모두 이름·휴대폰을 받고, 공연사 관계자는 소속과 지금 하는 일을, 프로필 명함을 희망한 배우는 이메일·SNS·생년월일·사진·분야·경력을 받아요.
-          종료일이 지나거나 총정원이 차면 신청을 닫아요. 모집 마감 버튼은 기존 안내와 신청자를 유지해요.
-        </p>
-        {draft.registrationEnabled ? (
-          <Field id="event-registration-capacity" label="합산 모집 정원" hint="배우(일반 참가자 포함)와 관계자를 합산해 신청 완료 순으로 받습니다. 비우면 제한이 없습니다. 입금 상태는 정원에 영향을 주지 않습니다.">
+        {draft.registrationType !== "EXTERNAL" && (
+          <Field id="event-registration-capacity" label="모집 정원" hint="신청 완료 순으로 받습니다. 비우면 제한이 없습니다.">
             <FieldInput id="event-registration-capacity" type="number" min={1} max={2147483647} step={1} inputMode="numeric" placeholder="정원 제한 없음" value={draft.registrationCapacity} onChange={(event) => set("registrationCapacity", event.target.value)} />
+            {general && <p className="text-xs text-muted">일반 참가자와 관계자를 합산해요. 입금 상태는 정원에 영향을 주지 않아요.</p>}
           </Field>
-        ) : null}
-        {draft.registrationEnabled ? (
-          <Field id="event-registration-notice" label="신청 안내" hint="신청서 위와 신청 완료 화면에 그대로 보여요. 보증금·계좌·반환 안내를 적어 주세요.">
+        )}
+        {draft.registrationType !== "EXTERNAL" && (
+          <Field id="event-registration-notice" label="신청 안내" hint="신청서 위와 신청 완료 화면에 보여요.">
             <FieldTextarea id="event-registration-notice" rows={5} value={draft.registrationNotice} maxLength={2000} onChange={(event) => set("registrationNotice", event.target.value)} />
           </Field>
-        ) : null}
-        {draft.registrationEnabled ? (
+        )}
+        {general && (
           <div className="flex flex-col gap-3 border-t border-border-soft pt-4">
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={draft.registrationConfirmationEnabled} onChange={(event) => set("registrationConfirmationEnabled", event.target.checked)} className="size-4 accent-brand" />
@@ -122,12 +142,12 @@ export function AdminEventForm({ initial, submitLabel, onSave, onCancel, onUnaut
               </div>
             </> : null}
           </div>
-        ) : null}
-        {draft.registrationEnabled ? (
+        )}
+        {general && (
           <Field id="event-business-card-closes-at" label="명함 제작 신청 마감 (한국 시각)" hint="이 시각이 지나면 배우 신청서에서 '프로필 명함 제작 희망'을 닫아요. 참가 신청은 종료일까지 계속 받아요. 비우면 신청 기간 내내 받아요.">
             <FieldInput id="event-business-card-closes-at" type="datetime-local" value={draft.businessCardClosesAt} onChange={(event) => set("businessCardClosesAt", event.target.value)} />
           </Field>
-        ) : null}
+        )}
       </fieldset>
       <ImageField label="대표 이미지" hint="목록 카드와 상세 위쪽에 보여요. 선택 사항이에요." {...imageProps("cover", "coverImageUrl")} />
 

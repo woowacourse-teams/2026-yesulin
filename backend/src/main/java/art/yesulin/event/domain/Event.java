@@ -85,6 +85,10 @@ public class Event {
     @Column(name = "registration_enabled", nullable = false)
     private boolean registrationEnabled;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "registration_type", length = 20)
+    private EventRegistrationType registrationType;
+
     @Column(name = "registration_capacity")
     private Integer registrationCapacity;
 
@@ -151,7 +155,8 @@ public class Event {
     /** 내용·배너 설정·이미지를 통째로 바꾼다. 비운 항목은 지운다. 규칙에 맞지 않으면 아무것도 바꾸지 않는다. */
     public void write(EventContent content, EventBannerSetting banner, EventImages images, Instant now) {
         EventImages keys = images == null ? EventImages.none() : images;
-        EventContent normalized = normalize(content);
+        EventContent normalized = normalizeContent(content);
+        requirePublishable(normalized.registrationType(), status);
         final EventBannerSetting setting = normalize(banner == null ? EventBannerSetting.disabled() : banner, keys);
         this.title = normalized.title();
         this.summary = normalized.summary();
@@ -163,7 +168,8 @@ public class Event {
         this.endsOn = normalized.endsOn();
         this.applyUrl = normalized.applyUrl();
         this.applyLabel = normalized.applyLabel();
-        this.registrationEnabled = normalized.registrationEnabled();
+        this.registrationType = normalized.registrationType();
+        this.registrationEnabled = registrationType.usesForm();
         this.registrationCapacity = normalized.registrationCapacity();
         this.registrationNotice = normalized.registrationNotice();
         this.registrationConfirmationEnabled = normalized.registrationConfirmationEnabled();
@@ -188,9 +194,23 @@ public class Event {
         if (status == EventStatus.PENDING && this.status != EventStatus.PENDING) {
             throw invalid("공개 여부를 정한 이벤트는 검토 전으로 돌릴 수 없습니다.");
         }
+        requirePublishable(getRegistrationType(), status);
         if (this.status != status) {
             this.status = status;
             this.updatedAt = now;
+        }
+    }
+
+    public EventRegistrationType getRegistrationType() {
+        if (registrationType == null) {
+            return EventRegistrationType.fromLegacy(registrationEnabled);
+        }
+        return registrationType;
+    }
+
+    private void requirePublishable(EventRegistrationType type, EventStatus next) {
+        if (type == EventRegistrationType.PROFILE_REVIEW && next == EventStatus.PUBLISHED) {
+            throw invalid("AI 프로필 점검 리포트는 아직 공개할 수 없습니다.");
         }
     }
 
@@ -205,12 +225,13 @@ public class Event {
 
     /** 공개한 글이고 참가 신청서를 켰으며 종료일이 지나지 않았으면 참가 신청을 받는다. */
     public boolean isAcceptingRegistrationsOn(LocalDate today) {
-        return isPublished() && registrationEnabled && !registrationClosed && phaseOn(today) != EventPhase.ENDED;
+        return isPublished() && getRegistrationType() == EventRegistrationType.GENERAL
+                && !registrationClosed && phaseOn(today) != EventPhase.ENDED;
     }
 
     /** 입금 여부와 무관하게 저장된 신청 수로 총정원의 남은 자리를 판단한다. */
     public EventRegistrationStatus registrationStatusOn(LocalDate today, long registrationCount) {
-        if (!isPublished() || !registrationEnabled) {
+        if (!isPublished() || getRegistrationType() != EventRegistrationType.GENERAL) {
             return EventRegistrationStatus.DISABLED;
         }
         if (phaseOn(today) == EventPhase.ENDED) {
@@ -227,7 +248,7 @@ public class Event {
 
     /** 신청과 안내 설정을 그대로 두고 수동 접수 마감 여부만 바꾼다. */
     public void changeRegistrationClosed(boolean closed, Instant now) {
-        if (!registrationEnabled) {
+        if (getRegistrationType() != EventRegistrationType.GENERAL) {
             throw invalid("참가 신청서를 사용하는 이벤트만 모집 상태를 바꿀 수 있습니다.");
         }
         this.registrationClosed = closed;
@@ -236,7 +257,8 @@ public class Event {
 
     /** 참가 신청을 받는 동안 배우의 프로필 명함 제작 희망도 받는지. 마감 시각을 비우면 신청 기간 내내 받는다. */
     public boolean isAcceptingBusinessCardsAt(Instant now) {
-        return businessCardClosesAt == null || now.isBefore(businessCardClosesAt);
+        return getRegistrationType() == EventRegistrationType.GENERAL
+                && (businessCardClosesAt == null || now.isBefore(businessCardClosesAt));
     }
 
     public EventPhase phaseOn(LocalDate today) {
@@ -257,7 +279,7 @@ public class Event {
      * 내용 규칙에 맞는지 확인하고 앞뒤 공백과 빈 칸을 정리한다. 신청 링크와 참가 신청서가 모두 없으면 버튼 문구도 지우고,
      * 참가 신청서를 끄면 안내 문구와 명함 제작 마감 시각도 지운다.
      */
-    private static EventContent normalize(EventContent content) {
+    private EventContent normalizeContent(EventContent content) {
         if (content == null) {
             throw invalid("이벤트 내용은 필수입니다.");
         }
@@ -272,12 +294,16 @@ public class Event {
         if (content.registrationCapacity() != null && content.registrationCapacity() < 1) {
             throw invalid("모집 정원은 1명 이상이어야 합니다.");
         }
-        String applyUrl = webAddress(content.applyUrl(), "신청 링크");
-        boolean registration = content.registrationEnabled();
+        EventRegistrationType type = resolveType(content);
+        String applyUrl = null;
+        if (type != EventRegistrationType.PROFILE_REVIEW) {
+            applyUrl = webAddress(content.applyUrl(), "신청 링크");
+        }
+        boolean registration = type.usesForm();
         String notice = registration
                 ? optional(normalizeLines(content.registrationNotice()), MAX_REGISTRATION_NOTICE_LENGTH, "신청 안내")
                 : null;
-        boolean confirmation = registration && content.registrationConfirmationEnabled();
+        boolean confirmation = type == EventRegistrationType.GENERAL && content.registrationConfirmationEnabled();
         String confirmationMessage = confirmation
                 ? optional(normalizeLines(content.registrationConfirmationMessage()),
                         MAX_REGISTRATION_NOTICE_LENGTH, "신청 전 팝업 안내") : null;
@@ -296,12 +322,30 @@ public class Event {
                 registration,
                 notice,
                 optional(normalizeLines(content.detailBody()), MAX_BODY_LENGTH, "상세 설명"),
-                registration ? content.businessCardClosesAt() : null,
+                cardDeadline(content, type),
                 confirmation,
                 confirmationMessage,
                 content.registrationCapacity(),
-                confirmation ? content.registrationBankAccount() : null
+                confirmation ? content.registrationBankAccount() : null,
+                type
         );
+    }
+
+    private EventRegistrationType resolveType(EventContent content) {
+        if (content.registrationType() != null) {
+            return content.registrationType();
+        }
+        if (registrationType == EventRegistrationType.PROFILE_REVIEW) {
+            throw invalid("AI 프로필 점검 리포트를 수정하려면 신청 방식을 지정해 주세요.");
+        }
+        return EventRegistrationType.fromLegacy(content.registrationEnabled());
+    }
+
+    private static Instant cardDeadline(EventContent content, EventRegistrationType type) {
+        if (type == EventRegistrationType.GENERAL) {
+            return content.businessCardClosesAt();
+        }
+        return null;
     }
 
     /** 배너를 켜려면 PC·모바일 배너 이미지와 대체 문구가 모두 있어야 한다. */

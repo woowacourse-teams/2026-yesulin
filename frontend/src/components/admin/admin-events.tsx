@@ -17,6 +17,11 @@ import { AdminActionButton, AdminActionLink, AdminEmptyState, AdminShell } from 
 
 type Phase = "loading" | "ready" | "unauthorized" | "failed";
 
+function managementRoute(event: AdminEvent) {
+  if (event.registrationType === "PROFILE_REVIEW") return adminEventRoutes.settings(event.id);
+  return adminEventRoutes.detail(event.id);
+}
+
 /** 목록은 행사별 현황과 관리 페이지 진입만 담당한다. */
 export function AdminEvents() {
   const router = useRouter();
@@ -66,17 +71,18 @@ export function AdminEvents() {
           <div className="min-w-0 flex-1 basis-64">
             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
               <AuditionPostStatusBadge status={event.status} />
+              {event.registrationType === "PROFILE_REVIEW" && <span className="font-semibold text-brand">AI 프로필 점검 리포트</span>}
               <EventPhaseBadge phase={event.phase} registrationStatus={event.registrationStatus} />
               {event.bannerVisible ? <span className="text-brand">배너 노출 중</span> : null}
             </div>
-            <h3 className="break-words text-lg font-semibold"><Link href={adminEventRoutes.detail(event.id)} className="rounded-sm hover:underline">{event.title}</Link></h3>
+            <h3 className="break-words text-lg font-semibold"><Link href={managementRoute(event)} className="rounded-sm hover:underline">{event.title}</Link></h3>
             <p className="mt-1 text-sm text-muted">{formatEventPeriod(event.startsOn, event.endsOn) ?? "기간 미지정"}</p>
           </div>
           <div className="text-sm sm:text-right">
             <p className="font-semibold">{EVENT_REGISTRATION_STATUS_LABELS[event.registrationStatus]}</p>
             <p className="num mt-1 text-muted-strong">{event.registrationCount}명 접수{event.registrationEnabled ? event.registrationCapacity === null ? " / 정원 제한 없음" : ` / 총 ${event.registrationCapacity}명` : ""}</p>
           </div>
-          <AdminActionLink href={adminEventRoutes.detail(event.id)}>관리하기<span className="sr-only">: {event.title}</span></AdminActionLink>
+          <AdminActionLink href={managementRoute(event)}>관리하기<span className="sr-only">: {event.title}</span></AdminActionLink>
         </article>)}
       </section> : null}
     </AdminShell>

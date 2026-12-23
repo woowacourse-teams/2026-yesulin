@@ -4,6 +4,7 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventPhase;
 import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,6 +34,7 @@ public record PublicEventResult(
         String applyUrl,
         String applyLabel,
         boolean registrationEnabled,
+        EventRegistrationType registrationType,
         boolean registrationOpen,
         String registrationNotice,
         Instant businessCardClosesAt,
@@ -64,6 +66,7 @@ public record PublicEventResult(
                 event.getApplyUrl(),
                 event.getApplyLabel(),
                 event.isRegistrationEnabled(),
+                event.getRegistrationType(),
                 registrationOpen,
                 event.getRegistrationNotice(),
                 event.getBusinessCardClosesAt(),

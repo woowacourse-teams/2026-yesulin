@@ -6,7 +6,7 @@ import type { AdminEvent, AdminEventBusinessCard, AdminEventRegistration, AdminE
 import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/events/types";
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
-import { EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
+import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
 import {
   invalidCareerMonth, invalidRegistration, registrationInput, sameRegistration, validRegistrationRequest, type RegistrationInput,
 } from "./event-registration-input";
@@ -37,6 +37,7 @@ const events: Mutable<AdminEvent>[] = [
     applyUrl: "https://forms.gle/5g4qGphqcugfMYFc6",
     applyLabel: "서포터즈 신청하기",
     registrationEnabled: false,
+    registrationType: "EXTERNAL",
     registrationCapacity: null,
     registrationCount: 0,
     registrationClosed: false,
@@ -65,6 +66,7 @@ const events: Mutable<AdminEvent>[] = [
     applyUrl: null,
     applyLabel: "참가 신청하기",
     registrationEnabled: true,
+    registrationType: "GENERAL",
     registrationCapacity: null,
     registrationCount: 0,
     registrationClosed: false,
@@ -147,7 +149,7 @@ function countOf(eventId: number): number {
 }
 
 function registrationStatusOf(event: AdminEvent): EventRegistrationStatus {
-  if (event.status !== "PUBLISHED" || !event.registrationEnabled) return "DISABLED";
+  if (event.status !== "PUBLISHED" || event.registrationType !== "GENERAL") return "DISABLED";
   if (event.phase === "ENDED") return "ENDED";
   if (event.registrationClosed) return "CLOSED";
   if (event.registrationCapacity !== null && countOf(event.id) >= event.registrationCapacity) return "FULL";
@@ -167,6 +169,7 @@ function toPublic(event: AdminEvent): PublicEvent {
     applyUrl: event.applyUrl,
     applyLabel: event.applyLabel,
     registrationEnabled: event.registrationEnabled,
+    registrationType: event.registrationType,
     registrationOpen: acceptsRegistrations(event),
     registrationCapacity: event.registrationCapacity,
     registrationCount: countOf(event.id),
@@ -264,7 +267,12 @@ function toBanner(event: AdminEvent): EventBanner {
   };
 }
 
-function invalidWrite(write: AdminEventWrite): string | null {
+function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null {
+  if (!["EXTERNAL", "GENERAL", "PROFILE_REVIEW"].includes(write.registrationType)) return "신청 방식을 확인해 주세요.";
+  if (write.registrationType === "PROFILE_REVIEW" && event) {
+    if (event.status === "PUBLISHED") return "AI 프로필 점검 리포트는 아직 공개할 수 없습니다.";
+    if (countOf(event.id)) return "기존 신청자가 있는 이벤트는 AI 프로필 점검으로 변경할 수 없습니다.";
+  }
   if (!write.title?.trim() || !write.body?.trim()) return "제목과 본문은 필수입니다.";
   if ((write.body?.length ?? 0) > EVENT_BODY_MAX_LENGTH || (write.detailBody?.length ?? 0) > EVENT_BODY_MAX_LENGTH) {
     return `개요와 상세 설명은 ${EVENT_BODY_MAX_LENGTH}자 이내여야 합니다.`;
@@ -296,7 +304,8 @@ function apply(target: Mutable<AdminEvent>, write: AdminEventWrite) {
   target.startsOn = write.startsOn || null;
   target.endsOn = write.endsOn || null;
   target.applyUrl = write.applyUrl?.trim() || null;
-  target.registrationEnabled = Boolean(write.registrationEnabled);
+  target.registrationType = write.registrationType;
+  target.registrationEnabled = write.registrationEnabled;
   target.registrationCapacity = write.registrationCapacity ?? null;
   target.registrationNotice = target.registrationEnabled ? write.registrationNotice?.trim() || null : null;
   target.registrationConfirmationEnabled = target.registrationEnabled && Boolean(write.registrationConfirmationEnabled);
@@ -381,7 +390,7 @@ export const eventHandlers = [
     const event = events.find((item) => item.id === Number(params.eventId));
     if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
     const write = await request.json() as { closed: boolean };
-    if (typeof write.closed !== "boolean" || !event.registrationEnabled) return apiError(400, "EVENT_INVALID_INPUT", "모집 상태를 확인해 주세요.");
+    if (typeof write.closed !== "boolean" || event.registrationType !== "GENERAL") return apiError(400, "EVENT_INVALID_INPUT", "모집 상태를 확인해 주세요.");
     event.registrationClosed = write.closed;
     event.updatedAt = new Date().toISOString();
     return HttpResponse.json(refreshed(event));
@@ -567,7 +576,7 @@ export const eventHandlers = [
     await delay(150);
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
-    const write = await request.json() as AdminEventWrite;
+    const write = cleanRegistrationWrite(await request.json() as AdminEventWrite);
     const invalid = invalidWrite(write);
     if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
     const timestamp = new Date().toISOString();
@@ -597,8 +606,12 @@ export const eventHandlers = [
     if (rejected) return rejected;
     const event = events.find((candidate) => candidate.id === Number(params.eventId));
     if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    const write = await request.json() as AdminEventWrite;
-    const invalid = invalidWrite(write);
+    const input = await request.json() as AdminEventWrite;
+    if (!input.registrationType && event.registrationType === "PROFILE_REVIEW") {
+      return apiError(400, "EVENT_INVALID_INPUT", "AI 프로필 점검 리포트를 수정하려면 신청 방식을 지정해 주세요.");
+    }
+    const write = cleanRegistrationWrite(input);
+    const invalid = invalidWrite(write, event);
     if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
     apply(event, write);
     return HttpResponse.json(refreshed(event));
@@ -631,6 +644,9 @@ export const eventHandlers = [
     const { status } = await request.json() as { readonly status: AdminEventStatus };
     if (status === "PENDING" && event.status !== "PENDING") {
       return apiError(400, "EVENT_INVALID_INPUT", "공개 여부를 정한 이벤트는 검토 전으로 돌릴 수 없습니다.");
+    }
+    if (status === "PUBLISHED" && event.registrationType === "PROFILE_REVIEW") {
+      return apiError(400, "EVENT_INVALID_INPUT", "AI 프로필 점검 리포트는 아직 공개할 수 없습니다.");
     }
     event.status = status;
     event.updatedAt = new Date().toISOString();
