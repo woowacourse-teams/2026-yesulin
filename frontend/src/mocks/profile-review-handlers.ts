@@ -9,7 +9,12 @@ import { realMemberLinkEnabled } from "./member-link-codes";
 const route = "/api/v1/events/:eventId/profile-review-registrations";
 const storage = "/mock-storage/event-profile-reviews";
 type Upload = { owner: string; size: number; expires: number; valid?: boolean };
-type ReviewEvent = { registrationClosed: boolean; registrationCapacity: number | null; phase: string };
+type ReviewEvent = {
+  registrationClosed: boolean;
+  registrationCapacity: number | null;
+  registrationCount: number;
+  phase: string;
+};
 
 function failure(status: number, code: string, message: string) {
   return HttpResponse.json({ code, message }, { status });
@@ -45,6 +50,18 @@ function validForm(form: ProfileReviewRegistration) {
     && form.email?.length <= 254 && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(form.email.trim());
 }
 
+async function hasPdfMarkers(file: Blob) {
+  const head = await file.slice(0, 16).text();
+  const tail = new TextDecoder("latin1").decode(await file.slice(-1024).arrayBuffer());
+  const trailer = /startxref\s+(\d{1,10})\s+%%EOF\s*$/.exec(tail);
+  if (!/^%PDF-(1\.[0-7]|2\.0)[\r\n]/.test(head) || !trailer) return false;
+  const offset = Number(trailer[1]);
+  if (offset < 9 || offset >= file.size - tail.length + trailer.index) return false;
+  if (tail.includes("trailer") && !/\/(?:Root|Prev)\b/.test(tail)) return false;
+  const reference = await file.slice(offset, offset + 32).text();
+  return /^(?:xref\s|\d+\s+\d+\s+obj\b)/.test(reference);
+}
+
 export function profileReviewHandlers(published: (id: number) => ReviewEvent | undefined) {
   const uploads = new Map<string, Upload>();
   const receipts = new Map<string, ProfileReviewReceipt>();
@@ -54,7 +71,8 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
     const event = published(id);
     if (!event) return missing();
     if (receipts.has(owner)) return failure(409, "EVENT_REGISTRATION_DUPLICATE", "이미 신청한 이벤트입니다.");
-    const count = [...receipts.keys()].filter((key) => key.startsWith(id + "/")).length;
+    const reviews = [...receipts.keys()].filter((key) => key.startsWith(id + "/")).length;
+    const count = event.registrationCount + reviews;
     if (event.registrationClosed || event.phase === "ENDED"
       || (event.registrationCapacity !== null && count >= event.registrationCapacity)) {
       return failure(409, "EVENT_REGISTRATION_CLOSED", "모집이 마감되었습니다.");
@@ -91,12 +109,7 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       if (upload.valid !== undefined) return new HttpResponse(null, { status: 412 });
       if (file.size !== upload.size) return new HttpResponse(null, { status: 403 });
       upload.valid = false;
-      const head = await file.slice(0, 16).text();
-      const tail = new TextDecoder("latin1").decode(await file.slice(-1024).arrayBuffer());
-      const trailer = /startxref\s+(\d{1,10})\s+%%EOF\s*$/.exec(tail);
-      const offset = Number(trailer?.[1]);
-      upload.valid = /^%PDF-(1\.[0-7]|2\.0)[\r\n]/.test(head) && !!trailer
-        && offset >= 9 && offset < file.size - tail.length + trailer.index;
+      upload.valid = await hasPdfMarkers(file);
       return new HttpResponse(null, { status: 200 });
     }),
     http.post(route, async ({ request, params }) => {

@@ -65,6 +65,7 @@ MSW도 한국 시간의 게시일 필터·정렬·합계를 동일하게 적용�
 - `/api/v1/events/{eventId}/profile-review-registrations`는 회원 전용 [점검 신청 API](../../backend/docs/api.md#회원-프로필-점검-신청--3개)다.
   `features/events/profile-review.ts`에서 25MB PDF를 확인하고 새 키로 한 번까지 재전송한다. 최종 신청과
   본인 조회를 분리한다. 현재 화면에서 호출하지 않으며 기본 목도 비공개 상태를 유지한다.
+  목은 PDF 헤더와 참조 위치 등 대표적인 형식 오류만 재현한다. 실제 문서와 첫 페이지 검증은 서버가 담당한다.
   회원 인증을 실제 서버로 넘기는 환경에서는 이 요청도 실제 서버로 보낸다. 기존 심사·추출 분석에는 기록하지 않는다.
 - `/api/v1/public/events/**` (이벤트 목록·상세와 메인 이벤트 배너)와 `/api/v1/admin/events/**`, `/api/v1/admin/event-images/uploads`
   (운영자 이벤트 관리·이미지 업로드). `body`는 자유 형식 개요로 유지하며, 하단 상세 설명 `detailBody`와 순서가 있는

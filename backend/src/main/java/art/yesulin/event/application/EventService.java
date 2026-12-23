@@ -14,7 +14,6 @@ import art.yesulin.event.domain.EventImages;
 import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
-import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
@@ -56,7 +55,7 @@ public class EventService {
     private final EventImageService images;
     private final EventImageStorage imageStorage;
     private final EventRegistrationService registrations;
-    private final ProfileReviewRegistrationRepository reviews;
+    private final EventRegistrationCounts registrationCounts;
     private final ProfileReviewCleanup reviewCleanup;
     private final Clock clock;
 
@@ -65,7 +64,7 @@ public class EventService {
         LocalDate today = today();
         Set<Long> shown = shownBannerIds(today);
         List<Event> events = repository.findAllByOrderByIdDesc(PageRequest.of(0, ADMIN_LIST_LIMIT));
-        Map<Long, Long> counts = registrationCounts(events);
+        Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> AdminEventResult.from(event, this::urlOf, today, shown.contains(event.getId()),
                         counts.getOrDefault(event.getId(), 0L)))
@@ -131,7 +130,7 @@ public class EventService {
         LocalDate today = today();
         List<Event> events = repository.findAllByStatusAndRegistrationTypeIsNullOrderByIdDesc(
                 EventStatus.PUBLISHED, PageRequest.of(0, PUBLIC_LIST_LIMIT));
-        Map<Long, Long> counts = registrationCounts(events);
+        Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> PublicEventSummaryResult.from(event, this::urlOf, today,
                         counts.getOrDefault(event.getId(), 0L)))
@@ -144,7 +143,7 @@ public class EventService {
         return repository.findById(eventId)
                 .filter(Event::isPublished)
                 .map(event -> PublicEventResult.from(
-                        event, this::urlOf, today(), clock.instant(), registrationCount(event)))
+                        event, this::urlOf, today(), clock.instant(), registrationCounts.forEvent(event)))
                 .orElseThrow(this::notFound);
     }
 
@@ -164,29 +163,10 @@ public class EventService {
                 .toList();
     }
 
-    private Map<Long, Long> registrationCounts(List<Event> events) {
-        Map<Long, Long> counts = new HashMap<>(registrations.counts(events.stream().map(Event::getId).toList()));
-        List<Long> reviewIds = events.stream()
-                .filter(event -> event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW)
-                .map(Event::getId).toList();
-        if (!reviewIds.isEmpty()) {
-            reviews.counts(reviewIds).forEach(row -> counts.merge(row.getEventId(), row.getTotal(), Long::sum));
-        }
-        return counts;
-    }
-
-    private long registrationCount(Event event) {
-        long count = registrations.count(event.getId());
-        if (event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW) {
-            return count + reviews.countByEventId(event.getId());
-        }
-        return count;
-    }
-
     private void requireEditableRegistrationType(Event event, EventContent content) {
         boolean review = event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW;
         boolean requestsReview = content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW;
-        if ((review || requestsReview) && registrationCount(event) > 0) {
+        if ((review || requestsReview) && registrationCounts.forEvent(event) > 0) {
             throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.");
         }
     }
@@ -199,7 +179,7 @@ public class EventService {
     private AdminEventResult adminResult(Event event) {
         LocalDate today = today();
         return AdminEventResult.from(event, this::urlOf, today, shownBannerIds(today).contains(event.getId()),
-                registrationCount(event));
+                registrationCounts.forEvent(event));
     }
 
     private EventImages resolve(long adminId, EventImages current, EventImageUrls urls) {

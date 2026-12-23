@@ -3,12 +3,14 @@ package art.yesulin.file.infrastructure.storage.s3;
 import art.yesulin.file.application.storage.ObjectStorage;
 import art.yesulin.file.application.storage.ObjectUpload;
 import art.yesulin.file.application.storage.PresignedUpload;
+import art.yesulin.file.application.storage.StorageReadException;
 import art.yesulin.file.application.storage.StoredObjectContent;
 import art.yesulin.file.application.storage.StoredObjectMetadata;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
@@ -178,37 +180,35 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     }
 
     @Override
-    public Optional<byte[]> readPrefix(
-            String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
-    ) {
-        return range(objectKey, expected, 0, maxBytes, timeout);
+    public Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        try {
+            return readPrefix(key, expected, Math.toIntExact(expected.size()), timeout);
+        } catch (S3Exception exception) {
+            throw new StorageReadException(exception.statusCode(), exception);
+        } catch (SdkException exception) {
+            throw new StorageReadException(0, exception);
+        }
     }
 
     @Override
-    public Optional<byte[]> readSuffix(String key, StoredObjectMetadata expected, int maxBytes, Duration timeout) {
-        return range(key, expected, Math.max(0, expected.size() - maxBytes), maxBytes, timeout);
-    }
-
-    private Optional<byte[]> range(
-            String objectKey, StoredObjectMetadata expected, long start, int maxBytes, Duration timeout
+    public Optional<byte[]> readPrefix(
+            String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
     ) {
         if (maxBytes <= 0 || expected.size() <= 0) {
             return Optional.empty();
         }
         GetObjectRequest request = GetObjectRequest.builder()
                 .bucket(properties.bucket()).key(toPhysicalKey(objectKey))
-                .range("bytes=" + start + "-" + (start + maxBytes - 1))
+                .range("bytes=0-" + (maxBytes - 1))
                 .overrideConfiguration(config -> config.apiCallTimeout(timeout)).build();
         int length = (int) Math.min(expected.size(), maxBytes);
-        return S3ReadAttempt.execute(() -> fetchRange(request, expected, start, length));
+        return S3ReadAttempt.execute(() -> fetchPrefix(request, expected, length));
     }
 
-    private Optional<byte[]> fetchRange(
-            GetObjectRequest request, StoredObjectMetadata expected, long start, int length
-    ) {
+    private Optional<byte[]> fetchPrefix(GetObjectRequest request, StoredObjectMetadata expected, int length) {
         try {
             return verificationClient.getObject(request,
-                    (response, input) -> readRange(response, input, expected, start, length));
+                    (response, input) -> readRange(response, input, expected, length));
         } catch (S3Exception exception) {
             if (exception.statusCode() == 404 || exception.statusCode() == 416) {
                 return Optional.empty();
@@ -218,10 +218,9 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     }
 
     private Optional<byte[]> readRange(
-            GetObjectResponse response, AbortableInputStream input, StoredObjectMetadata expected,
-            long start, int length
+            GetObjectResponse response, AbortableInputStream input, StoredObjectMetadata expected, int length
     ) throws IOException {
-        if (!matchesRange(response, expected, start, length)) {
+        if (!matchesRange(response, expected, length)) {
             input.abort();
             return Optional.empty();
         }
@@ -233,10 +232,8 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
         return Optional.of(bytes);
     }
 
-    private boolean matchesRange(
-            GetObjectResponse response, StoredObjectMetadata expected, long start, int length
-    ) {
-        String range = "bytes " + start + "-" + (start + length - 1) + "/" + expected.size();
+    private boolean matchesRange(GetObjectResponse response, StoredObjectMetadata expected, int length) {
+        String range = "bytes 0-" + (length - 1) + "/" + expected.size();
         return response.sdkHttpResponse().statusCode() == 206
                 && range.equals(response.contentRange())
                 && response.contentLength() != null && response.contentLength() == length

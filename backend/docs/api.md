@@ -645,7 +645,9 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 - 미인증 401, 관리자·비활성 403, 일반 행사·비공개 점검 글 404 `EVENT_NOT_FOUND`다. 접수 이력이 있는
   본인은 마감·숨김 뒤에도 /me로 확인한다. 다른 사람의 연락처나 파일 주소는 제공하지 않는다.
 - 형식 오류는 400 `INVALID_REQUEST`, 연락처·동의·파일 검증 실패와 타인·타 행사·만료 키는 400
-  `EVENT_INVALID_INPUT`이다. 저장소 확인 장애는 502 `EVENT_PDF_UNAVAILABLE`로 재시도할 수 있다.
+  `EVENT_INVALID_INPUT`이다. 문서나 첫 페이지 구조를 열 수 없으면 신청 횟수를 차감하지 않으며
+  새 키로 정상 PDF를 올려 다시 신청할 수 있다. [PDF 확인](storage.md#이벤트-프로필-점검-pdf) 중 저장소 장애·
+  처리량 초과·시간 초과는 502 `EVENT_PDF_UNAVAILABLE`로 기한 내에 같은 키로 재시도할 수 있다.
   마감·정원 초과는 409 `EVENT_REGISTRATION_CLOSED`, 기존 접수는 409 `EVENT_REGISTRATION_DUPLICATE`다.
   최종 응답을 받지 못한 경우 본인 접수를 먼저 조회한다.
 

@@ -4,6 +4,7 @@ import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_CLOSED;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_DUPLICATE;
 
+import art.yesulin.event.application.EventRegistrationCounts;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventPhase;
 import art.yesulin.event.domain.EventRegistrationType;
@@ -24,6 +25,7 @@ class ProfileReviewAdmission {
 
     private final EventRepository events;
     private final ProfileReviewRegistrationRepository registrations;
+    private final EventRegistrationCounts registrationCounts;
     private final Clock clock;
 
     Event published(long eventId) {
@@ -60,7 +62,7 @@ class ProfileReviewAdmission {
 
     private boolean full(Event event) {
         Integer capacity = event.getRegistrationCapacity();
-        return capacity != null && registrations.countByEventId(event.getId()) >= capacity;
+        return capacity != null && registrationCounts.forEvent(event) >= capacity;
     }
 
     private BusinessException notFound() {

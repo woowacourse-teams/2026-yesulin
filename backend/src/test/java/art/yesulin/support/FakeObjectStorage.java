@@ -49,11 +49,8 @@ public class FakeObjectStorage implements ObjectStorage {
     }
 
     @Override
-    public Optional<byte[]> readSuffix(String key, StoredObjectMetadata expected, int maxBytes, Duration timeout) {
-        return Optional.ofNullable(objects.get(key)).filter(object -> object.bytes().length == expected.size())
-                .filter(object -> expected.contentType().equalsIgnoreCase(object.contentType()))
-                .map(StoredObjectContent::bytes)
-                .map(bytes -> Arrays.copyOfRange(bytes, Math.max(0, bytes.length - maxBytes), bytes.length));
+    public Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        return readPrefix(key, expected, Math.toIntExact(expected.size()), timeout);
     }
 
     @Override

@@ -7,6 +7,7 @@ import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_CLOSED;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,17 +33,28 @@ import art.yesulin.event.domain.review.ProfileReviewRegistration;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.event.domain.review.ProfileReviewUpload;
 import art.yesulin.event.domain.review.ProfileReviewUploadRepository;
+import art.yesulin.file.application.storage.TemporaryStorageException;
 import art.yesulin.global.exception.BusinessException;
 import art.yesulin.support.FakeObjectStorage;
 import art.yesulin.support.ObjectStorageTestConfiguration;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -62,7 +74,8 @@ class ProfileReviewServiceTest {
 
     private static final String PDF = "application/pdf";
     private static final String VERSION = "profile-review-v1";
-    private static final byte[] SOURCE = ("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
+    private static final byte[] SOURCE = document(true, false);
+    private static final byte[] BROKEN = ("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"
             + "xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n45\n%%EOF\n")
             .getBytes(StandardCharsets.US_ASCII);
 
@@ -144,6 +157,34 @@ class ProfileReviewServiceTest {
     }
 
     @Test
+    void unreadableFilesDoNotUseTheOnlySeatOrPreventReplacement() {
+        long event = accepting(1);
+        invalidObject(event, PDF, BROKEN);
+        invalidObject(event, PDF, document(false, false));
+        invalidObject(event, PDF, document(true, true));
+        assertNull(service.mine(event, 1).id());
+        String replacement = uploaded(event, 1);
+        service.register(event, 1, form(replacement));
+        assertSaved(event, replacement);
+    }
+
+    private static byte[] document(boolean hasPage, boolean locked) {
+        try (PDDocument document = new PDDocument()) {
+            if (hasPage) {
+                document.addPage(new PDPage());
+            }
+            if (locked) {
+                document.protect(new StandardProtectionPolicy("owner", "reader", new AccessPermission()));
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            document.save(output);
+            return output.toByteArray();
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    @Test
     void rejectsMissingDisguisedAndTruncatedObjects() {
         long event = accepting(1);
         UploadTarget target = prepare(event, 1);
@@ -157,7 +198,7 @@ class ProfileReviewServiceTest {
     }
 
     private void invalidObject(long event, String type, byte[] bytes) {
-        UploadTarget target = prepare(event, 1);
+        UploadTarget target = service.prepare(event, 1, "profile.pdf", PDF, bytes.length);
         storage.upload(target.url(), type, bytes);
         rejected(INVALID_INPUT, () -> service.register(event, 1, form(target.uploadKey())));
     }
@@ -196,20 +237,47 @@ class ProfileReviewServiceTest {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             close(event);
             return invocation.callRealMethod();
-        }).when(storage).inspectOnce(any(), any());
+        }).when(storage).readExact(any(), any(), any());
         rejected(REGISTRATION_CLOSED, () -> service.register(event, 1, form(key)));
         assertEquals(0, registrations.countByEventId(event));
         rejected(REGISTRATION_CLOSED, () -> prepare(event, 2));
     }
 
     @Test
-    void concurrentFinalSeatAndSameMemberAreSerialized() throws Exception {
-        race(1, 2, REGISTRATION_CLOSED);
-        race(2, 1, REGISTRATION_DUPLICATE);
+    void legacyRegistrationClosesBothUploadAndFinalAdmission() {
+        long event = accepting(1);
+        final String key = uploaded(event, 1);
+        insertLegacyRegistration(event);
+        assertEquals(1, admin.findForAdmin(event).registrationCount());
+        rejected(REGISTRATION_CLOSED, () -> prepare(event, 2));
+        rejected(REGISTRATION_CLOSED, () -> service.register(event, 1, form(key)));
+        assertEquals(0, registrations.countByEventId(event));
     }
 
-    private void race(int capacity, long second, EventErrorCode expected) throws Exception {
-        long event = accepting(capacity);
+    @Test
+    void legacyAndProfileRegistrationsCompeteForTheSameCapacity() throws Exception {
+        long event = accepting(2);
+        insertLegacyRegistration(event);
+        race(event, 2, REGISTRATION_CLOSED);
+        assertEquals(2, admin.findForAdmin(event).registrationCount());
+        assertEquals(2, admin.findAllForAdmin().stream().filter(row -> row.id() == event)
+                .findFirst().orElseThrow().registrationCount());
+    }
+
+    private void insertLegacyRegistration(long event) {
+        jdbc.update("""
+                insert into event_registrations (event_id, participant_type, name, phone, created_at)
+                values (?, 'ACTOR', '기존 참가자', '010-0000-0001', current_timestamp)
+                """, event);
+    }
+
+    @Test
+    void concurrentFinalSeatAndSameMemberAreSerialized() throws Exception {
+        race(accepting(1), 2, REGISTRATION_CLOSED);
+        race(accepting(2), 1, REGISTRATION_DUPLICATE);
+    }
+
+    private void race(long event, long second, EventErrorCode expected) throws Exception {
         String key = uploaded(event, 1);
         String another = uploaded(event, second);
         CyclicBarrier start = new CyclicBarrier(2);
@@ -233,11 +301,12 @@ class ProfileReviewServiceTest {
     }
 
     @Test
-    void failedVerificationIsRetryableAndEventDeletionSchedulesOnlyItsOwnPdf() {
+    void failedVerificationIsRetryableAndConfirmedPdfIsRetained() {
         long event = accepting(2);
         String key = uploaded(event, 1);
         final String object = uploads.findById(key).orElseThrow().objectKey();
-        doThrow(IllegalStateException.class).doCallRealMethod().when(storage).inspectOnce(any(), any());
+        doThrow(new TemporaryStorageException(new IOException())).doCallRealMethod()
+                .when(storage).readExact(any(), any(), any());
         rejected(PDF_UNAVAILABLE, () -> service.register(event, 1, form(key)));
         service.register(event, 1, form(key));
         assertEquals(1, admin.findAllForAdmin().stream().filter(row -> row.id() == event)
@@ -245,13 +314,48 @@ class ProfileReviewServiceTest {
         rejected(INVALID_INPUT, () -> admin.update(1, event, content(2), null, null));
         cleanup.sweep();
         assertTrue(storage.contains(object));
+    }
+
+    @Test
+    void eventDeletionSchedulesOnlyItsOwnPdf() {
+        long event = accepting(1);
+        ProfileReviewUpload released = registeredPdf(event);
+        final ProfileReviewUpload retained = registeredPdf(draft(1));
+        Instant due = deleteAndCheckSchedule(event, released.getUploadKey());
+        sweepAt(due.minusSeconds(1));
+        assertTrue(storage.contains(released.objectKey()));
+        sweepAt(due);
+        assertFalse(storage.contains(released.objectKey()));
+        assertFalse(uploads.existsById(released.getUploadKey()));
+        assertStillRegistered(retained);
+    }
+
+    private void assertStillRegistered(ProfileReviewUpload retained) {
+        assertEquals(1, registrations.countByEventId(retained.getEventId()));
+        assertTrue(storage.contains(retained.objectKey()));
+        assertNull(uploads.findById(retained.getUploadKey()).orElseThrow().getCleanupAt());
+    }
+
+    private ProfileReviewUpload registeredPdf(long event) {
+        String key = uploaded(event, 1);
+        service.register(event, 1, form(key));
+        return uploads.findById(key).orElseThrow();
+    }
+
+    private Instant deleteAndCheckSchedule(long event, String key) {
+        final Instant earliest = Instant.now().plus(Duration.ofHours(1)).minusSeconds(1);
         admin.delete(1, event);
         assertEquals(0, registrations.countByEventId(event));
-        assertTrue(storage.contains(object));
-        expire(key);
-        cleanup.sweep();
-        assertFalse(storage.contains(object));
-        assertFalse(uploads.existsById(key));
+        Instant due = uploads.findById(key).orElseThrow().getCleanupAt();
+        assertNotNull(due);
+        assertTrue(due.isAfter(earliest));
+        assertTrue(due.isBefore(Instant.now().plus(Duration.ofHours(1)).plusSeconds(1)));
+        return due;
+    }
+
+    private void sweepAt(Instant instant) {
+        Clock clock = Clock.fixed(instant, ZoneOffset.UTC);
+        new ProfileReviewCleanup(registrations, uploads, storage, clock).sweep();
     }
 
     @Test
