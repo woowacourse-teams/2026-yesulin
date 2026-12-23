@@ -21,7 +21,7 @@ final class ProfileReviewPdf {
         if (!hasHeader(bytes) || !hasTrailer(bytes)) {
             return false;
         }
-        try (var source = new RandomAccessReadBuffer(bytes);
+        try (RandomAccessReadBuffer source = new RandomAccessReadBuffer(bytes);
                 PDDocument document = new PDFParser(source).parse(false)) {
             return document.getNumberOfPages() > 0
                     && COSName.PAGE.equals(document.getPage(0).getCOSObject().getCOSName(COSName.TYPE));
