@@ -409,3 +409,26 @@ it.each(["첫 조회", "발급", "최종 접수", "결과 재확인"])("%s 중 �
   if (step === "첫 조회" || step === "발급") expect(register).not.toHaveBeenCalled();
   if (step !== "결과 재확인") expect(lookup).toHaveBeenCalledOnce();
 });
+
+it("PDF 읽기 지연은 180초 후 잠금을 풀고 파일 교체 후 늦은 완료를 무시한다", async () => {
+  await ready();
+  const stalled = Promise.withResolvers<string>();
+  const deadline = new AbortController();
+  using timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
+  upload.mockReturnValueOnce(stalled.promise);
+  await submit();
+  expect(timeout).toHaveBeenCalledWith(180_000);
+  expect(field("file").matches(":disabled")).toBe(true);
+  await act(async () => deadline.abort(new DOMException("expired", "TimeoutError")));
+  expect(field("file").matches(":disabled")).toBe(false);
+  expect(container.textContent).toContain("시간");
+  expect(field("name").value).toBe(person.name);
+  expect(field("privacy").checked).toBe(true);
+  expect(field("ai").checked).toBe(true);
+  expect(register).not.toHaveBeenCalled();
+  await choose(new File(["%PDF"], "교체.pdf"));
+  await submit();
+  await act(async () => stalled.resolve("late"));
+  expect(register).toHaveBeenCalledExactlyOnceWith(review, expect.objectContaining({ uploadKey: "key" }), expect.anything());
+  expect(container.textContent).toContain("접수 번호 13");
+});

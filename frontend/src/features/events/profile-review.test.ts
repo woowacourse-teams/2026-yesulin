@@ -204,3 +204,17 @@ it("작성자 헤더가 없거나 잘못된 회원 번호이면 조회하지 않
     expect(await response.json()).toMatchObject({ code: "INVALID_REQUEST" });
   }
 });
+
+it("취소된 파일 읽기가 늦게 끝나도 업로드 요청을 발급하지 않는다", async () => {
+  const read = Promise.withResolvers<ArrayBuffer>();
+  const file = new File([pdf], "delayed.pdf");
+  vi.spyOn(file, "arrayBuffer").mockReturnValueOnce(read.promise);
+  const controller = new AbortController();
+  const requests = vi.spyOn(globalThis, "fetch");
+  const upload = uploadProfileReviewPdf(review, file, controller.signal);
+  expect(file.arrayBuffer).toHaveBeenCalledOnce();
+  controller.abort(new DOMException("expired", "TimeoutError"));
+  read.resolve(await pdf.arrayBuffer());
+  await expect(upload).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(requests).not.toHaveBeenCalled();
+});

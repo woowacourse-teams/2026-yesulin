@@ -25,6 +25,23 @@ export const submitLabel: Record<Stage, string> = {
   checking: "접수 확인 중…", unconfirmed: "접수 내역 다시 확인하기",
 };
 
+async function uploadWithDeadline(review: ProfileReviewContext, file: File, parent: AbortSignal) {
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(180_000)]);
+  signal.throwIfAborted();
+  let cancel!: () => void;
+  const cancellation = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+  try {
+    const key = await Promise.race([uploadProfileReviewPdf(review, file, signal), cancellation]);
+    signal.throwIfAborted();
+    return key;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 export function useProfileReviewSubmission(review: ProfileReviewContext, finish: (result: ReviewOutcome) => void) {
   const [stage, setStage] = useState<Stage>("idle");
   const [message, setMessage] = useState("");
@@ -73,6 +90,9 @@ export function useProfileReviewSubmission(review: ProfileReviewContext, finish:
       }
     }
     if (submitted) return confirm(signal);
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      return setMessage("PDF를 읽거나 올리는 시간이 초과됐어요. 다시 시도하거나 파일을 교체해 주세요.");
+    }
     if (error instanceof SafeUploadError) return setMessage(error.message);
     setMessage("PDF를 올리지 못했어요. 잠시 후 다시 신청해 주세요.");
   }
@@ -82,7 +102,7 @@ export function useProfileReviewSubmission(review: ProfileReviewContext, finish:
     try {
       if (uploaded.current?.file !== file) {
         setStage("uploading");
-        const key = await uploadProfileReviewPdf(review, file, AbortSignal.any([signal, AbortSignal.timeout(180000)]));
+        const key = await uploadWithDeadline(review, file, signal);
         if (signal.aborted) return;
         uploaded.current = { file, key };
       }
