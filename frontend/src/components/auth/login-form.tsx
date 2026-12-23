@@ -50,6 +50,7 @@ export function LoginForm({ returnTo, applicationFlow = false, localActorLogin =
     const { mockApplicantLogin } = await import("@/mocks/auth-handlers");
     const mockApplicant = mockApplicantLogin();
     setSession({
+      memberId: mockApplicant.memberId,
       credential: `member-${mockApplicant.memberId}`,
       role: "APPLICANT",
       displayName: `${PROVIDER_LABELS[provider]} 회원`,

@@ -3,17 +3,18 @@ import { AuditionRequestError } from "@/features/auditions/api-client";
 import { SafeUploadError } from "@/features/files/safe-upload";
 import {
   getMyProfileReviewRegistration, PROFILE_REVIEW_NOTICE_VERSION, registerForProfileReview,
-  uploadProfileReviewPdf, type ProfileReviewReceipt,
+  uploadProfileReviewPdf, type ProfileReviewContext, type ProfileReviewReceipt,
 } from "@/features/events/profile-review";
 import type { ReviewContact } from "@/features/events/profile-review-contact";
 
-export type ReviewOutcome = ProfileReviewReceipt | "expired" | "forbidden" | "missing" | "closed";
+export type ReviewOutcome = ProfileReviewReceipt | "expired" | "forbidden" | "missing" | "closed" | "changed";
 
 export function reviewBlock(error: unknown) {
   if (!(error instanceof AuditionRequestError)) return;
   if (error.status === 401) return "expired";
   if (error.status === 403) return "forbidden";
   if (error.status === 404) return "missing";
+  if (error.code === "EVENT_MEMBER_CHANGED") return "changed";
   if (error.code === "EVENT_REGISTRATION_CLOSED") return "closed";
 }
 
@@ -24,7 +25,7 @@ export const submitLabel: Record<Stage, string> = {
   checking: "접수 확인 중…", unconfirmed: "접수 내역 다시 확인하기",
 };
 
-export function useProfileReviewSubmission(eventId: number, finish: (result: ReviewOutcome) => void) {
+export function useProfileReviewSubmission(review: ProfileReviewContext, finish: (result: ReviewOutcome) => void) {
   const [stage, setStage] = useState<Stage>("idle");
   const [message, setMessage] = useState("");
   const pending = useRef<AbortController | null>(null);
@@ -39,7 +40,7 @@ export function useProfileReviewSubmission(eventId: number, finish: (result: Rev
   async function confirm(signal: AbortSignal) {
     setStage("checking");
     try {
-      const receipt = await getMyProfileReviewRegistration(eventId, AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+      const receipt = await getMyProfileReviewRegistration(review, AbortSignal.any([signal, AbortSignal.timeout(15000)]));
       if (signal.aborted) return;
       if (receipt.id !== null) return finish(receipt);
       setMessage("접수 내역이 없어요. 입력 내용을 확인하고 다시 신청해 주세요.");
@@ -81,13 +82,13 @@ export function useProfileReviewSubmission(eventId: number, finish: (result: Rev
     try {
       if (uploaded.current?.file !== file) {
         setStage("uploading");
-        const key = await uploadProfileReviewPdf(eventId, file, AbortSignal.any([signal, AbortSignal.timeout(180000)]));
+        const key = await uploadProfileReviewPdf(review, file, AbortSignal.any([signal, AbortSignal.timeout(180000)]));
         if (signal.aborted) return;
         uploaded.current = { file, key };
       }
       setStage("submitting");
       submitted = true;
-      const receipt = await registerForProfileReview(eventId, {
+      const receipt = await registerForProfileReview(review, {
         ...fields, uploadKey: uploaded.current.key, noticeVersion: PROFILE_REVIEW_NOTICE_VERSION,
       }, AbortSignal.any([signal, AbortSignal.timeout(60000)]));
       if (!signal.aborted) finish(receipt);

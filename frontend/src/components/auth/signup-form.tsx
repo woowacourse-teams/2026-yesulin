@@ -82,6 +82,7 @@ export function SignupForm({ returnTo }: { readonly returnTo?: string }) {
       setAccountCreated(true);
       const serverSession = await requestLogin(response.email, values.password);
       setSession({
+        memberId: serverSession.memberId,
         credential: `member-${serverSession.memberId}`,
         // 이 흐름으로 만들어지는 계정은 기획사/제작사뿐이다.
         role: "PRODUCER",

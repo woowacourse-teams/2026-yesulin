@@ -5,6 +5,11 @@ import { safeUpload } from "@/features/files/safe-upload";
 export const MAX_PROFILE_REVIEW_BYTES = 25 * 1024 * 1024;
 export const PROFILE_REVIEW_NOTICE_VERSION = "profile-review-v1";
 
+export type ProfileReviewContext = {
+  readonly eventId: number;
+  readonly expectedMemberId: number;
+};
+
 export type ProfileReviewRegistration = {
   readonly uploadKey: string;
   readonly name: string;
@@ -27,7 +32,11 @@ type UploadTarget = {
 export type ProfileReviewReceipt = { readonly id: number; readonly createdAt: string };
 type MyRegistration = ProfileReviewReceipt | { readonly id: null; readonly createdAt: null };
 
-function path(eventId: number) {
+function reviewHeaders({ expectedMemberId }: ProfileReviewContext) {
+  return { "X-Expected-Member-Id": String(expectedMemberId) };
+}
+
+function path({ eventId }: ProfileReviewContext) {
   return `/v1/events/${eventId}/profile-review-registrations`;
 }
 
@@ -40,7 +49,7 @@ export function profileReviewPdfError(file: File) {
   }
 }
 
-export async function uploadProfileReviewPdf(eventId: number, file: File, signal?: AbortSignal) {
+export async function uploadProfileReviewPdf(review: ProfileReviewContext, file: File, signal?: AbortSignal) {
   const error = profileReviewPdfError(file);
   if (error) throw new Error(error);
   let key = "";
@@ -51,8 +60,8 @@ export async function uploadProfileReviewPdf(eventId: number, file: File, signal
     originalFilename: file.name,
     signal,
     requestUpload: async ({ originalFilename, size }, { incidentId }) => {
-      const target = await request<UploadTarget>(`${path(eventId)}/pdf-uploads`, {
-        method: "POST", signal, headers: { "X-Request-Id": incidentId },
+      const target = await request<UploadTarget>(`${path(review)}/pdf-uploads`, {
+        method: "POST", signal, headers: { ...reviewHeaders(review), "X-Request-Id": incidentId },
         body: JSON.stringify({ originalFilename, size, contentType: "application/pdf" }),
       });
       if (target.noticeVersion !== PROFILE_REVIEW_NOTICE_VERSION || !target.uploadKey
@@ -67,10 +76,10 @@ export async function uploadProfileReviewPdf(eventId: number, file: File, signal
   return key;
 }
 
-export async function registerForProfileReview(eventId: number, form: ProfileReviewRegistration, signal?: AbortSignal) {
+export async function registerForProfileReview(review: ProfileReviewContext, form: ProfileReviewRegistration, signal?: AbortSignal) {
   let status: number | undefined;
-  const receipt = await request<ProfileReviewReceipt>(path(eventId), {
-    method: "POST", signal, body: JSON.stringify(form),
+  const receipt = await request<ProfileReviewReceipt>(path(review), {
+    method: "POST", signal, headers: reviewHeaders(review), body: JSON.stringify(form),
   }, (_, code) => { status = code; });
   if (status !== 201 || !validReceipt(receipt)) {
     throw new Error("신청 결과를 확인하지 못했어요.");
@@ -83,8 +92,8 @@ function validReceipt(receipt: MyRegistration) {
     && typeof receipt.createdAt === "string" && Number.isFinite(Date.parse(receipt.createdAt));
 }
 
-export async function getMyProfileReviewRegistration(eventId: number, signal?: AbortSignal) {
-  const result = await request<MyRegistration>(`${path(eventId)}/me`, { signal, cache: "no-store" });
+export async function getMyProfileReviewRegistration(review: ProfileReviewContext, signal?: AbortSignal) {
+  const result = await request<MyRegistration>(`${path(review)}/me`, { signal, headers: reviewHeaders(review), cache: "no-store" });
   if (result?.id === null && result.createdAt === null) return result;
   if (validReceipt(result)) return result;
   throw new Error("신청 내역을 확인하지 못했어요.");

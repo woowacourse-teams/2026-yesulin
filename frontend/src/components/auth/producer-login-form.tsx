@@ -83,6 +83,7 @@ export function ProducerLoginForm({ returnTo }: { readonly returnTo?: string }) 
     }
 
     setSession({
+      memberId: serverSession?.memberId,
       credential: serverSession ? `member-${serverSession.memberId}` : createFrontendCredential(),
       role: serverRole ?? "PRODUCER",
       displayName: trimmedIdentifier,

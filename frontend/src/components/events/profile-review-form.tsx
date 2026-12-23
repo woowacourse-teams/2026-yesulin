@@ -10,6 +10,7 @@ import { reviewBlock, submitLabel, useProfileReviewSubmission, type ReviewOutcom
 
 type Props = {
   readonly event: PublicEvent;
+  readonly expectedMemberId: number;
   readonly role: FrontendAuthSession["role"];
   readonly finish: (result: ReviewOutcome) => void;
 };
@@ -150,9 +151,9 @@ function validate(contact: ReviewContact, file: File | null, privacy: boolean, a
   return issues;
 }
 
-export function ProfileReviewForm({ event, role, finish }: Props) {
+export function ProfileReviewForm({ event, role, expectedMemberId, finish }: Props) {
   const applicant = useContact(role, finish);
-  const submission = useProfileReviewSubmission(event.id, finish);
+  const submission = useProfileReviewSubmission({ eventId: event.id, expectedMemberId }, finish);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();
   const [checked, setChecked] = useState<Partial<ReviewContact>>();

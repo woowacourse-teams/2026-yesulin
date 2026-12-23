@@ -32,12 +32,16 @@ function invalid() {
   return failure(400, "EVENT_INVALID_INPUT", "신청 정보와 PDF를 확인해 주세요.");
 }
 
-function currentMember() {
+function currentMember(request: Request) {
   if (realMemberLinkEnabled) return passthrough();
   const session = mockCurrentSession();
   if (!session) return failure(401, "AUTH_UNAUTHENTICATED", "로그인이 필요합니다.");
   if (session.role === "ADMIN") return failure(403, "AUTH_FORBIDDEN", "권한이 없습니다.");
   if (session.status !== "ACTIVE") return failure(403, "AUTH_INACTIVE_MEMBER", "인증이 필요합니다.");
+  const expected = request.headers.get("X-Expected-Member-Id");
+  if (!expected || !/^[1-9]\d{0,18}$/.test(expected)
+    || (expected.length === 19 && expected > "9223372036854775807")) return malformed();
+  if (expected !== String(session.memberId)) return failure(409, "EVENT_MEMBER_CHANGED", "로그인 계정이 변경되었습니다.");
   return session.memberId;
 }
 
@@ -81,7 +85,7 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
 
   return [
     http.post(route + "/pdf-uploads", async ({ request, params }) => {
-      const member = currentMember();
+      const member = currentMember(request);
       if (typeof member !== "number") return member;
       const owner = params.eventId + "/" + member;
       const input = await request.json().catch(() => null) as {
@@ -113,7 +117,7 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       return new HttpResponse(null, { status: 200 });
     }),
     http.post(route, async ({ request, params }) => {
-      const member = currentMember();
+      const member = currentMember(request);
       if (typeof member !== "number") return member;
       const owner = params.eventId + "/" + member;
       const form = await request.json().catch(() => null) as ProfileReviewRegistration | null;
@@ -130,8 +134,8 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       receipts.set(owner, receipt);
       return HttpResponse.json(receipt, { status: 201 });
     }),
-    http.get(route + "/me", ({ params }) => {
-      const member = currentMember();
+    http.get(route + "/me", ({ request, params }) => {
+      const member = currentMember(request);
       if (typeof member !== "number") return member;
       const receipt = receipts.get(params.eventId + "/" + member);
       if (!receipt && !published(Number(params.eventId))) return missing();

@@ -35,6 +35,7 @@ const event: PublicEvent = {
   registrationConfirmationEnabled: false, registrationConfirmationMessage: null, businessCardOpen: false, businessCardClosesAt: null,
 };
 const login = "/login?returnTo=%2Fevents%2F7%2Fregister";
+const review = { eventId: 7, expectedMemberId: 1 };
 const person = { name: "배우", phone: "010-1234-5678", email: "member@example.test" };
 const receipt = { id: 13, createdAt: "2026-12-22T20:30:00Z" };
 const empty = { id: null, createdAt: null };
@@ -48,7 +49,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  auth.session = { role: "APPLICANT", credential: "member-1", displayName: "배우" };
+  auth.session = { role: "APPLICANT", memberId: 1, credential: "member-1", displayName: "배우" };
   auth.sessionReady = true;
   container = document.createElement("div");
   document.body.append(container);
@@ -127,7 +128,7 @@ it("신청서 직행은 세션 확인 후 비회원만 복귀 주소와 함께 �
 });
 
 it("공연사 이메일 인증 도중 세션이 만료되면 로그인을 다시 안내한다", async () => {
-  auth.session = { credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
+  auth.session = { memberId: 2, credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
   await open();
   await act(async () => { window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT)); });
   expect(auth.setSession).toHaveBeenCalledWith(null);
@@ -138,7 +139,7 @@ it("공연사 이메일 인증 도중 세션이 만료되면 로그인을 다시
 });
 
 it("인증 대기 중 계정이 바뀌면 이전 공연사의 인증번호를 지운다", async () => {
-  auth.session = { credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
+  auth.session = { memberId: 2, credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
   await open();
   const code = () => container.querySelector<HTMLInputElement>("#producer-verification-code")!;
   await act(async () => {
@@ -146,14 +147,14 @@ it("인증 대기 중 계정이 바뀌면 이전 공연사의 인증번호를 �
     code().dispatchEvent(new Event("input", { bubbles: true }));
   });
   expect(code().value).toBe("012345");
-  auth.session = { ...auth.session, credential: "member-3" };
+  auth.session = { ...auth.session, memberId: 3, credential: "member-3" };
   await open();
   expect(code().value).toBe("");
   expect(lookup).not.toHaveBeenCalled();
 });
 
 it("공연사 인증 후 담당자 정보로 채우고 없는 이름은 비워 둔다", async () => {
-  auth.session = { credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
+  auth.session = { memberId: 2, credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
   await open();
   expect(container.textContent).toContain("인증번호 6자리");
   expect(lookup).not.toHaveBeenCalled();
@@ -177,7 +178,7 @@ it("늦은 회원 정보는 수동 수정과 삭제를 덮지 않고 계정 전�
   expect(field("name").value).toBe("수정");
   expect(field("phone").value).toBe("");
   expect(field("email").value).toBe(person.email);
-  auth.session = { credential: "member-3", role: "APPLICANT", displayName: "다른 회원" };
+  auth.session = { memberId: 3, credential: "member-3", role: "APPLICANT", displayName: "다른 회원" };
   vi.mocked(request).mockRejectedValueOnce(new TypeError());
   await open();
   expect(field("name").value).toBe("");
@@ -185,6 +186,24 @@ it("늦은 회원 정보는 수동 수정과 삭제를 덮지 않고 계정 전�
   expect(field("ai").checked).toBe(false);
   expect(container.textContent).not.toContain(file.name);
   expect(container.textContent).toContain("직접 입력");
+  expect(container.textContent).toContain("계정이 변경");
+  expect(lookup).toHaveBeenLastCalledWith({ eventId: 7, expectedMemberId: 3 }, expect.anything());
+});
+
+it("처음 로그인한 계정으로 돌아와도 직전 계정의 입력을 지우고 전환을 알린다", async () => {
+  const initial = auth.session;
+  await open();
+  auth.session = { memberId: 2, credential: "member-2", role: "APPLICANT", displayName: "다른 회원" };
+  await ready();
+  await edit("name", "다른 회원");
+  auth.session = initial;
+  await open();
+  expect(field("name").value).toBe(person.name);
+  expect(field("privacy").checked).toBe(false);
+  expect(field("ai").checked).toBe(false);
+  expect(container.textContent).not.toContain(file.name);
+  expect(container.textContent).toContain("계정이 변경");
+  expect(lookup).toHaveBeenLastCalledWith(review, expect.anything());
 });
 
 it("누락된 항목 오류를 모두 연결하고 입력을 마친 항목만 다시 검사한다", async () => {
@@ -241,7 +260,9 @@ it("중복 클릭은 한 번만 전송하고 PUT 후 실제 접수가 끝날 때
   await ready();
   await act(async () => { send(); send(); });
   expect(upload).toHaveBeenCalledOnce();
-  expect(register).toHaveBeenCalledExactlyOnceWith(7, {
+  expect(lookup).toHaveBeenCalledWith(review, expect.anything());
+  expect(upload).toHaveBeenCalledWith(review, file, expect.anything());
+  expect(register).toHaveBeenCalledExactlyOnceWith(review, {
     ...person, uploadKey: "key", privacyAgreed: true, aiReviewAgreed: true, noticeVersion: "profile-review-v1",
   }, expect.anything());
   expect(container.textContent).not.toContain("접수됐어요");
@@ -352,4 +373,39 @@ it("전송 도중 로그아웃하면 요청을 중단하고 최종 신청을 보
   expect(signal.aborted).toBe(true);
   await act(async () => delayed.resolve("late"));
   expect(register).not.toHaveBeenCalled();
+});
+
+it("회원 번호가 확인되지 않으면 접수 내역도 신청서도 열지 않는다", async () => {
+  auth.session = { credential: "mock", role: "APPLICANT", displayName: "배우" };
+  await open();
+  expect(lookup).not.toHaveBeenCalled();
+  expect(container.querySelector("form")).toBeNull();
+});
+
+it.each(["첫 조회", "발급", "최종 접수", "결과 재확인"])("%s 중 작성자 불일치 시 이전 신청서를 폐기한다", async (step) => {
+  const changed = new AuditionRequestError("", 409, "", "EVENT_MEMBER_CHANGED");
+  if (step === "첫 조회") {
+    lookup.mockRejectedValueOnce(changed);
+    await open();
+  }
+  if (step !== "첫 조회") {
+    await ready();
+    if (step === "발급") upload.mockRejectedValueOnce(new SafeUploadError({
+      stage: "UPLOAD_REQUEST", flow: "EVENT_PROFILE_PDF", incidentId: "mismatch", attempt: 1,
+      code: "UPLOAD_REQUEST_FAILED", cause: changed,
+    }));
+    if (step === "최종 접수") register.mockRejectedValueOnce(changed);
+    if (step === "결과 재확인") {
+      register.mockRejectedValueOnce(new TypeError());
+      lookup.mockRejectedValueOnce(changed);
+    }
+    await submit();
+  }
+  expect(container.textContent).toContain("계정이 변경");
+  expect(container.querySelector("form")).toBeNull();
+  expect(container.textContent).not.toContain(file.name);
+  expect(container.textContent).not.toContain("접수됐어요");
+  expect(lookup).toHaveBeenLastCalledWith(review, expect.anything());
+  if (step === "첫 조회" || step === "발급") expect(register).not.toHaveBeenCalled();
+  if (step !== "결과 재확인") expect(lookup).toHaveBeenCalledOnce();
 });

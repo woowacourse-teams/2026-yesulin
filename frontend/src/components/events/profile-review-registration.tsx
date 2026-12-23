@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { FiCheckCircle } from "react-icons/fi";
 import { useAuthSession, type FrontendAuthSession } from "@/components/auth/auth-session";
 import { ProducerEmailVerification } from "@/components/producers/producer-email-verification";
@@ -16,6 +16,7 @@ import { ProfileReviewForm } from "./profile-review-form";
 import { reviewBlock, type ReviewOutcome } from "./use-profile-review-submission";
 
 type EventProps = { readonly event: PublicEvent };
+type MemberProps = EventProps & { readonly role: FrontendAuthSession["role"]; readonly expectedMemberId: number };
 type State = "loading" | "ready" | "error" | ReviewOutcome;
 
 export function ProfileReviewRegistration({ event }: EventProps) {
@@ -23,7 +24,21 @@ export function ProfileReviewRegistration({ event }: EventProps) {
   if (!sessionReady) return <Loading />;
   if (!session) return <SignIn event={event} />;
   if (session.role === "PRODUCER" && session.producerStatus === "PENDING") return <PendingVerification key={session.credential} />;
-  return <MemberRegistration key={session.credential} event={event} role={session.role} />;
+  const memberId = session.memberId;
+  if (!memberId || !Number.isSafeInteger(memberId) || memberId < 1) return <SignIn event={event} />;
+  return <ActiveRegistration event={event} role={session.role} expectedMemberId={memberId} />;
+}
+
+function ActiveRegistration(props: MemberProps) {
+  const { expectedMemberId } = props;
+  const [account, setAccount] = useState({ memberId: expectedMemberId, changed: false });
+  if (account.memberId !== expectedMemberId) setAccount({ memberId: expectedMemberId, changed: true });
+  return <Fragment key={expectedMemberId}>
+    {account.changed && (
+      <p role="status" className="mt-3 text-sm text-muted-strong">로그인 계정이 변경되어 이전 입력 내용을 초기화했어요.</p>
+    )}
+    <MemberRegistration {...props} />
+  </Fragment>;
 }
 
 function PendingVerification() {
@@ -58,13 +73,13 @@ function Loading() {
   </ContentSkeleton>;
 }
 
-function MemberRegistration({ event, role }: EventProps & { readonly role: FrontendAuthSession["role"] }) {
+function MemberRegistration({ event, role, expectedMemberId }: MemberProps) {
   const [state, setState] = useState<State>("loading");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
-    getMyProfileReviewRegistration(event.id, signal).then((result) => {
+    getMyProfileReviewRegistration({ eventId: event.id, expectedMemberId }, signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.id !== null) return setState(result);
       setState("ready");
@@ -72,16 +87,19 @@ function MemberRegistration({ event, role }: EventProps & { readonly role: Front
       if (!controller.signal.aborted) setState(reviewBlock(error) ?? "error");
     });
     return () => controller.abort();
-  }, [event.id, attempt]);
+  }, [event.id, expectedMemberId, attempt]);
 
   if (state === "loading") return <Loading />;
   if (state === "expired") return <SignIn event={event} />;
+  if (state === "changed") return <ContentState headingLevel={1} title="로그인 계정이 변경됐어요"
+    description="이전 신청서의 입력 내용을 초기화했어요. 현재 계정을 확인한 뒤 다시 시작해 주세요."
+    action={<SecondaryButton onClick={() => window.location.reload()}>현재 계정으로 다시 확인하기</SecondaryButton>} />;
   if (state === "error") return <ContentState headingLevel={1} title="신청 내역을 불러오지 못했어요"
     description="중복 신청을 방지하기 위해 먼저 접수 내역을 확인합니다."
     action={<SecondaryButton onClick={() => { setState("loading"); setAttempt(attempt + 1); }}>다시 확인하기</SecondaryButton>} />;
   if (typeof state === "object") return <Receipt event={event} receipt={state} />;
   if (state === "ready" && profileReviewOpen(event)) {
-    return <ProfileReviewForm event={event} role={role} finish={setState} />;
+    return <ProfileReviewForm event={event} role={role} expectedMemberId={expectedMemberId} finish={setState} />;
   }
   return <Unavailable event={event} reason={state} />;
 }
