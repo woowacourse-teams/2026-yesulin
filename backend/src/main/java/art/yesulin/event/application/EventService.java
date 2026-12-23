@@ -6,6 +6,7 @@ import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import art.yesulin.event.application.image.EventImageService;
 import art.yesulin.event.application.image.EventImageStorage;
 import art.yesulin.event.application.registration.EventRegistrationService;
+import art.yesulin.event.application.review.ProfileReviewCleanup;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
@@ -54,6 +55,8 @@ public class EventService {
     private final EventImageService images;
     private final EventImageStorage imageStorage;
     private final EventRegistrationService registrations;
+    private final EventRegistrationCounts registrationCounts;
+    private final ProfileReviewCleanup reviewCleanup;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -61,7 +64,7 @@ public class EventService {
         LocalDate today = today();
         Set<Long> shown = shownBannerIds(today);
         List<Event> events = repository.findAllByOrderByIdDesc(PageRequest.of(0, ADMIN_LIST_LIMIT));
-        Map<Long, Long> counts = registrations.counts(events.stream().map(Event::getId).toList());
+        Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> AdminEventResult.from(event, this::urlOf, today, shown.contains(event.getId()),
                         counts.getOrDefault(event.getId(), 0L)))
@@ -117,6 +120,7 @@ public class EventService {
         final EventImages keys = event.images();
         audit(adminId, event, AdminAction.EVENT_DELETED, "이벤트 삭제");
         registrations.deleteAllOf(event.getId());
+        reviewCleanup.deleteForEvent(eventId);
         repository.delete(event);
         keys.allKeys().forEach(images::deleteAfterCommit);
     }
@@ -126,7 +130,7 @@ public class EventService {
         LocalDate today = today();
         List<Event> events = repository.findAllByStatusAndRegistrationTypeIsNullOrderByIdDesc(
                 EventStatus.PUBLISHED, PageRequest.of(0, PUBLIC_LIST_LIMIT));
-        Map<Long, Long> counts = registrations.counts(events.stream().map(Event::getId).toList());
+        Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> PublicEventSummaryResult.from(event, this::urlOf, today,
                         counts.getOrDefault(event.getId(), 0L)))
@@ -139,7 +143,7 @@ public class EventService {
         return repository.findById(eventId)
                 .filter(Event::isPublished)
                 .map(event -> PublicEventResult.from(
-                        event, this::urlOf, today(), clock.instant(), registrations.count(event.getId())))
+                        event, this::urlOf, today(), clock.instant(), registrationCounts.forEvent(event)))
                 .orElseThrow(this::notFound);
     }
 
@@ -162,7 +166,7 @@ public class EventService {
     private void requireEditableRegistrationType(Event event, EventContent content) {
         boolean review = event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW;
         boolean requestsReview = content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW;
-        if ((review || requestsReview) && registrations.count(event.getId()) > 0) {
+        if ((review || requestsReview) && registrationCounts.forEvent(event) > 0) {
             throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.");
         }
     }
@@ -175,7 +179,7 @@ public class EventService {
     private AdminEventResult adminResult(Event event) {
         LocalDate today = today();
         return AdminEventResult.from(event, this::urlOf, today, shownBannerIds(today).contains(event.getId()),
-                registrations.count(event.getId()));
+                registrationCounts.forEvent(event));
     }
 
     private EventImages resolve(long adminId, EventImages current, EventImageUrls urls) {

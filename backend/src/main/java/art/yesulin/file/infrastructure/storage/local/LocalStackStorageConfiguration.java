@@ -150,7 +150,7 @@ public class LocalStackStorageConfiguration {
                         .exposeHeaders("ETag")
                         .build()).build())
                 .build());
-        String resource = "arn:aws:s3:::%s/%s/*".formatted(properties.bucket(), properties.keyPrefix());
+        String resource = "arn:aws:s3:::%s/%s/public/*".formatted(properties.bucket(), properties.keyPrefix());
         String policy = """
                 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":["s3:GetObject"],"Resource":["%s"]}]}
                 """.formatted(resource).strip();

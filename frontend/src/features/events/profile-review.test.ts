@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setupServer } from "msw/node";
+import { http, HttpResponse } from "msw";
+import { profileReviewHandlers } from "@/mocks/profile-review-handlers";
+import {
+  getMyProfileReviewRegistration, MAX_PROFILE_REVIEW_BYTES, PROFILE_REVIEW_NOTICE_VERSION,
+  registerForProfileReview, uploadProfileReviewPdf,
+} from "./profile-review";
+
+const session = vi.hoisted(() => ({ memberId: 10, role: "APPLICANT", status: "ACTIVE" }));
+vi.mock("@/mocks/auth-handlers", () => ({ mockCurrentSession: () => session }));
+vi.mock("@/mocks/member-link-codes", () => ({ realMemberLinkEnabled: false }));
+vi.mock("@/features/monitoring/report-error", () => ({ reportError: vi.fn() }));
+const origin = "https://example.test";
+const server = setupServer();
+const pdf = new File([
+  "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+  "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+  "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources <<>> >>\nendobj\n",
+  "xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n",
+  "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n202\n%%EOF\n",
+], "actor.PDF", { type: "application/pdf" });
+const form = {
+  name: "배우", email: "actor@example.test", phone: "01012345678", privacyAgreed: true, aiReviewAgreed: true,
+  noticeVersion: PROFILE_REVIEW_NOTICE_VERSION,
+};
+const base = "/api/v1/events/7/profile-review-registrations";
+const event = { registrationClosed: false, registrationCount: 0, registrationCapacity: 1, phase: "ONGOING" };
+
+beforeEach(() => {
+  Object.assign(session, { memberId: 10, role: "APPLICANT", status: "ACTIVE" });
+  event.registrationClosed = false;
+  event.registrationCount = 0;
+  event.registrationCapacity = 1;
+  vi.stubGlobal("location", new URL(origin));
+  vi.stubGlobal("window", { location: new URL(origin) });
+  vi.stubGlobal("document", { cookie: "XSRF-TOKEN=csrf" });
+  server.listen({ onUnhandledRequest: "error" });
+  server.use(...profileReviewHandlers((id) => {
+    if ([7, 8].includes(id)) return event;
+    return undefined;
+  }));
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => realFetch(new URL(url, origin), init));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  server.resetHandlers();
+  server.close();
+});
+
+it("회원이 PDF를 확정하고 마감 뒤에도 본인 접수만 확인한다", async () => {
+  await expect(getMyProfileReviewRegistration(7)).resolves.toEqual({ id: null, createdAt: null });
+  const uploadKey = await uploadProfileReviewPdf(7, pdf);
+  const write = { ...form, uploadKey };
+  const receipt = await registerForProfileReview(7, write);
+  expect(Object.keys(receipt).sort()).toEqual(["createdAt", "id"]);
+  await expect(registerForProfileReview(7, write)).rejects.toMatchObject({ code: "EVENT_REGISTRATION_DUPLICATE" });
+  event.registrationClosed = true;
+  await expect(getMyProfileReviewRegistration(7)).resolves.toEqual(receipt);
+  session.memberId++;
+  await expect(getMyProfileReviewRegistration(7)).resolves.toEqual({ id: null, createdAt: null });
+});
+
+it("손상된 PDF를 거절한 뒤 같은 회원이 정상 PDF로 신청할 수 있다", async () => {
+  const broken = new File([
+    "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n",
+    "xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n45\n%%EOF\n",
+  ], "broken.pdf", { type: "application/pdf" });
+  const uploadKey = await uploadProfileReviewPdf(7, broken);
+  await expect(registerForProfileReview(7, { ...form, uploadKey }))
+    .rejects.toMatchObject({ status: 400, code: "EVENT_INVALID_INPUT" });
+  await expect(getMyProfileReviewRegistration(7)).resolves.toEqual({ id: null, createdAt: null });
+  const replacement = await uploadProfileReviewPdf(7, pdf);
+  await expect(registerForProfileReview(7, { ...form, uploadKey: replacement })).resolves.toHaveProperty("id", 1);
+});
+
+it("일반 신청과 점검 신청의 합이 정원에 이르면 업로드 발급과 최종 신청을 모두 막는다", async () => {
+  server.use(http.post("/api/v1/upload-diagnostics", () => new HttpResponse(null, { status: 204 })));
+  event.registrationCapacity = 2;
+  event.registrationCount = 1;
+  const uploadKey = await uploadProfileReviewPdf(7, pdf);
+  session.memberId++;
+  await registerForProfileReview(7, { ...form, uploadKey: await uploadProfileReviewPdf(7, pdf) });
+  session.memberId--;
+  const closed = { status: 409, code: "EVENT_REGISTRATION_CLOSED" };
+  await expect(uploadProfileReviewPdf(7, pdf)).rejects.toMatchObject({ cause: closed });
+  await expect(registerForProfileReview(7, { ...form, uploadKey })).rejects.toMatchObject(closed);
+  await expect(getMyProfileReviewRegistration(7)).resolves.toEqual({ id: null, createdAt: null });
+});
+
+it("다른 신청자와 행사, 동의 누락, 최종 마감을 구분한다", async () => {
+  const write = { ...form, uploadKey: await uploadProfileReviewPdf(7, pdf) };
+  session.memberId++;
+  await expect(registerForProfileReview(7, write)).rejects.toMatchObject({ status: 400 });
+  session.memberId--;
+  await expect(registerForProfileReview(8, write)).rejects.toMatchObject({ status: 400 });
+  await expect(registerForProfileReview(7, { ...write, privacyAgreed: false })).rejects.toMatchObject({ status: 400 });
+  event.registrationClosed = true;
+  await expect(registerForProfileReview(7, write)).rejects.toMatchObject({ status: 409 });
+});
+
+it("비공개 행사와 운영자·인증 대기 회원을 차단한다", async () => {
+  await expect(getMyProfileReviewRegistration(9)).rejects.toMatchObject({ status: 404 });
+  session.role = "ADMIN";
+  await expect(getMyProfileReviewRegistration(7)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+  Object.assign(session, { role: "PRODUCER", status: "PENDING" });
+  await expect(getMyProfileReviewRegistration(7)).rejects.toMatchObject({ code: "AUTH_INACTIVE_MEMBER" });
+});
+
+it("재시도는 새 키로 전송하고 쓰기 요청에만 CSRF 헤더를 붙인다", async () => {
+  const puts: string[] = [];
+  const diagnostic = Promise.withResolvers<string>();
+  server.use(http.post("/api/v1/upload-diagnostics", async ({ request }) => {
+    diagnostic.resolve(await request.text());
+    return new HttpResponse(null, { status: 204 });
+  }));
+  server.use(http.put("/mock-storage/event-profile-reviews/:key", ({ request, params }) => {
+    expect(request.headers.get("If-None-Match")).toBe("*");
+    expect(request.headers.has("X-CSRF-Token")).toBe(false);
+    puts.push(String(params.key));
+    if (puts.length === 1) return new HttpResponse(null, { status: 412 });
+    return new HttpResponse(null, { status: 200 });
+  }));
+  const uploadKey = await uploadProfileReviewPdf(7, pdf);
+  expect(new Set(puts).size).toBe(2);
+  expect(uploadKey).toBe(puts[1]);
+  const payload = await diagnostic.promise;
+  expect(JSON.parse(payload)).toMatchObject({ uploadFlow: "EVENT_PROFILE_PDF", result: "RETRY_SUCCEEDED" });
+  for (const secret of [...puts, pdf.name, form.email, form.phone, "%PDF", "mock-storage"]) {
+    expect(payload).not.toContain(secret);
+  }
+  server.use(http.post(base, ({ request }) => {
+    expect(request.headers.get("X-CSRF-Token")).toBe("csrf");
+    return HttpResponse.json({ id: 1 }, { status: 201 });
+  }));
+  await expect(registerForProfileReview(7, { ...form, uploadKey })).rejects.toThrow("신청 결과");
+});
+
+it("빈 문서, 다른 형식과 용량 초과는 읽기 전에 거절한다", async () => {
+  for (const file of [new File([], "empty.pdf"), new File(["a"], "wrong.docx"),
+    new File([new Uint8Array(MAX_PROFILE_REVIEW_BYTES + 1)], "large.pdf")]) {
+    await expect(uploadProfileReviewPdf(7, file)).rejects.toThrow("25MB");
+  }
+});
+
+it("PDF 전송 실패에는 PDF 안내와 오류 ID를 표시한다", async () => {
+  server.use(http.post("/api/v1/upload-diagnostics", () => new HttpResponse(null, { status: 204 })),
+    http.put("/mock-storage/event-profile-reviews/:key", () => new HttpResponse(null, { status: 403 })));
+  await expect(uploadProfileReviewPdf(7, pdf)).rejects.toThrow(/PDF 전송.*오류 ID/);
+});
+
+it("요청 형식과 실제 업로드 파일 오류를 구분한다", async () => {
+  for (const body of [null, { originalFilename: "actor.pdf", contentType: "application/pdf", size: 0 }]) {
+    const response = await fetch(base + "/pdf-uploads", { method: "POST", body: JSON.stringify(body) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_REQUEST" });
+  }
+  await expect(registerForProfileReview(7, { ...form, name: " ", uploadKey: "key" }))
+    .rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  for (const offset of [0, 99999]) {
+    const file = new File(["%PDF-1.7\n1 0 obj\nstartxref\n" + offset + "\n%%EOF\n"], "invalid.pdf");
+    const uploadKey = await uploadProfileReviewPdf(7, file);
+    await expect(registerForProfileReview(7, { ...form, uploadKey })).rejects.toMatchObject({ code: "EVENT_INVALID_INPUT" });
+  }
+});

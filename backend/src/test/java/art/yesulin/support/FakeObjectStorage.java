@@ -43,6 +43,17 @@ public class FakeObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public PresignedUpload createUploadIfAbsent(String objectKey, String contentType, long size) {
+        PresignedUpload target = createUploadIfAbsent(objectKey, contentType);
+        return new PresignedUpload(target.url(), target.method(), Instant.now().plusSeconds(600), target.headers());
+    }
+
+    @Override
+    public Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        return readPrefix(key, expected, Math.toIntExact(expected.size()), timeout);
+    }
+
+    @Override
     public void put(String objectKey, ObjectUpload upload) {
         try {
             byte[] bytes = upload.content().readNBytes(Math.toIntExact(upload.size()));

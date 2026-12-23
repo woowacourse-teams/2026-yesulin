@@ -3,12 +3,14 @@ package art.yesulin.file.infrastructure.storage.s3;
 import art.yesulin.file.application.storage.ObjectStorage;
 import art.yesulin.file.application.storage.ObjectUpload;
 import art.yesulin.file.application.storage.PresignedUpload;
+import art.yesulin.file.application.storage.StorageReadException;
 import art.yesulin.file.application.storage.StoredObjectContent;
 import art.yesulin.file.application.storage.StoredObjectMetadata;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
@@ -72,6 +74,12 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     @Override
     public PresignedUpload createUploadIfAbsent(String objectKey, String contentType) {
         PutObjectRequest request = uploadRequest(objectKey, contentType).ifNoneMatch("*").build();
+        return presign(request, Map.of("Content-Type", contentType, "If-None-Match", request.ifNoneMatch()));
+    }
+
+    @Override
+    public PresignedUpload createUploadIfAbsent(String objectKey, String contentType, long size) {
+        PutObjectRequest request = uploadRequest(objectKey, contentType).contentLength(size).ifNoneMatch("*").build();
         return presign(request, Map.of("Content-Type", contentType, "If-None-Match", request.ifNoneMatch()));
     }
 
@@ -169,6 +177,17 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
                 .getObjectRequest(request)
                 .build();
         return presigner.presignGetObject(presignRequest).url().toString();
+    }
+
+    @Override
+    public Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        try {
+            return readPrefix(key, expected, Math.toIntExact(expected.size()), timeout);
+        } catch (S3Exception exception) {
+            throw new StorageReadException(exception.statusCode(), exception);
+        } catch (SdkException exception) {
+            throw new StorageReadException(0, exception);
+        }
     }
 
     @Override

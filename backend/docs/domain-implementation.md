@@ -265,7 +265,9 @@
 - `V20261223143500`은 점검 글의 기존 신청을 보존하고 공개 상태를 숨김으로 바꾼다. DB 제약으로 점검 글의 공개와 일반 접수 활성화를 모두 막는다.
   구버전 서버에서 해당 변경을 강제하면 제약 위반으로 실패한다. 점검 접수를 정식으로 열기 전에 이 제약과 공개 조회 조건을 함께 변경해야 한다.
 
-- Event 행이 총정원·수동 마감을 소유하고 실제 신청 수는 EventRegistration에서 집계한다. 목록은 이벤트 ID별 집계 쿼리 한 번을 사용한다.
+- Event 행이 총정원과 수동 마감을 소유한다. `EventRegistrationCounts`는 일반 신청을 `EventRegistration`에서
+  집계하며 점검 행사에는 `ProfileReviewRegistration` 건수를 더한다. 관리 화면과 정원 검사에 같은 기준을 적용한다.
+  목록은 일반 신청을 행사 ID별로 한 번에 조회하고 점검 행사가 있으면 해당 ID의 점검 신청만 추가로 일괄 조회한다.
 - 접수·이벤트 변경/마감·삭제·신청 삭제·입금 변경은 같은 Event 행을 PESSIMISTIC_WRITE로 잠근다. 정원 검사와 접수는
   READ_COMMITTED 트랜잭션에서 잠금 후 최신 신청 수를 읽고 저장한다. MySQL REPEATABLE READ의 이전 스냅샷을 피한다.
 - 최종 신청의 선택적 `requestId`는 `event_registrations.idempotency_key`에 소문자 UUID로 함께 저장한다.
