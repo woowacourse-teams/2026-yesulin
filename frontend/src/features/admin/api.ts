@@ -1,4 +1,4 @@
-import type { EventPaymentStatus } from "@/features/events/types";
+import { registrationTypeOf, type EventPaymentStatus } from "@/features/events/types";
 import { withCsrfHeaders } from "../csrf";
 import { safeUpload } from "../files/safe-upload";
 import { reportUploadDiagnostic } from "../files/upload-diagnostics";
@@ -607,13 +607,23 @@ export function fetchAdminEvent(eventId: number): Promise<AdminEvent> {
   return getJson(`/events/${eventId}`, "이벤트를 불러오지 못했습니다.");
 }
 
+async function saveEvent(path: string, method: "POST" | "PUT", write: AdminEventWrite, failure: string) {
+  if (write.registrationType === "PROFILE_REVIEW") path += "/profile-review";
+  const payload = { ...write, registrationEnabled: write.registrationType === "GENERAL" };
+  const saved = await sendJson(path, method, payload, failure) as AdminEvent;
+  if (!saved || registrationTypeOf(saved) !== write.registrationType || saved.registrationEnabled !== payload.registrationEnabled) {
+    throw new Error("저장한 신청 방식을 확인할 수 없어요. 이벤트 목록에서 저장 결과를 확인해 주세요.");
+  }
+  return saved;
+}
+
 /** 새 이벤트는 검토 전으로 만들어지고, 공개해야 이벤트 화면과 메인 배너에 보인다. */
 export async function createEvent(write: AdminEventWrite): Promise<AdminEvent> {
-  return await sendJson("/events", "POST", write, "이벤트를 만들지 못했습니다.") as AdminEvent;
+  return saveEvent("/events", "POST", write, "이벤트를 만들지 못했습니다.");
 }
 
 export async function updateEvent(eventId: number, write: AdminEventWrite): Promise<AdminEvent> {
-  return await sendJson(`/events/${eventId}`, "PUT", write, "이벤트를 저장하지 못했습니다.") as AdminEvent;
+  return saveEvent(`/events/${eventId}`, "PUT", write, "이벤트를 저장하지 못했습니다.");
 }
 
 export async function changeEventStatus(eventId: number, status: AdminEventStatus): Promise<AdminEvent> {

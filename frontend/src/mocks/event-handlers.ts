@@ -114,10 +114,14 @@ function phaseOf(event: AdminEvent, today: string): EventPhase {
 
 const MAX_BANNERS = 5;
 
+function isPublic(event: AdminEvent) {
+  return event.status === "PUBLISHED" && event.registrationType !== "PROFILE_REVIEW";
+}
+
 /** 서버처럼 공개 중·배너 켬·노출 종료일 전인 후보를 순서대로 줄 세워 앞의 5개만 메인에 보인다. */
 function shownBanners(today: string): readonly AdminEvent[] {
   return events
-    .filter((event) => event.status === "PUBLISHED" && event.banner.enabled && (!event.banner.endsOn || today <= event.banner.endsOn))
+    .filter((event) => isPublic(event) && event.banner.enabled && (!event.banner.endsOn || today <= event.banner.endsOn))
     .sort((left, right) => left.banner.order - right.banner.order || right.id - left.id)
     .slice(0, MAX_BANNERS);
 }
@@ -269,9 +273,9 @@ function toBanner(event: AdminEvent): EventBanner {
 
 function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null {
   if (!["EXTERNAL", "GENERAL", "PROFILE_REVIEW"].includes(write.registrationType)) return "신청 방식을 확인해 주세요.";
-  if (write.registrationType === "PROFILE_REVIEW" && event) {
+  if (event && (write.registrationType === "PROFILE_REVIEW" || event.registrationType === "PROFILE_REVIEW")) {
     if (event.status === "PUBLISHED") return "AI 프로필 점검 리포트는 아직 공개할 수 없습니다.";
-    if (countOf(event.id)) return "기존 신청자가 있는 이벤트는 AI 프로필 점검으로 변경할 수 없습니다.";
+    if (countOf(event.id)) return "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.";
   }
   if (!write.title?.trim() || !write.body?.trim()) return "제목과 본문은 필수입니다.";
   if ((write.body?.length ?? 0) > EVENT_BODY_MAX_LENGTH || (write.detailBody?.length ?? 0) > EVENT_BODY_MAX_LENGTH) {
@@ -307,14 +311,15 @@ function apply(target: Mutable<AdminEvent>, write: AdminEventWrite) {
   target.registrationType = write.registrationType;
   target.registrationEnabled = write.registrationEnabled;
   target.registrationCapacity = write.registrationCapacity ?? null;
-  target.registrationNotice = target.registrationEnabled ? write.registrationNotice?.trim() || null : null;
+  target.registrationNotice = write.registrationNotice?.trim() || null;
   target.registrationConfirmationEnabled = target.registrationEnabled && Boolean(write.registrationConfirmationEnabled);
   target.registrationConfirmationMessage = target.registrationConfirmationEnabled ? write.registrationConfirmationMessage?.trim().replace(/\r\n?/g, "\n") || null : null;
   target.registrationBankAccount = target.registrationConfirmationEnabled && write.registrationBankAccount ? {
     bankName: write.registrationBankAccount.bankName.trim(), accountNumber: write.registrationBankAccount.accountNumber.trim(), accountHolder: write.registrationBankAccount.accountHolder.trim(),
   } : null;
   target.businessCardClosesAt = target.registrationEnabled ? write.businessCardClosesAt || null : null;
-  target.applyLabel = target.applyUrl || target.registrationEnabled ? write.applyLabel?.trim() || null : null;
+  target.applyLabel = write.applyLabel?.trim() || null;
+  if (!target.applyUrl && write.registrationType === "EXTERNAL") target.applyLabel = null;
   target.coverImageUrl = write.coverImageUrl || null;
   target.banner = {
     enabled: Boolean(write.banner?.enabled),
@@ -327,7 +332,50 @@ function apply(target: Mutable<AdminEvent>, write: AdminEventWrite) {
   target.updatedAt = new Date().toISOString();
 }
 
-const published = () => events.filter((event) => event.status === "PUBLISHED").map(refreshed);
+const published = () => events.filter(isPublic).map(refreshed);
+
+function createDraft(write: AdminEventWrite) {
+  const created: Mutable<AdminEvent> = {
+    ...events[0], id: nextEventId++, status: "PENDING", registrationClosed: false, createdAt: new Date().toISOString(),
+  };
+  apply(created, write);
+  events.push(created);
+  return HttpResponse.json(refreshed(created), { status: 201 });
+}
+
+function checkWriteRoute(input: AdminEventWrite, review: boolean, event?: AdminEvent) {
+  if ((input.registrationType === "PROFILE_REVIEW") !== review) {
+    return apiError(400, "EVENT_INVALID_INPUT", "신청 방식에 맞는 저장 경로를 사용해 주세요.");
+  }
+  if (!input.registrationType && event?.registrationType === "PROFILE_REVIEW") {
+    return apiError(400, "EVENT_INVALID_INPUT", "AI 프로필 점검 리포트를 수정하려면 신청 방식을 지정해 주세요.");
+  }
+}
+
+async function saveDraft(request: Request, review: boolean, eventId?: number) {
+  if (realEventsEnabled) return passthrough();
+  await delay(150);
+  const rejected = rejectNonAdmin();
+  if (rejected) return rejected;
+  const input = await request.json().catch(() => null) as AdminEventWrite | null;
+  if (typeof input?.registrationEnabled !== "boolean" || typeof input.registrationConfirmationEnabled !== "boolean") {
+    return apiError(400, "INVALID_REQUEST", "이벤트 입력을 확인해 주세요.");
+  }
+  const event = events.find((candidate) => candidate.id === eventId);
+  if (eventId !== undefined && !event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
+  return applyDraft(input, review, event);
+}
+
+function applyDraft(input: AdminEventWrite, review: boolean, event?: Mutable<AdminEvent>) {
+  const wrongRoute = checkWriteRoute(input, review, event);
+  if (wrongRoute) return wrongRoute;
+  const write = cleanRegistrationWrite(input);
+  const invalid = invalidWrite(write, event);
+  if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
+  if (!event) return createDraft(write);
+  apply(event, write);
+  return HttpResponse.json(refreshed(event));
+}
 
 export const eventHandlers = [
   http.get("/api/v1/public/events", async () => {
@@ -571,25 +619,8 @@ export const eventHandlers = [
     return HttpResponse.json({ events: [...events].sort((left, right) => right.id - left.id).map(refreshed) });
   }),
 
-  http.post("/api/v1/admin/events", async ({ request }) => {
-    if (realEventsEnabled) return passthrough();
-    await delay(150);
-    const rejected = rejectNonAdmin();
-    if (rejected) return rejected;
-    const write = cleanRegistrationWrite(await request.json() as AdminEventWrite);
-    const invalid = invalidWrite(write);
-    if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
-    const timestamp = new Date().toISOString();
-    const created: Mutable<AdminEvent> = {
-      ...events[0],
-      id: nextEventId++,
-      status: "PENDING",
-      createdAt: timestamp,
-    };
-    apply(created, write);
-    events.push(created);
-    return HttpResponse.json(refreshed(created), { status: 201 });
-  }),
+  http.post("/api/v1/admin/events", ({ request }) => saveDraft(request, false)),
+  http.post("/api/v1/admin/events/profile-review", ({ request }) => saveDraft(request, true)),
 
   http.get("/api/v1/admin/events/:eventId", async ({ params }) => {
     if (realEventsEnabled) return passthrough();
@@ -599,23 +630,10 @@ export const eventHandlers = [
     return event ? HttpResponse.json(refreshed(event)) : apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
   }),
 
-  http.put("/api/v1/admin/events/:eventId", async ({ params, request }) => {
-    if (realEventsEnabled) return passthrough();
-    await delay(150);
-    const rejected = rejectNonAdmin();
-    if (rejected) return rejected;
-    const event = events.find((candidate) => candidate.id === Number(params.eventId));
-    if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    const input = await request.json() as AdminEventWrite;
-    if (!input.registrationType && event.registrationType === "PROFILE_REVIEW") {
-      return apiError(400, "EVENT_INVALID_INPUT", "AI 프로필 점검 리포트를 수정하려면 신청 방식을 지정해 주세요.");
-    }
-    const write = cleanRegistrationWrite(input);
-    const invalid = invalidWrite(write, event);
-    if (invalid) return apiError(400, "EVENT_INVALID_INPUT", invalid);
-    apply(event, write);
-    return HttpResponse.json(refreshed(event));
-  }),
+  http.put("/api/v1/admin/events/:eventId", ({ params, request }) =>
+    saveDraft(request, false, Number(params.eventId))),
+  http.put("/api/v1/admin/events/:eventId/profile-review", ({ params, request }) =>
+    saveDraft(request, true, Number(params.eventId))),
 
   http.delete("/api/v1/admin/events/:eventId", async ({ params }) => {
     if (realEventsEnabled) return passthrough();

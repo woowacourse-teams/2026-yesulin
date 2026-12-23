@@ -12,6 +12,13 @@ public enum EventRegistrationType {
         return EXTERNAL;
     }
 
+    EventRegistrationType draftType() {
+        if (this == PROFILE_REVIEW) {
+            return this;
+        }
+        return null;
+    }
+
     public boolean usesForm() {
         return this != EXTERNAL;
     }

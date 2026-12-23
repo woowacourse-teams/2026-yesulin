@@ -117,13 +117,18 @@ class EventServiceTest {
         long id = eventService.create(ADMIN_ID, review(), null, null).id();
         AdminEventResult stored = eventService.findForAdmin(id);
         assertEquals(EventRegistrationType.PROFILE_REVIEW, stored.registrationType());
-        assertTrue(stored.registrationEnabled());
+        assertFalse(stored.registrationEnabled());
+        assertEquals("안내", stored.registrationNotice());
+        assertEquals(5, stored.registrationCapacity());
         assertNull(stored.applyUrl());
         assertNull(stored.businessCardClosesAt());
         assertFalse(stored.registrationConfirmationEnabled());
         assertNull(stored.registrationBankAccount());
         assertThrows(BusinessException.class, () -> eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED));
-        assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, content("예전 요청"), null, null));
+        BusinessException failure = assertThrows(BusinessException.class,
+                () -> eventService.update(ADMIN_ID, id, content("예전 요청"), null, null));
+        assertEquals(EventErrorCode.INVALID_INPUT, failure.getErrorCode());
+        assertEquals(EventRegistrationType.PROFILE_REVIEW, eventService.findForAdmin(id).registrationType());
         assertNotFound(id);
     }
 
@@ -133,6 +138,36 @@ class EventServiceTest {
         eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
         assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, review(), null, null));
         assertEquals("기존 글", eventService.findPublic(id).title());
+    }
+
+    @Test
+    void usesTheLastLegacySettingForBothDirectionsAfterRollback() {
+        EventContent general = new EventContent("기존 행사", null, "본문", null, null, null, null, true, null);
+        long id = eventService.create(ADMIN_ID, general, null, null).id();
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
+        jdbc.update("update events set registration_enabled = false where id = ?", id);
+        PublicEventResult external = eventService.findPublic(id);
+        assertEquals(EventRegistrationType.EXTERNAL, external.registrationType());
+        assertFalse(external.registrationOpen());
+        assertFalse(external.businessCardOpen());
+
+        eventService.update(ADMIN_ID, id, content("외부 행사"), null, null);
+        jdbc.update("update events set registration_enabled = true where id = ?", id);
+        PublicEventResult reopened = eventService.findPublic(id);
+        assertEquals(EventRegistrationType.GENERAL, reopened.registrationType());
+        assertTrue(reopened.registrationOpen());
+        assertTrue(reopened.businessCardOpen());
+    }
+
+    @Test
+    void explicitlyLeavingReviewModeRestoresTheNormalPublicationFlow() {
+        long id = eventService.create(ADMIN_ID, review(), null, null).id();
+        EventContent general = new EventContent("일반 행사", null, "소개", null, null, null, null, false,
+                "안내", null, null, false, null, null, null, EventRegistrationType.GENERAL);
+        eventService.update(ADMIN_ID, id, general, null, null);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
+        assertTrue(eventService.findPublic(id).registrationOpen());
+        assertEquals(id, eventService.findPublished().getFirst().id());
     }
 
     private static EventContent review() {

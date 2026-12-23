@@ -17,7 +17,7 @@ public interface EventRepository extends JpaRepository<Event, Long> {
 
     List<Event> findAllByOrderByIdDesc(Pageable pageable);
 
-    List<Event> findAllByStatusOrderByIdDesc(EventStatus status, Pageable pageable);
+    List<Event> findAllByStatusAndRegistrationTypeIsNullOrderByIdDesc(EventStatus status, Pageable pageable);
 
     List<Event> findAllByStatusAndBannerEnabledTrue(EventStatus status);
 }

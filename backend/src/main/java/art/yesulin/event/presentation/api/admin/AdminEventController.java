@@ -58,7 +58,17 @@ public class AdminEventController {
             @Valid @RequestBody WriteEventRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(eventService.create(
-                principal.memberId(), request.toContent(), request.toBannerSetting(), request.toImageUrls()
+                principal.memberId(), request.toStandardContent(), request.toBannerSetting(), request.toImageUrls()
+        ));
+    }
+
+    @PostMapping("/profile-review")
+    public ResponseEntity<AdminEventResult> createProfileReview(
+            @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
+            @Valid @RequestBody WriteEventRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(eventService.create(
+                principal.memberId(), request.toProfileReviewContent(), request.toBannerSetting(), request.toImageUrls()
         ));
     }
 
@@ -77,7 +87,20 @@ public class AdminEventController {
             @Valid @RequestBody WriteEventRequest request
     ) {
         return ResponseEntity.ok(eventService.update(
-                principal.memberId(), eventId, request.toContent(), request.toBannerSetting(), request.toImageUrls()
+                principal.memberId(), eventId, request.toStandardContent(),
+                request.toBannerSetting(), request.toImageUrls()
+        ));
+    }
+
+    @PutMapping("/{eventId}/profile-review")
+    public ResponseEntity<AdminEventResult> updateProfileReview(
+            @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
+            @PathVariable long eventId,
+            @Valid @RequestBody WriteEventRequest request
+    ) {
+        return ResponseEntity.ok(eventService.update(
+                principal.memberId(), eventId, request.toProfileReviewContent(),
+                request.toBannerSetting(), request.toImageUrls()
         ));
     }
 

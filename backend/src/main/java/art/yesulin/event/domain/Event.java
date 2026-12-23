@@ -155,6 +155,7 @@ public class Event {
     /** 내용·배너 설정·이미지를 통째로 바꾼다. 비운 항목은 지운다. 규칙에 맞지 않으면 아무것도 바꾸지 않는다. */
     public void write(EventContent content, EventBannerSetting banner, EventImages images, Instant now) {
         EventImages keys = images == null ? EventImages.none() : images;
+        requirePublishable(getRegistrationType(), status);
         EventContent normalized = normalizeContent(content);
         requirePublishable(normalized.registrationType(), status);
         final EventBannerSetting setting = normalize(banner == null ? EventBannerSetting.disabled() : banner, keys);
@@ -168,8 +169,8 @@ public class Event {
         this.endsOn = normalized.endsOn();
         this.applyUrl = normalized.applyUrl();
         this.applyLabel = normalized.applyLabel();
-        this.registrationType = normalized.registrationType();
-        this.registrationEnabled = registrationType.usesForm();
+        this.registrationType = normalized.registrationType().draftType();
+        this.registrationEnabled = normalized.registrationType() == EventRegistrationType.GENERAL;
         this.registrationCapacity = normalized.registrationCapacity();
         this.registrationNotice = normalized.registrationNotice();
         this.registrationConfirmationEnabled = normalized.registrationConfirmationEnabled();
@@ -202,10 +203,10 @@ public class Event {
     }
 
     public EventRegistrationType getRegistrationType() {
-        if (registrationType == null) {
-            return EventRegistrationType.fromLegacy(registrationEnabled);
+        if (registrationType == EventRegistrationType.PROFILE_REVIEW) {
+            return registrationType;
         }
-        return registrationType;
+        return EventRegistrationType.fromLegacy(registrationEnabled);
     }
 
     private void requirePublishable(EventRegistrationType type, EventStatus next) {
@@ -215,7 +216,7 @@ public class Event {
     }
 
     public boolean isPublished() {
-        return status == EventStatus.PUBLISHED;
+        return status == EventStatus.PUBLISHED && registrationType != EventRegistrationType.PROFILE_REVIEW;
     }
 
     /** 공개한 글이고 배너를 켰으며 노출 종료일이 지나지 않았으면 메인 배너 후보다. 메인에는 후보 중 순서대로 몇 개만 보인다. */
@@ -319,7 +320,7 @@ public class Event {
                 content.endsOn(),
                 applyUrl,
                 hasButton ? optional(content.applyLabel(), MAX_APPLY_LABEL_LENGTH, "신청 버튼 문구") : null,
-                registration,
+                type == EventRegistrationType.GENERAL,
                 notice,
                 optional(normalizeLines(content.detailBody()), MAX_BODY_LENGTH, "상세 설명"),
                 cardDeadline(content, type),

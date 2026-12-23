@@ -626,7 +626,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 이미 연결된 공고는 그대로 둔다. 이후 가져오는 공고는 기획사 자동 연결과 함께 묶음 규칙으로 공연사가 없는 공고에 공연사를 연결한다.
 `admin_audit_logs`에 `AUDITION_POST_COMPANY_AUTHOR_LINKED`·`AUDITION_POST_COMPANY_AUTHOR_UNLINKED`로 남긴다.
 
-## 이벤트 — 17개
+## 이벤트 — 19개
 
 운영자가 쓰는 이벤트 글(`Event`)과 메인 상단 이벤트 배너다. 공개 API는 로그인 없이, 운영 API는 `ADMIN`만 호출한다. `eventId`는 숫자 ID다.
 
@@ -637,9 +637,11 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | GET | `/api/v1/public/events/banners` | 공개 | 없음 | `200 EventBannersResponse(banners: EventBannerResult[])` |
 | POST | `/api/v1/admin/event-images/uploads` | Admin | `PrepareEventImageUploadRequest(contentType, size)` | `201 EventImageUploadResult(url, method, headers, expiresAt, imageUrl)` |
 | GET | `/api/v1/admin/events` | Admin | 없음 | `200 AdminEventsResponse(events)` |
-| POST | `/api/v1/admin/events` | Admin | `WriteEventRequest` | `201 AdminEventResult` |
+| POST | `/api/v1/admin/events` | Admin | 일반·외부 `WriteEventRequest` | `201 AdminEventResult` |
+| POST | `/api/v1/admin/events/profile-review` | Admin | 점검 `WriteEventRequest` | `201 AdminEventResult` |
 | GET | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `200 AdminEventResult` |
-| PUT | `/api/v1/admin/events/{eventId}` | Admin | `WriteEventRequest` | `200 AdminEventResult` |
+| PUT | `/api/v1/admin/events/{eventId}` | Admin | 일반·외부 `WriteEventRequest` | `200 AdminEventResult` |
+| PUT | `/api/v1/admin/events/{eventId}/profile-review` | Admin | 점검 `WriteEventRequest` | `200 AdminEventResult` |
 | PATCH | `/api/v1/admin/events/{eventId}/status` | Admin | `ChangeEventStatusRequest(status: PUBLISHED/HIDDEN)` | `200 AdminEventResult` |
 | DELETE | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `204` |
 | POST | `/api/v1/public/events/{eventId}/registrations/photo-uploads` | 공개 | `PreparePhotoUploadRequest(contentType, size)` | `201 EventRegistrationPhotoUploadResult(url, method, headers, expiresAt, uploadKey)` |
@@ -656,12 +658,16 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | --- | --- | --- |
 | `EXTERNAL` | false | 외부 링크를 열고, 주소를 비우면 신청 버튼을 숨긴다. |
 | `GENERAL` | true | 기존 비회원 참가 신청서와 선택형 무료 명함을 사용한다. |
-| `PROFILE_REVIEW` | true | 점검용 초안을 저장한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
+| `PROFILE_REVIEW` | false | 점검용 초안을 저장한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
 
-명시한 유형이 `registrationEnabled`보다 우선한다. 유형이 없는 기존 글과 요청은 이 값이 true면 `GENERAL`, false면
-`EXTERNAL`로 해석한다. 기존 점검 글 수정 시에는 유형이 필수다. 공개 중이거나 신청이 남은 글은 점검 유형으로
-바꿀 수 없다. 점검 유형은 현재 공개·모집 상태 전환을 지원하지 않는다. 위반 시 `400 EVENT_INVALID_INPUT`이다.
-점검 유형의 `registrationStatus`는 `DISABLED`이고 공개 신청·사진 업로드 API로 접수되지 않는다.
+요청의 명시적 유형이 `registrationEnabled`보다 우선한다. 유형이 없는 기존 요청은 이 값이 true면 `GENERAL`, false면 `EXTERNAL`로 해석한다.
+점검 저장은 `/profile-review`가 붙은 두 경로에서만 가능하며 요청에 `registrationType=PROFILE_REVIEW`가 필요하다.
+점검 초안을 일반·외부로 전환할 때는 일반 수정 경로에 새 유형을 명시한다. 경로와 유형이 맞지 않거나 점검 글을 수정하면서 유형을 생략하면
+`400 EVENT_INVALID_INPUT`이다. 두 불리언 `registrationEnabled`와 `registrationConfirmationEnabled` 자체가 빠지면 `400 INVALID_REQUEST`다.
+
+공개 중이거나 신청이 남은 글은 점검으로 바꿀 수 없다. 이미 점검 유형인 글이 공개 상태로 남아 있으면 숨긴 뒤 편집할 수 있다.
+점검 글에 기존 신청이 남아 있으면 신청 내역 조회와 숨기기를 유지하고 글 설정 변경은 거절한다.
+점검 글은 공개·모집 전환을 막으며 `registrationStatus`는 `DISABLED`다. 공개 목록·배너에서 제외하고 공개 상세·신청·사진 준비는 `404 EVENT_NOT_FOUND`다.
 
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),
 `registrationCapacity`(관계자·배우(일반 참가자 포함) 합산 총정원, null은 무제한, 1명 이상의 정수),
@@ -685,7 +691,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 없는 글은 `404 EVENT_NOT_FOUND`다. 생성·수정·상태 변경·삭제는 `admin_audit_logs`에 `EVENT_CREATED`·`EVENT_EDITED`·
 `EVENT_STATUS_CHANGED`·`EVENT_DELETED`로 남기며 글 원문은 담지 않는다.
 
-공개 목록·상세는 `PUBLISHED`인 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
+공개 목록·상세는 점검 유형을 제외한 `PUBLISHED` 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
 `id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`을 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
 `registrationType`, `registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
 `businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationType`, `registrationEnabled`,

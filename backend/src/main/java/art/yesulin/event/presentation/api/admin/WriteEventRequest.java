@@ -5,8 +5,10 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
+import art.yesulin.event.domain.EventErrorCode;
 import art.yesulin.event.domain.EventImages;
 import art.yesulin.event.domain.EventRegistrationType;
+import art.yesulin.global.exception.BusinessException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -50,7 +52,21 @@ public record WriteEventRequest(
 
     private static final int MAX_IMAGE_URL_LENGTH = 1000;
 
-    public EventContent toContent() {
+    EventContent toStandardContent() {
+        if (registrationType == EventRegistrationType.PROFILE_REVIEW) {
+            throw new BusinessException(EventErrorCode.INVALID_INPUT, "프로필 점검 전용 저장 경로를 사용해 주세요.");
+        }
+        return toContent();
+    }
+
+    EventContent toProfileReviewContent() {
+        if (registrationType != EventRegistrationType.PROFILE_REVIEW) {
+            throw new BusinessException(EventErrorCode.INVALID_INPUT, "AI 프로필 점검 신청 방식을 지정해 주세요.");
+        }
+        return toContent();
+    }
+
+    private EventContent toContent() {
         return new EventContent(
                 title, summary, body, startsOn, endsOn, applyUrl, applyLabel,
                 registrationEnabled, registrationNotice, detailBody, businessCardClosesAt,

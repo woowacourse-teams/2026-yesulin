@@ -110,7 +110,7 @@ describe("신청 유형 분리", () => {
       registrationBankName: "은행", businessCardClosesAt: "잘못된 시각", applyUrl: "잘못된 링크" };
     expect(eventDraftProblem(draft)).toBeNull();
     expect(writeOfEvent(draft)).toMatchObject({
-      registrationType: "PROFILE_REVIEW", registrationEnabled: true, registrationCapacity: 3, registrationNotice: "안내",
+      registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationCapacity: 3, registrationNotice: "안내",
       applyUrl: null, registrationConfirmationEnabled: false, registrationConfirmationMessage: null,
       registrationBankAccount: null, businessCardClosesAt: null,
     });

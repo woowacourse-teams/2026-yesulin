@@ -37,6 +37,7 @@ export function AdminEventForm({ initial, reviewRestriction, publishAction, subm
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     const problem = eventDraftProblem(draft);
     if (problem) {
       setError(problem);
@@ -65,8 +66,8 @@ export function AdminEventForm({ initial, reviewRestriction, publishAction, subm
     onBusyChange: (busyNow: boolean) => setUploading((count) => count + (busyNow ? 1 : -1)),
   });
 
-  return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-4 rounded-card border border-brand-line bg-card p-4 sm:p-5">
+  const fields = (
+    <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4 rounded-card border border-brand-line bg-card p-4 sm:p-5">
       {publishAction && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-4">
         <h3 className="font-semibold">공개 설정</h3>
         {review && <span className="text-sm font-semibold text-muted-strong">AI 프로필 점검 리포트 · 공개 준비 중</span>}
@@ -217,8 +218,9 @@ export function AdminEventForm({ initial, reviewRestriction, publishAction, subm
           {saving ? "저장하는 중…" : uploading > 0 ? "이미지 올리는 중…" : submitLabel}
         </AdminActionButton>
       </div>
-    </form>
+    </fieldset>
   );
+  return <form onSubmit={(event) => void submit(event)} noValidate aria-busy={saving}>{fields}</form>;
 }
 
 function moveDetailImage(urls: readonly string[], index: number, direction: -1 | 1): readonly string[] {

@@ -106,7 +106,6 @@ export function draftOfEvent(event: AdminEvent): EventDraft {
 
 export function writeOfEvent(draft: EventDraft): AdminEventWrite {
   const order = Number.parseInt(draft.bannerOrder, 10);
-  const registrationEnabled = draft.registrationType !== "EXTERNAL";
   const general = draft.registrationType === "GENERAL";
   const confirmation = general && draft.registrationConfirmationEnabled;
   const write: AdminEventWrite = {
@@ -120,7 +119,7 @@ export function writeOfEvent(draft: EventDraft): AdminEventWrite {
     applyUrl: blankToNull(draft.applyUrl),
     registrationType: draft.registrationType,
     applyLabel: blankToNull(draft.applyLabel),
-    registrationEnabled,
+    registrationEnabled: general,
     registrationCapacity: draft.registrationCapacity.trim() ? Number(draft.registrationCapacity) : null,
     registrationNotice: blankToNull(draft.registrationNotice),
     registrationConfirmationEnabled: confirmation,
@@ -142,7 +141,7 @@ export function writeOfEvent(draft: EventDraft): AdminEventWrite {
 
 export function cleanRegistrationWrite(write: AdminEventWrite): AdminEventWrite {
   const registrationType = registrationTypeOf(write);
-  const result = { ...write, registrationType, registrationEnabled: registrationType !== "EXTERNAL" };
+  const result = { ...write, registrationType, registrationEnabled: registrationType === "GENERAL" };
   if (registrationType === "PROFILE_REVIEW") result.applyUrl = null;
   if (registrationType === "EXTERNAL") result.registrationNotice = null;
   if (registrationType !== "GENERAL") {

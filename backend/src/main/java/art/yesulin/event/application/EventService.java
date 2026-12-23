@@ -87,10 +87,7 @@ public class EventService {
             long adminId, long eventId, EventContent content, EventBannerSetting banner, EventImageUrls urls
     ) {
         Event event = findForUpdate(eventId);
-        if (content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW
-                && registrations.count(eventId) > 0) {
-            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있는 이벤트는 AI 프로필 점검으로 변경할 수 없습니다.");
-        }
+        requireEditableRegistrationType(event, content);
         EventImages previous = event.images();
         EventImages keys = resolve(adminId, previous, urls);
         event.write(content, banner, keys, clock.instant());
@@ -127,7 +124,7 @@ public class EventService {
     @Transactional(readOnly = true)
     public List<PublicEventSummaryResult> findPublished() {
         LocalDate today = today();
-        List<Event> events = repository.findAllByStatusOrderByIdDesc(
+        List<Event> events = repository.findAllByStatusAndRegistrationTypeIsNullOrderByIdDesc(
                 EventStatus.PUBLISHED, PageRequest.of(0, PUBLIC_LIST_LIMIT));
         Map<Long, Long> counts = registrations.counts(events.stream().map(Event::getId).toList());
         return events.stream()
@@ -160,6 +157,14 @@ public class EventService {
                 .sorted(BANNER_ORDER)
                 .limit(MAX_BANNERS)
                 .toList();
+    }
+
+    private void requireEditableRegistrationType(Event event, EventContent content) {
+        boolean review = event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW;
+        boolean requestsReview = content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW;
+        if ((review || requestsReview) && registrations.count(event.getId()) > 0) {
+            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.");
+        }
     }
 
     private Set<Long> shownBannerIds(LocalDate today) {
