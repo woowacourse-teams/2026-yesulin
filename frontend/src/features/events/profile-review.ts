@@ -31,11 +31,18 @@ function path(eventId: number) {
   return `/v1/events/${eventId}/profile-review-registrations`;
 }
 
-export async function uploadProfileReviewPdf(eventId: number, file: File, signal?: AbortSignal) {
-  if (!/^.+\.pdf$/i.test(file.name) || (file.type && file.type !== "application/pdf")
+export function profileReviewPdfError(file: File) {
+  if (file.name.length > 255 || !/^.+\.pdf$/i.test(file.name)
+    || /\p{Cc}/u.test(file.name)
+    || (file.type && file.type !== "application/pdf")
     || !file.size || file.size > MAX_PROFILE_REVIEW_BYTES) {
-    throw new Error("프로필은 25MB 이하 PDF 한 개만 올릴 수 있어요.");
+    return "프로필은 25MB 이하 PDF 한 개만 올릴 수 있어요. 파일명은 255자 이내로 지정해 주세요.";
   }
+}
+
+export async function uploadProfileReviewPdf(eventId: number, file: File, signal?: AbortSignal) {
+  const error = profileReviewPdfError(file);
+  if (error) throw new Error(error);
   let key = "";
   await safeUpload({
     flow: "EVENT_PROFILE_PDF",
@@ -65,12 +72,20 @@ export async function registerForProfileReview(eventId: number, form: ProfileRev
   const receipt = await request<ProfileReviewReceipt>(path(eventId), {
     method: "POST", signal, body: JSON.stringify(form),
   }, (_, code) => { status = code; });
-  if (status !== 201 || !Number.isSafeInteger(receipt?.id) || receipt.id < 1 || !receipt.createdAt) {
+  if (status !== 201 || !validReceipt(receipt)) {
     throw new Error("신청 결과를 확인하지 못했어요.");
   }
   return receipt;
 }
 
-export function getMyProfileReviewRegistration(eventId: number, signal?: AbortSignal) {
-  return request<MyRegistration>(`${path(eventId)}/me`, { signal, cache: "no-store" });
+function validReceipt(receipt: MyRegistration) {
+  return Number.isSafeInteger(receipt?.id) && receipt.id !== null && receipt.id > 0
+    && typeof receipt.createdAt === "string" && Number.isFinite(Date.parse(receipt.createdAt));
+}
+
+export async function getMyProfileReviewRegistration(eventId: number, signal?: AbortSignal) {
+  const result = await request<MyRegistration>(`${path(eventId)}/me`, { signal, cache: "no-store" });
+  if (result?.id === null && result.createdAt === null) return result;
+  if (validReceipt(result)) return result;
+  throw new Error("신청 내역을 확인하지 못했어요.");
 }

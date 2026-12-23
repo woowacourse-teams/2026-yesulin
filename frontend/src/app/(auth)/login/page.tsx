@@ -7,7 +7,7 @@ import { LoginForm } from "@/components/auth/login-form";
 import { ApplicationAuthContextCard } from "@/components/auth/application-auth-context";
 import { applicationAuthContextForServer } from "@/features/auth/application-auth-context-server";
 import { PRODUCER_LOGIN_PATH } from "@/features/auth/producer-navigation";
-import { authSuccessReturnTo, safeAuthReturnTo } from "@/features/auth/return-to";
+import { authSuccessReturnTo, eventAuthLink, eventRegistrationReturnTo, safeAuthReturnTo } from "@/features/auth/return-to";
 
 export const metadata: Metadata = { title: { absolute: "예술in" } };
 
@@ -25,6 +25,9 @@ export default async function LoginPage({ searchParams }: {
 }) {
   const { returnTo, socialLoginError } = await searchParams;
   const safeReturnTo = safeAuthReturnTo(returnTo);
+  const eventTarget = eventRegistrationReturnTo(safeReturnTo);
+  let description = "소셜 계정으로 로그인해 주세요.";
+  if (eventTarget) description = "처음 이용하면 소셜 로그인과 함께 가입돼요. 로그인 후 이벤트 신청서로 돌아갑니다.";
   const applicationContext = await applicationAuthContextForServer(safeReturnTo);
   return (
     <AuthShell
@@ -33,10 +36,10 @@ export default async function LoginPage({ searchParams }: {
       title={applicationContext ? "지원서 제출을 위한 로그인" : "로그인"}
       description={applicationContext
         ? "소셜 계정으로 로그인하면 작성하던 지원서의 최종 검토 화면으로 돌아갑니다."
-        : "소셜 계정으로 로그인해 주세요."}
+        : description}
       footer={applicationContext
         ? <span>처음 이용해도 소셜 로그인과 함께 회원 계정이 자동으로 만들어집니다.</span>
-        : <><span>기획사/제작사이신가요?</span>{" "}<Link href={PRODUCER_LOGIN_PATH} className="font-semibold text-brand hover:text-brand-strong hover:underline">이메일로 로그인</Link></>}
+        : <><span>기획사/제작사이신가요?</span>{" "}<Link href={eventAuthLink(PRODUCER_LOGIN_PATH, eventTarget)} className="font-semibold text-brand hover:text-brand-strong hover:underline">이메일로 로그인</Link></>}
     >
       {applicationContext ? <ApplicationAuthContextCard context={applicationContext} /> : null}
       {socialLoginError === "true" ? (

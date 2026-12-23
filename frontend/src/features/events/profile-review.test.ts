@@ -3,7 +3,7 @@ import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { profileReviewHandlers } from "@/mocks/profile-review-handlers";
 import {
-  getMyProfileReviewRegistration, MAX_PROFILE_REVIEW_BYTES, PROFILE_REVIEW_NOTICE_VERSION,
+  getMyProfileReviewRegistration, MAX_PROFILE_REVIEW_BYTES, profileReviewPdfError, PROFILE_REVIEW_NOTICE_VERSION,
   registerForProfileReview, uploadProfileReviewPdf,
 } from "./profile-review";
 
@@ -136,6 +136,19 @@ it("재시도는 새 키로 전송하고 쓰기 요청에만 CSRF 헤더를 붙�
     return HttpResponse.json({ id: 1 }, { status: 201 });
   }));
   await expect(registerForProfileReview(7, { ...form, uploadKey })).rejects.toThrow("신청 결과");
+});
+
+it("정확히 25MiB인 PDF와 비어 있는 MIME은 허용하고 잘못된 MIME이나 파일명은 거절한다", () => {
+  expect(profileReviewPdfError(new File([new Uint8Array(MAX_PROFILE_REVIEW_BYTES)], "최대.PDF"))).toBeUndefined();
+  expect(profileReviewPdfError(new File(["a"], "test.pdf", { type: "text/plain" }))).toBeTruthy();
+  expect(profileReviewPdfError(new File(["a"], "a".repeat(252) + ".pdf"))).toBeTruthy();
+});
+
+it("불완전한 본인 조회 응답을 접수 또는 미신청으로 오인하지 않는다", async () => {
+  for (const body of [{ id: null }, { id: 0, createdAt: "2026-01-01" }, { id: 1, createdAt: "unknown" }]) {
+    server.use(http.get(base + "/me", () => HttpResponse.json(body)));
+    await expect(getMyProfileReviewRegistration(7)).rejects.toThrow("신청 내역");
+  }
 });
 
 it("빈 문서, 다른 형식과 용량 초과는 읽기 전에 거절한다", async () => {

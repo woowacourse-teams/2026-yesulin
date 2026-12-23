@@ -1,0 +1,355 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { FrontendAuthSession } from "@/components/auth/auth-session";
+import { AuditionRequestError, request } from "@/features/auditions/api-client";
+import { getMyProfileReviewRegistration, registerForProfileReview, uploadProfileReviewPdf } from "@/features/events/profile-review";
+import type { PublicEvent } from "@/features/events/types";
+import { AUTH_UNAUTHORIZED_EVENT } from "@/features/auth/unauthorized";
+import { SafeUploadError } from "@/features/files/safe-upload";
+import { EventRoute } from "./event-detail";
+import { EventRegistrationRoute } from "./event-registration";
+
+const auth = vi.hoisted(() => ({ sessionReady: true, session: null as FrontendAuthSession | null, setSession: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => auth }));
+vi.mock("@sentry/nextjs", () => ({ captureEvent: vi.fn() }));
+vi.mock("@/components/auth/auth-session", () => ({ useAuthSession: () => auth }));
+vi.mock("./event-screen", () => ({
+  EventScreen: ({ children }: { children: React.ReactNode }) => children, EventPhaseBadge: () => null,
+}));
+vi.mock("@/features/applicants/profile-mode", () => ({ applicantProfileApiEnabled: true }));
+vi.mock("@/features/auditions/api-client", async (original) => ({
+  ...await original<typeof import("@/features/auditions/api-client")>(), request: vi.fn(),
+}));
+vi.mock("@/features/events/profile-review", async (original) => ({
+  ...await original<typeof import("@/features/events/profile-review")>(),
+  getMyProfileReviewRegistration: vi.fn(), registerForProfileReview: vi.fn(), uploadProfileReviewPdf: vi.fn(),
+}));
+
+const event: PublicEvent = {
+  id: 7, title: "프로필 점검", body: "신청 안내", summary: null, detailBody: null, detailImageUrls: [],
+  startsOn: null, endsOn: null, phase: "ONGOING", coverImageUrl: null, applyUrl: "https://example.test", applyLabel: null,
+  registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationOpen: true, registrationStatus: "OPEN",
+  registrationCapacity: 2, registrationCount: 0, registrationClosed: false, registrationNotice: "점검 안내",
+  registrationConfirmationEnabled: false, registrationConfirmationMessage: null, businessCardOpen: false, businessCardClosesAt: null,
+};
+const login = "/login?returnTo=%2Fevents%2F7%2Fregister";
+const person = { name: "배우", phone: "010-1234-5678", email: "member@example.test" };
+const receipt = { id: 13, createdAt: "2026-12-22T20:30:00Z" };
+const empty = { id: null, createdAt: null };
+const file = new File(["%PDF"], "배우.PDF", { type: "application/pdf" });
+const lookup = vi.mocked(getMyProfileReviewRegistration);
+const register = vi.mocked(registerForProfileReview);
+const upload = vi.mocked(uploadProfileReviewPdf);
+let root: Root;
+let container: HTMLDivElement;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  auth.session = { role: "APPLICANT", credential: "member-1", displayName: "배우" };
+  auth.sessionReady = true;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  lookup.mockResolvedValue(empty);
+  vi.mocked(request).mockResolvedValue({ basicInformation: person });
+  upload.mockResolvedValue("key");
+  register.mockResolvedValue(receipt);
+});
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+
+async function open(overrides: Partial<PublicEvent> = {}) {
+  await act(async () => root.render(<EventRegistrationRoute eventId="7" initial={{ ...event, ...overrides }} />));
+}
+function field(key: string) {
+  return container.querySelector<HTMLInputElement>("#review-" + key)!;
+}
+async function edit(key: string, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(key), value);
+    field(key).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function choose(pdf = file) {
+  await act(async () => {
+    Object.defineProperty(field("file"), "files", { configurable: true, value: [pdf] });
+    field("file").dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+function send() {
+  container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+}
+async function submit() {
+  await act(async () => send());
+}
+async function ready() {
+  await open();
+  await choose();
+  await act(async () => { field("privacy").click(); field("ai").click(); });
+}
+
+it("공개 글은 외부 링크 대신 비회원 로그인과 회원 신청 진입을 구분한다", async () => {
+  const member = auth.session;
+  auth.session = null;
+  await act(async () => root.render(<EventRoute eventId="7" initial={event} />));
+  expect(container.textContent).toContain("무료 점검 신청하기");
+  expect(container.querySelector("a")?.getAttribute("href")).toBe(login);
+  auth.session = member;
+  await act(async () => root.render(<EventRoute eventId="7" initial={event} />));
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("/events/7/register");
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("일반 명함 행사는 비로그인으로 신청서에 진입하고 외부 행사는 새 창을 유지한다", async () => {
+  auth.session = null;
+  const general = { ...event, registrationType: "GENERAL", registrationEnabled: true, businessCardOpen: true } as const;
+  await act(async () => root.render(<EventRoute eventId="7" initial={general} />));
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("/events/7/register");
+  await act(async () => root.render(<EventRoute key="external" eventId="7" initial={{ ...event, registrationType: "EXTERNAL" }} />));
+  expect(container.querySelector("a")?.getAttribute("href")).toBe(event.applyUrl);
+  expect(container.querySelector("a")?.target).toBe("_blank");
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("신청서 직행은 세션 확인 후 비회원만 복귀 주소와 함께 로그인으로 보낸다", async () => {
+  auth.session = null;
+  auth.sessionReady = false;
+  await open();
+  expect(auth.replace).not.toHaveBeenCalled();
+  auth.sessionReady = true;
+  await open();
+  expect(auth.replace).toHaveBeenCalledWith(login);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+  expect(container.querySelector("form")).toBeNull();
+});
+
+it("공연사 이메일 인증 도중 세션이 만료되면 로그인을 다시 안내한다", async () => {
+  auth.session = { credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
+  await open();
+  await act(async () => { window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT)); });
+  expect(auth.setSession).toHaveBeenCalledWith(null);
+  auth.session = null;
+  await open();
+  expect(auth.replace).toHaveBeenCalledWith(login);
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("인증 대기 중 계정이 바뀌면 이전 공연사의 인증번호를 지운다", async () => {
+  auth.session = { credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
+  await open();
+  const code = () => container.querySelector<HTMLInputElement>("#producer-verification-code")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(code(), "012345");
+    code().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(code().value).toBe("012345");
+  auth.session = { ...auth.session, credential: "member-3" };
+  await open();
+  expect(code().value).toBe("");
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("공연사 인증 후 담당자 정보로 채우고 없는 이름은 비워 둔다", async () => {
+  auth.session = { credential: "member-2", role: "PRODUCER", displayName: "극단", producerStatus: "PENDING" };
+  await open();
+  expect(container.textContent).toContain("인증번호 6자리");
+  expect(lookup).not.toHaveBeenCalled();
+  auth.session = { ...auth.session, producerStatus: "ACTIVE" };
+  vi.mocked(request).mockResolvedValueOnce({ ...person, companyName: "극단", contactName: null });
+  await open();
+  expect(request).toHaveBeenCalledWith("/v1/producers/me", expect.objectContaining({ cache: "no-store" }));
+  expect(field("name").value).toBe("");
+  expect(field("email").value).toBe(person.email);
+});
+
+it("늦은 회원 정보는 수동 수정과 삭제를 덮지 않고 계정 전환 시 입력을 비운다", async () => {
+  const delayed = Promise.withResolvers<unknown>();
+  vi.mocked(request).mockReturnValueOnce(delayed.promise);
+  await ready();
+  await edit("name", "수정");
+  await edit("phone", "010");
+  await edit("phone", "");
+  await act(async () => delayed.resolve({ basicInformation: person }));
+  expect(request).toHaveBeenCalledWith("/v1/applicants/me/profile", expect.anything());
+  expect(field("name").value).toBe("수정");
+  expect(field("phone").value).toBe("");
+  expect(field("email").value).toBe(person.email);
+  auth.session = { credential: "member-3", role: "APPLICANT", displayName: "다른 회원" };
+  vi.mocked(request).mockRejectedValueOnce(new TypeError());
+  await open();
+  expect(field("name").value).toBe("");
+  expect(field("email").value).toBe("");
+  expect(field("ai").checked).toBe(false);
+  expect(container.textContent).not.toContain(file.name);
+  expect(container.textContent).toContain("직접 입력");
+});
+
+it("누락된 항목 오류를 모두 연결하고 입력을 마친 항목만 다시 검사한다", async () => {
+  vi.mocked(request).mockResolvedValueOnce({ basicInformation: {} });
+  await open();
+  await submit();
+  expect(document.activeElement).toBe(field("name"));
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(6);
+  for (const key of ["name", "phone", "email", "file", "privacy", "ai"]) {
+    expect(field(key).getAttribute("aria-invalid")).toBe("true");
+    const errorId = field(key).getAttribute("aria-errormessage")!;
+    expect(document.getElementById(errorId)?.textContent).toBeTruthy();
+  }
+  await edit("name", person.name);
+  await act(async () => field("name").blur());
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(5);
+  expect(field("name").getAttribute("aria-invalid")).not.toBe("true");
+  await act(async () => field("privacy").click());
+  await choose();
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(3);
+  expect(field("ai").getAttribute("aria-invalid")).toBe("true");
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it("연락처, PDF 한 개와 두 동의를 모두 검증하기 전에는 업로드하지 않는다", async () => {
+  await open();
+  await choose(new File(["ppt"], "profile.ppt"));
+  expect(container.textContent).toContain("25MB 이하 PDF");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  await submit();
+  expect(document.activeElement).toBe(field("file"));
+  await choose();
+  await submit();
+  expect(document.activeElement).toBe(field("privacy"));
+  await act(async () => field("privacy").click());
+  await submit();
+  expect(document.activeElement).toBe(field("ai"));
+  await act(async () => field("ai").click());
+  for (const [key, value] of Object.entries(person)) {
+    await edit(key, " ");
+    await submit();
+    expect(document.activeElement).toBe(field(key));
+    await edit(key, value);
+  }
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="PDF 삭제"]')!.click());
+  await submit();
+  expect(upload).not.toHaveBeenCalled();
+  expect(register).not.toHaveBeenCalled();
+});
+
+it("중복 클릭은 한 번만 전송하고 PUT 후 실제 접수가 끝날 때만 완료를 표시한다", async () => {
+  const delayed = Promise.withResolvers<typeof receipt>();
+  register.mockReturnValueOnce(delayed.promise);
+  await ready();
+  await act(async () => { send(); send(); });
+  expect(upload).toHaveBeenCalledOnce();
+  expect(register).toHaveBeenCalledExactlyOnceWith(7, {
+    ...person, uploadKey: "key", privacyAgreed: true, aiReviewAgreed: true, noticeVersion: "profile-review-v1",
+  }, expect.anything());
+  expect(container.textContent).not.toContain("접수됐어요");
+  await act(async () => delayed.resolve(receipt));
+  expect(container.textContent).toContain("접수 번호 13");
+  expect(container.textContent).toContain("2026-12-23 05:30");
+  expect(container.querySelector("form")).toBeNull();
+});
+
+it("마감 후에도 본인 접수만 확인하고 연락처는 조회하지 않는다", async () => {
+  lookup.mockResolvedValueOnce(receipt);
+  await open({ registrationOpen: false, registrationStatus: "ENDED" });
+  expect(container.textContent).toContain("접수 번호 13");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([{ registrationStatus: "FULL" }, { registrationClosed: true }, { registrationCount: 2 }, { phase: "ENDED" }] as const)(
+  "접수할 수 없을 때 신청 입력을 막는다 %o", async (closed) => {
+    await open(closed);
+    expect(container.querySelector("form")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+it("첫 조회 실패는 재확인 전까지 신청을 막는다", async () => {
+  lookup.mockRejectedValueOnce(new TypeError());
+  await open();
+  expect(container.querySelector("form")).toBeNull();
+  await act(async () => container.querySelector("button")!.click());
+  expect(field("email").value).toBe(person.email);
+});
+
+it("저장소 확인 장애는 같은 키로 재시도하고 잘못된 PDF와 교체한 파일은 새로 올린다", async () => {
+  register.mockRejectedValueOnce(new AuditionRequestError("", 502, "", "EVENT_PDF_UNAVAILABLE"))
+    .mockRejectedValueOnce(new AuditionRequestError("", 400, "", "EVENT_INVALID_INPUT"))
+    .mockRejectedValueOnce(new AuditionRequestError("", 502, "", "EVENT_PDF_UNAVAILABLE"));
+  await ready();
+  await submit();
+  await submit();
+  expect(upload).toHaveBeenCalledOnce();
+  expect(field("privacy").checked).toBe(true);
+  await submit();
+  expect(upload).toHaveBeenCalledTimes(2);
+  await choose(new File(["%PDF"], "새.pdf"));
+  await submit();
+  expect(upload).toHaveBeenCalledTimes(3);
+  expect(container.textContent).toContain("접수 번호 13");
+});
+
+it("최종 응답과 조회를 둘 다 잃어도 재전송 없이 접수를 확인할 수 있다", async () => {
+  await ready();
+  register.mockRejectedValueOnce(new TypeError());
+  lookup.mockRejectedValueOnce(new TypeError()).mockResolvedValueOnce(receipt);
+  await submit();
+  expect(container.textContent).toContain("접수 내역 다시 확인하기");
+  await submit();
+  expect(register).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain("접수 번호 13");
+});
+
+it("응답 유실 후 본인 접수가 없을 때만 수동 재신청할 수 있다", async () => {
+  register.mockRejectedValueOnce(new TypeError());
+  await ready();
+  await submit();
+  expect(container.textContent).toContain("접수 내역이 없어요");
+  expect(register).toHaveBeenCalledOnce();
+  await submit();
+  expect(upload).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain("접수 번호 13");
+});
+
+it("발급 단계의 중복 오류도 본인 접수 결과를 조회한다", async () => {
+  await ready();
+  upload.mockRejectedValueOnce(new SafeUploadError({
+    stage: "UPLOAD_REQUEST", flow: "EVENT_PROFILE_PDF", incidentId: "sample", attempt: 1,
+    code: "UPLOAD_REQUEST_FAILED", cause: new AuditionRequestError("", 409, "", "EVENT_REGISTRATION_DUPLICATE"),
+  }));
+  lookup.mockResolvedValueOnce(receipt);
+  await submit();
+  expect(register).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("접수 번호 13");
+});
+
+it.each([[401, "회원 로그인"], [403, "이 계정"], [404, "현재 신청"], [409, "모집이 마감"]] as const)(
+  "최종 요청 실패를 구분하고 다시 제출하지 않는다 %i", async (status, title) => {
+    register.mockRejectedValueOnce(new AuditionRequestError("", status, "", "EVENT_REGISTRATION_CLOSED"));
+    await ready();
+    await submit();
+    expect(container.textContent).toContain(title);
+    expect(container.querySelector("form")).toBeNull();
+    if (status === 401) {
+      expect(auth.setSession).toHaveBeenCalledWith(null);
+      auth.session = null;
+      await open();
+      expect(auth.replace).toHaveBeenCalledWith(login);
+    }
+  },
+);
+
+it("전송 도중 로그아웃하면 요청을 중단하고 최종 신청을 보내지 않는다", async () => {
+  const delayed = Promise.withResolvers<string>();
+  upload.mockReturnValueOnce(delayed.promise);
+  await ready();
+  await submit();
+  const signal = upload.mock.calls[0][2]!;
+  auth.session = null;
+  await open();
+  expect(signal.aborted).toBe(true);
+  await act(async () => delayed.resolve("late"));
+  expect(register).not.toHaveBeenCalled();
+});
