@@ -18,12 +18,12 @@ describe("한국 시각 입력", () => {
 });
 
 describe("이벤트 폼의 명함 제작 마감", () => {
-  const ready = { ...emptyEventDraft(), title: "제목", body: "개요", registrationEnabled: true };
+  const ready = { ...emptyEventDraft(), title: "제목", body: "개요", registrationType: "GENERAL" as const };
 
   it("참가 신청서를 켠 글만 마감 시각을 보낸다", () => {
     expect(writeOfEvent({ ...ready, businessCardClosesAt: "2026-11-02T09:00" }).businessCardClosesAt).toBe("2026-11-02T00:00:00.000Z");
     expect(writeOfEvent({ ...ready, businessCardClosesAt: "" }).businessCardClosesAt).toBeNull();
-    expect(writeOfEvent({ ...ready, registrationEnabled: false, businessCardClosesAt: "2026-11-02T09:00" }).businessCardClosesAt).toBeNull();
+    expect(writeOfEvent({ ...ready, registrationType: "EXTERNAL" as const, businessCardClosesAt: "2026-11-02T09:00" }).businessCardClosesAt).toBeNull();
   });
 
   it("마감 시각 형식이 틀리면 먼저 알려 준다", () => {

@@ -1,5 +1,6 @@
 package art.yesulin.event.application;
 
+import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 
 import art.yesulin.event.application.image.EventImageService;
@@ -9,6 +10,7 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventImages;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.global.audit.AdminAction;
@@ -85,6 +87,7 @@ public class EventService {
             long adminId, long eventId, EventContent content, EventBannerSetting banner, EventImageUrls urls
     ) {
         Event event = findForUpdate(eventId);
+        requireEditableRegistrationType(event, content);
         EventImages previous = event.images();
         EventImages keys = resolve(adminId, previous, urls);
         event.write(content, banner, keys, clock.instant());
@@ -121,7 +124,7 @@ public class EventService {
     @Transactional(readOnly = true)
     public List<PublicEventSummaryResult> findPublished() {
         LocalDate today = today();
-        List<Event> events = repository.findAllByStatusOrderByIdDesc(
+        List<Event> events = repository.findAllByStatusAndRegistrationTypeIsNullOrderByIdDesc(
                 EventStatus.PUBLISHED, PageRequest.of(0, PUBLIC_LIST_LIMIT));
         Map<Long, Long> counts = registrations.counts(events.stream().map(Event::getId).toList());
         return events.stream()
@@ -154,6 +157,14 @@ public class EventService {
                 .sorted(BANNER_ORDER)
                 .limit(MAX_BANNERS)
                 .toList();
+    }
+
+    private void requireEditableRegistrationType(Event event, EventContent content) {
+        boolean review = event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW;
+        boolean requestsReview = content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW;
+        if ((review || requestsReview) && registrations.count(event.getId()) > 0) {
+            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.");
+        }
     }
 
     private Set<Long> shownBannerIds(LocalDate today) {

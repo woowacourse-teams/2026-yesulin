@@ -60,7 +60,7 @@ function Registration({ event }: { readonly event: PublicEvent }) {
   const [holding, setHolding] = useState(false);
   const period = formatEventPeriod(event.startsOn, event.endsOn);
 
-  if (!event.registrationOpen && !holding && !done) {
+  if (event.registrationType === "PROFILE_REVIEW" || (!event.registrationOpen && !holding && !done)) {
     return (
       <ContentState
         headingLevel={1}

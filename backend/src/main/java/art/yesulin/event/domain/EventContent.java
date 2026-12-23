@@ -35,8 +35,21 @@ public record EventContent(
         boolean registrationConfirmationEnabled,
         String registrationConfirmationMessage,
         Integer registrationCapacity,
-        EventBankAccount registrationBankAccount
+        EventBankAccount registrationBankAccount,
+        EventRegistrationType registrationType
 ) {
+
+    public EventContent(
+            String title, String summary, String body, LocalDate startsOn, LocalDate endsOn,
+            String applyUrl, String applyLabel, boolean registrationEnabled, String registrationNotice,
+            String detailBody, Instant businessCardClosesAt, boolean registrationConfirmationEnabled,
+            String registrationConfirmationMessage, Integer registrationCapacity,
+            EventBankAccount registrationBankAccount
+    ) {
+        this(title, summary, body, startsOn, endsOn, applyUrl, applyLabel, registrationEnabled, registrationNotice,
+                detailBody, businessCardClosesAt, registrationConfirmationEnabled, registrationConfirmationMessage,
+                registrationCapacity, registrationBankAccount, null);
+    }
 
     /** 정원을 두지 않은 기존 이벤트 글. */
     public EventContent(

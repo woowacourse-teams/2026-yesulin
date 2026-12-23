@@ -62,6 +62,7 @@ it.each(["producerLoginEnabled", "socialLoginEnabled", "applicantProfileApiEnabl
     const routes = [
       ["/public/events", "GET"], ["/public/events/banners", "GET"], ["/public/events/2", "GET"],
       ["/public/events/2/registrations/photo-uploads", "POST"], ["/public/events/2/registrations", "POST"],
+      ["/admin/events/profile-review", "POST"], ["/admin/events/2/profile-review", "PUT"],
       ["/admin/events/2/registrations", "GET"], ["/public/business-cards/any-card", "GET"],
       ["/public/business-cards/any-card/visit", "GET"],
       ["/admin/events/2/registrations/1/business-card", "PUT"],
@@ -132,6 +133,62 @@ it.each([
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => localFetch(new URL(url, origin), init));
   await expect(registerForEvent(2, write)).rejects.toMatchObject({ status, code, message });
   await expect(registerForEvent(2, write)).resolves.toMatchObject({ id: expect.any(Number) });
+});
+
+const reviewWrite = {
+  title: "점검", body: "본문", registrationType: "PROFILE_REVIEW", registrationEnabled: false,
+  registrationConfirmationEnabled: false, registrationCapacity: 4, registrationNotice: "안내", applyLabel: "점검하기",
+};
+const legacyWrite = { title: "이전 요청", body: "본문", registrationEnabled: true, registrationConfirmationEnabled: false };
+
+it("점검 전용 경로에서만 점검 초안을 저장하고 공개 및 일반 접수를 막는다", async () => {
+  await start();
+  const created = await request("/admin/events/profile-review", "POST", {
+    ...reviewWrite, registrationEnabled: true, registrationConfirmationEnabled: true, businessCardClosesAt: "2026-11-02T00:00:00Z",
+  });
+  expect(created.status).toBe(201);
+  const event = await created.json();
+  expect(event).toMatchObject({ ...reviewWrite, registrationStatus: "DISABLED", businessCardClosesAt: null });
+  const path = "/admin/events/" + event.id;
+  const changed = await request(path + "/profile-review", "PUT", { ...reviewWrite, registrationCapacity: 5 });
+  expect(changed.status).toBe(200);
+  expect(await changed.json()).toMatchObject({ ...reviewWrite, registrationCapacity: 5 });
+  await rejected(await request(path + "/status", "PATCH", { status: "PUBLISHED" }), 400, "EVENT_INVALID_INPUT");
+  const publicPath = "/public/events/" + event.id;
+  expect((await request(publicPath)).status).toBe(404);
+  expect((await request(publicPath + "/registrations", "POST", ordinary)).status).toBe(404);
+  expect((await request(publicPath + "/registrations/photo-uploads", "POST", { contentType: "image/jpeg", size: 100 })).status).toBe(404);
+  await rejected(await request("/admin/events/2/profile-review", "PUT", reviewWrite), 400, "EVENT_INVALID_INPUT");
+});
+
+it("점검 초안 수정에서 유형 누락과 요청 형식 오류를 구분하고 초안을 보존한다", async () => {
+  await start();
+  const { id } = await (await request("/admin/events/profile-review", "POST", reviewWrite)).json();
+  const path = "/admin/events/" + id;
+  await rejected(await request(path, "PUT", legacyWrite), 400, "EVENT_INVALID_INPUT");
+  await rejected(await request(path, "PUT", { ...legacyWrite, registrationConfirmationEnabled: undefined }), 400, "INVALID_REQUEST");
+  expect(await (await request(path)).json()).toMatchObject(reviewWrite);
+  const general = await request(path, "PUT", { ...legacyWrite, registrationType: "GENERAL" });
+  expect(general.status).toBe(200);
+  expect(await general.json()).toMatchObject({ registrationType: "GENERAL", registrationEnabled: true });
+});
+
+it("일반과 점검 경로의 신청 방식이 다르면 요청을 거절하고 기존 글을 유지한다", async () => {
+  await start();
+  await rejected(await request("/admin/events", "POST", reviewWrite), 400, "EVENT_INVALID_INPUT");
+  await rejected(await request("/admin/events/profile-review", "POST", legacyWrite), 400, "EVENT_INVALID_INPUT");
+  const created = await request("/admin/events", "POST", legacyWrite);
+  expect(created.status).toBe(201);
+  const { id } = await created.json();
+  const path = "/admin/events/" + id;
+  await rejected(await request(path, "PUT", reviewWrite), 400, "EVENT_INVALID_INPUT");
+  await rejected(await request(path + "/profile-review", "PUT", legacyWrite), 400, "EVENT_INVALID_INPUT");
+  expect(await (await request(path)).json()).toMatchObject({ ...legacyWrite, registrationType: "GENERAL" });
+  const converted = await request(path + "/profile-review", "PUT", reviewWrite);
+  expect(converted.status).toBe(200);
+  expect(await converted.json()).toMatchObject(reviewWrite);
+  expect((await (await request("/public/events/1")).json()).registrationType).toBe("EXTERNAL");
+  expect((await (await request("/public/events/2")).json()).registrationType).toBe("GENERAL");
 });
 
 const ordinary = {
@@ -267,7 +324,7 @@ it("행사마다 요청 번호와 정원을 분리하고 신청·행사 삭제 �
   const card = await uploadedCard();
   const first = await registered(await submit(card));
   const created = await (await request("/admin/events", "POST", {
-    title: "두 번째 행사", body: "시험", registrationEnabled: true, registrationCapacity: 1,
+    title: "두 번째 행사", body: "시험", registrationEnabled: true, registrationConfirmationEnabled: false, registrationCapacity: 1,
   })).json();
   expect((await request(`/admin/events/${created.id}/status`, "PATCH", { status: "PUBLISHED" })).status).toBe(200);
   const write = { ...ordinary, requestId: card.requestId };

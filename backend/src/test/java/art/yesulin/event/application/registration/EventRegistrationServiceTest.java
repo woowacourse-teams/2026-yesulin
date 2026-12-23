@@ -32,9 +32,11 @@ import art.yesulin.auth.domain.memberlink.MemberLinkCodeErrorCode;
 import art.yesulin.auth.domain.memberlink.MemberLinkCodeRepository;
 import art.yesulin.event.application.AdminEventResult;
 import art.yesulin.event.application.EventService;
+import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
 import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.event.domain.image.EventImageRules;
@@ -106,6 +108,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -1551,6 +1554,48 @@ class EventRegistrationServiceTest {
     private void registerWithoutPhoto(long id, String phone) {
         registrationService.register(id, EventRegistrationForm.withoutBusinessCard(
                 EventParticipantType.ACTOR, "일반 신청", phone, null), null, true);
+    }
+
+    @Test
+    void profileReviewRejectsBothPublicWritesEvenIfMarkedPublished() {
+        long id = eventService.create(ADMIN_ID, review(), null, null).id();
+        Event corrupt = eventRepository.findById(id).orElseThrow();
+        ReflectionTestUtils.setField(corrupt, "status", EventStatus.PUBLISHED);
+        ReflectionTestUtils.setField(corrupt, "bannerEnabled", true);
+        doReturn(Optional.of(corrupt)).when(eventRepository).findById(id);
+        doReturn(Optional.of(corrupt)).when(eventRepository).findByIdForUpdate(id);
+        doReturn(List.of(corrupt)).when(eventRepository).findAllByStatusAndBannerEnabledTrue(EventStatus.PUBLISHED);
+        assertCode(EventErrorCode.NOT_FOUND, () -> eventService.findPublic(id));
+        assertTrue(eventService.findBanners().isEmpty());
+        assertCode(EventErrorCode.NOT_FOUND, () -> uploadedPhoto(id));
+        assertCode(EventErrorCode.NOT_FOUND,
+                () -> registrationService.register(id, actor("010-1234-5678"), null, true));
+        assertEquals(0, registrationService.count(id));
+    }
+
+    @Test
+    void legacyExternalSwitchClosesRegistrationAndPhotos() {
+        long id = openEvent();
+        jdbc.update("update events set registration_enabled = false where id = ?", id);
+        assertCode(EventErrorCode.REGISTRATION_CLOSED, () -> uploadedPhoto(id));
+        assertCode(EventErrorCode.REGISTRATION_CLOSED,
+                () -> registrationService.register(id, actor("010-1234-5678"), null, true));
+        assertEquals(0, registrationService.count(id));
+    }
+
+    @Test
+    void cannotRepurposeAnEventWithRegistrationsEvenWhenHidden() {
+        long id = openEvent();
+        registrationService.register(id, actor("010-1234-5678"), uploadedPhoto(id), true);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.HIDDEN);
+        assertCode(EventErrorCode.INVALID_INPUT, () -> eventService.update(ADMIN_ID, id, review(), null, null));
+        assertEquals(EventRegistrationType.GENERAL, eventService.findForAdmin(id).registrationType());
+        assertTrue(registrationService.findAllForAdmin(id).getFirst().businessCardRequested());
+    }
+
+    private static EventContent review() {
+        return new EventContent("점검", null, "소개", null, null, null, null, true, null,
+                null, null, false, null, 5, null, EventRegistrationType.PROFILE_REVIEW);
     }
 
     private long openEvent() {

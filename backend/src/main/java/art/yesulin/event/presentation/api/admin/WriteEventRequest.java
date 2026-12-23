@@ -5,7 +5,10 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
+import art.yesulin.event.domain.EventErrorCode;
 import art.yesulin.event.domain.EventImages;
+import art.yesulin.event.domain.EventRegistrationType;
+import art.yesulin.global.exception.BusinessException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -43,19 +46,45 @@ public record WriteEventRequest(
         boolean registrationConfirmationEnabled,
         @Size(max = Event.MAX_REGISTRATION_NOTICE_LENGTH) String registrationConfirmationMessage,
         @Min(1) Integer registrationCapacity,
-        BankAccount registrationBankAccount
+        BankAccount registrationBankAccount,
+        EventRegistrationType registrationType
 ) {
 
     private static final int MAX_IMAGE_URL_LENGTH = 1000;
 
-    public EventContent toContent() {
+    EventContent toStandardContent() {
+        if (registrationType == EventRegistrationType.PROFILE_REVIEW) {
+            throw new BusinessException(EventErrorCode.INVALID_INPUT, "프로필 점검 전용 저장 경로를 사용해 주세요.");
+        }
+        return toContent();
+    }
+
+    EventContent toProfileReviewContent() {
+        if (registrationType != EventRegistrationType.PROFILE_REVIEW) {
+            throw new BusinessException(EventErrorCode.INVALID_INPUT, "AI 프로필 점검 신청 방식을 지정해 주세요.");
+        }
+        return toContent();
+    }
+
+    private EventContent toContent() {
         return new EventContent(
                 title, summary, body, startsOn, endsOn, applyUrl, applyLabel,
                 registrationEnabled, registrationNotice, detailBody, businessCardClosesAt,
                 registrationConfirmationEnabled, registrationConfirmationMessage, registrationCapacity,
-                registrationEnabled && registrationConfirmationEnabled && registrationBankAccount != null
-                        ? registrationBankAccount.toDomain() : null
+                bankAccount(), registrationType
         );
+    }
+
+    private EventBankAccount bankAccount() {
+        EventRegistrationType type = registrationType;
+        if (type == null) {
+            type = EventRegistrationType.fromLegacy(registrationEnabled);
+        }
+        if (type != EventRegistrationType.GENERAL || !registrationConfirmationEnabled
+                || registrationBankAccount == null) {
+            return null;
+        }
+        return registrationBankAccount.toDomain();
     }
 
     public EventBannerSetting toBannerSetting() {

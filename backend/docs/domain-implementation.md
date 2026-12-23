@@ -260,6 +260,11 @@
 
 ## 이벤트 선착순 모집
 
+- 일반 참가와 외부 링크는 이전 서버도 쓰는 `registration_enabled` 하나로 구분한다. 두 유형은 `registration_type`에 NULL을 저장하고 응답에서 유형을 복원한다.
+  점검 초안만 `registration_type=PROFILE_REVIEW`로 표시한다. 구버전에서도 일반 접수가 열리지 않도록 `registration_enabled=false`로 저장한다.
+- `V20261223143500`은 점검 글의 기존 신청을 보존하고 공개 상태를 숨김으로 바꾼다. DB 제약으로 점검 글의 공개와 일반 접수 활성화를 모두 막는다.
+  구버전 서버에서 해당 변경을 강제하면 제약 위반으로 실패한다. 점검 접수를 정식으로 열기 전에 이 제약과 공개 조회 조건을 함께 변경해야 한다.
+
 - Event 행이 총정원·수동 마감을 소유하고 실제 신청 수는 EventRegistration에서 집계한다. 목록은 이벤트 ID별 집계 쿼리 한 번을 사용한다.
 - 접수·이벤트 변경/마감·삭제·신청 삭제·입금 변경은 같은 Event 행을 PESSIMISTIC_WRITE로 잠근다. 정원 검사와 접수는
   READ_COMMITTED 트랜잭션에서 잠금 후 최신 신청 수를 읽고 저장한다. MySQL REPEATABLE READ의 이전 스냅샷을 피한다.

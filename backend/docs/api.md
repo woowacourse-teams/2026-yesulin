@@ -626,7 +626,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 이미 연결된 공고는 그대로 둔다. 이후 가져오는 공고는 기획사 자동 연결과 함께 묶음 규칙으로 공연사가 없는 공고에 공연사를 연결한다.
 `admin_audit_logs`에 `AUDITION_POST_COMPANY_AUTHOR_LINKED`·`AUDITION_POST_COMPANY_AUTHOR_UNLINKED`로 남긴다.
 
-## 이벤트 — 17개
+## 이벤트 — 19개
 
 운영자가 쓰는 이벤트 글(`Event`)과 메인 상단 이벤트 배너다. 공개 API는 로그인 없이, 운영 API는 `ADMIN`만 호출한다. `eventId`는 숫자 ID다.
 
@@ -637,9 +637,11 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | GET | `/api/v1/public/events/banners` | 공개 | 없음 | `200 EventBannersResponse(banners: EventBannerResult[])` |
 | POST | `/api/v1/admin/event-images/uploads` | Admin | `PrepareEventImageUploadRequest(contentType, size)` | `201 EventImageUploadResult(url, method, headers, expiresAt, imageUrl)` |
 | GET | `/api/v1/admin/events` | Admin | 없음 | `200 AdminEventsResponse(events)` |
-| POST | `/api/v1/admin/events` | Admin | `WriteEventRequest` | `201 AdminEventResult` |
+| POST | `/api/v1/admin/events` | Admin | 일반·외부 `WriteEventRequest` | `201 AdminEventResult` |
+| POST | `/api/v1/admin/events/profile-review` | Admin | 점검 `WriteEventRequest` | `201 AdminEventResult` |
 | GET | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `200 AdminEventResult` |
-| PUT | `/api/v1/admin/events/{eventId}` | Admin | `WriteEventRequest` | `200 AdminEventResult` |
+| PUT | `/api/v1/admin/events/{eventId}` | Admin | 일반·외부 `WriteEventRequest` | `200 AdminEventResult` |
+| PUT | `/api/v1/admin/events/{eventId}/profile-review` | Admin | 점검 `WriteEventRequest` | `200 AdminEventResult` |
 | PATCH | `/api/v1/admin/events/{eventId}/status` | Admin | `ChangeEventStatusRequest(status: PUBLISHED/HIDDEN)` | `200 AdminEventResult` |
 | DELETE | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `204` |
 | POST | `/api/v1/public/events/{eventId}/registrations/photo-uploads` | 공개 | `PreparePhotoUploadRequest(contentType, size)` | `201 EventRegistrationPhotoUploadResult(url, method, headers, expiresAt, uploadKey)` |
@@ -650,10 +652,27 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | PATCH | `/api/v1/admin/events/{eventId}/registration-status` | Admin | `{ closed: boolean }` | `200 AdminEventResult` |
 | PATCH | `/api/v1/admin/events/{eventId}/registrations/{registrationId}/payment-status` | Admin | `{ paymentStatus: PENDING 또는 CONFIRMED }` | `200 AdminEventRegistrationResult` |
 
+`WriteEventRequest`, 운영 목록·상세와 공개 상세는 `registrationType`으로 신청 방식을 구분한다.
+
+| registrationType | registrationEnabled 응답 | 동작 |
+| --- | --- | --- |
+| `EXTERNAL` | false | 외부 링크를 열고, 주소를 비우면 신청 버튼을 숨긴다. |
+| `GENERAL` | true | 기존 비회원 참가 신청서와 선택형 무료 명함을 사용한다. |
+| `PROFILE_REVIEW` | false | 점검용 초안을 저장한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
+
+요청의 명시적 유형이 `registrationEnabled`보다 우선한다. 유형이 없는 기존 요청은 이 값이 true면 `GENERAL`, false면 `EXTERNAL`로 해석한다.
+점검 저장은 `/profile-review`가 붙은 두 경로에서만 가능하며 요청에 `registrationType=PROFILE_REVIEW`가 필요하다.
+점검 초안을 일반·외부로 전환할 때는 일반 수정 경로에 새 유형을 명시한다. 경로와 유형이 맞지 않거나 점검 글을 수정하면서 유형을 생략하면
+`400 EVENT_INVALID_INPUT`이다. 두 불리언 `registrationEnabled`와 `registrationConfirmationEnabled` 자체가 빠지면 `400 INVALID_REQUEST`다.
+
+공개 중이거나 신청이 남은 글은 점검으로 바꿀 수 없다. 이미 점검 유형인 글이 공개 상태로 남아 있으면 숨긴 뒤 편집할 수 있다.
+점검 글에 기존 신청이 남아 있으면 신청 내역 조회와 숨기기를 유지하고 글 설정 변경은 거절한다.
+점검 글은 공개·모집 전환을 막으며 `registrationStatus`는 `DISABLED`다. 공개 목록·배너에서 제외하고 공개 상세·신청·사진 준비는 `404 EVENT_NOT_FOUND`다.
+
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),
 `registrationCapacity`(관계자·배우(일반 참가자 포함) 합산 총정원, null은 무제한, 1명 이상의 정수),
 `startsOn`·`endsOn`(`YYYY-MM-DD`, 종료일이 시작일보다 앞서면 400), `applyUrl`(http·https 주소, 500자), `applyLabel`(신청 버튼 문구,
-30자, `applyUrl`도 참가 신청서도 없으면 지운다), `registrationEnabled`(켜면 신청 버튼이 외부 주소 대신 예술in 참가 신청서를 연다),
+30자, `applyUrl`도 참가 신청서도 없으면 지운다), `registrationEnabled`(기존 내부 신청서 사용 여부),
 `registrationNotice`(참가 신청서 위에 보일 보증금·계좌 같은 안내, 줄바꿈을 살린 2000자, 신청서를 끄면 지운다),
 `registrationConfirmationEnabled`(기본 false, 신청 전 확인 팝업 사용), `registrationConfirmationMessage`(팝업 안내, 줄바꿈 유지, 2000자,
 팝업을 켜면 필수이며 공백만 있는 값은 거절한다. 팝업이나 참가 신청서를 끄면 내용을 지운다),
@@ -672,10 +691,10 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 없는 글은 `404 EVENT_NOT_FOUND`다. 생성·수정·상태 변경·삭제는 `admin_audit_logs`에 `EVENT_CREATED`·`EVENT_EDITED`·
 `EVENT_STATUS_CHANGED`·`EVENT_DELETED`로 남기며 글 원문은 담지 않는다.
 
-공개 목록·상세는 `PUBLISHED`인 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
+공개 목록·상세는 점검 유형을 제외한 `PUBLISHED` 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
 `id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`을 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
-`registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
-`businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationEnabled`,
+`registrationType`, `registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
+`businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationType`, `registrationEnabled`,
 `registrationNotice`, `businessCardClosesAt`, `registrationConfirmationEnabled`, `registrationConfirmationMessage`를 준다.
 공개 상세도 팝업 설정 두 필드를 포함한다. 팝업은 입력 검사를 통과한 뒤 표시하며 최종 확인 전에는 신청을 보내지 않는다.
 `phase`는 한국 날짜로 시작일 전이면 `UPCOMING`, 종료일이 지났으면 `ENDED`, 나머지(기간을 비운 글 포함)는 `ONGOING`이다.
@@ -691,7 +710,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 ### 이벤트 참가 신청
 
-`registrationEnabled`를 켠 이벤트는 로그인 없이 예술in 참가 신청서로 신청을 받는다. 신규 신청은 공개했고 참가 신청서를 켰으며 한국 날짜로
+`GENERAL` 이벤트는 로그인 없이 예술in 참가 신청서로 신청을 받는다. 신규 신청은 공개했고 참가 신청서를 켰으며 한국 날짜로
 종료일이 지나지 않은 이벤트만 받는다. 공개하지 않은 이벤트는 `404 EVENT_NOT_FOUND`, 신청서를 끄거나 종료일이 지난 이벤트는
 `409 EVENT_REGISTRATION_CLOSED`다. 명함 제작 마감 시각이 지나면 참가 신청은 계속 받되, 신규 명함 희망 신청과 명함 사진 업로드는
 `409 EVENT_BUSINESS_CARD_CLOSED`다. 쓰기 요청은 CSRF 헤더가 필요하다.
@@ -746,7 +765,7 @@ SNS 유형(`snsPlatform`, 기존 신청은 null 가능)과 관계자의 지금 �
 공개 목록도 `registrationStatus`를 포함하며 값은 `OPEN`·`CLOSED`(수동)·`FULL`(정원 도달)·`ENDED`·`DISABLED`다.
 `registrationOpen`은 이 상태가 OPEN일 때만 true다. 공개 여부·종료일·수동 마감·정원 순으로 판정한다.
 
-모집 상태 PATCH는 참가 신청서를 사용하는 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
+모집 상태 PATCH는 `GENERAL` 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
 false로 바꿔도 종료일과 정원 조건을 다시 검사한다. 변경은 `EVENT_REGISTRATION_STATUS_CHANGED`로 기록한다.
 신청 삭제로 빈자리가 생기면 자동 마감은 해제되지만 수동 마감은 유지한다.
 

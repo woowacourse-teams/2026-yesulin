@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { emptyEventDraft, writeOfEvent } from "../events/draft";
 import { reportError } from "../monitoring/report-error";
 import { isRequestId, REQUEST_ID_HEADER } from "../monitoring/request-id";
 import {
   changeMemberStatus, deleteUnusedFiles, fetchAuditLogs, fetchAuditionPosts, fetchLogs, fetchOpenChatVisits, fetchOtrRedirects,
-  fetchShows, fetchUnusedFiles, normalizeAdminLog, resendMemberVerification,
+  createEvent, fetchShows, fetchUnusedFiles, normalizeAdminLog, resendMemberVerification, updateEvent,
 } from "./api";
 
 vi.mock("../monitoring/report-error", () => ({ reportError: vi.fn() }));
@@ -11,6 +12,51 @@ vi.mock("../monitoring/report-error", () => ({ reportError: vi.fn() }));
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("이벤트 신청 방식 저장", () => {
+  const review = writeOfEvent({ ...emptyEventDraft(), title: "점검", body: "안내", registrationType: "PROFILE_REVIEW" });
+
+  function mockEventResponse(body: object, status = 200) {
+    vi.stubGlobal("document", { cookie: "XSRF-TOKEN=admin-csrf" });
+    const send = vi.fn().mockImplementation(() => Response.json(body, { status }));
+    vi.stubGlobal("fetch", send);
+    return send;
+  }
+
+  it("점검 초안 생성과 수정은 일반 신청을 끄고 전용 경로로만 전송한다", async () => {
+    const send = mockEventResponse({ ...review, id: 7 });
+    await createEvent(review);
+    await updateEvent(7, { ...review, registrationEnabled: true });
+    const body = JSON.stringify({ ...review, registrationEnabled: false });
+    expect(send).toHaveBeenNthCalledWith(1, "/api/v1/admin/events/profile-review", expect.objectContaining({ method: "POST", body }));
+    expect(send).toHaveBeenNthCalledWith(2, "/api/v1/admin/events/7/profile-review", expect.objectContaining({ method: "PUT", body }));
+  });
+
+  it("전용 경로가 없는 구 서버에서는 일반 경로로 재시도하지 않는다", async () => {
+    const send = mockEventResponse({}, 404);
+    await expect(createEvent(review)).rejects.toMatchObject({ status: 404 });
+    expect(send).toHaveBeenCalledExactlyOnceWith("/api/v1/admin/events/profile-review", expect.anything());
+  });
+
+  it.each([
+    { registrationEnabled: false },
+    { registrationEnabled: true, registrationType: "GENERAL" },
+    { registrationEnabled: true, registrationType: "PROFILE_REVIEW" },
+  ])("신청 방식이 맞지 않는 저장 응답 %o를 성공으로 간주하지 않는다", async (body) => {
+    mockEventResponse({ id: 7, ...body });
+    await expect(createEvent(review)).rejects.toThrow("신청 방식");
+    await expect(updateEvent(7, review)).rejects.toThrow("신청 방식");
+  });
+
+  it.each(["GENERAL", "EXTERNAL"] as const)("기존 %s 방식은 유형 없는 응답과 일반 경로를 유지한다", async (registrationType) => {
+    const write = writeOfEvent({ ...emptyEventDraft(), registrationType });
+    const send = mockEventResponse({ id: 7, registrationEnabled: write.registrationEnabled });
+    await createEvent(write);
+    await updateEvent(7, write);
+    expect(send).toHaveBeenNthCalledWith(1, "/api/v1/admin/events", expect.objectContaining({ method: "POST" }));
+    expect(send).toHaveBeenNthCalledWith(2, "/api/v1/admin/events/7", expect.objectContaining({ method: "PUT" }));
+  });
 });
 
 describe("admin API", () => {

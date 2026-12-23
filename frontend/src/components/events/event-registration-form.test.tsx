@@ -540,7 +540,7 @@ it("일반 참가자도 두 구분 중 배우를 선택하고 명함 없이 신�
 const available: PublicEvent = {
   id: 2, title: "교류회", summary: null, startsOn: null, endsOn: null, phase: "ONGOING", coverImageUrl: null,
   registrationStatus: "OPEN", body: "", detailBody: null, detailImageUrls: [], applyUrl: null, applyLabel: null,
-  registrationEnabled: true, registrationOpen: true, registrationCapacity: 1, registrationCount: 0,
+  registrationType: "GENERAL", registrationEnabled: true, registrationOpen: true, registrationCapacity: 1, registrationCount: 0,
   registrationClosed: false, registrationNotice: null, registrationConfirmationEnabled: false,
   registrationConfirmationMessage: null, businessCardOpen: true, businessCardClosesAt: null,
 };
