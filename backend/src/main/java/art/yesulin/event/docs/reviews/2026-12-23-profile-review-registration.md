@@ -60,13 +60,15 @@ DI·스케줄러·파일·의존성·이전 문서와 링크를 대조했고 진
 
 | 문제 ID | 신규/기존 | 심각도·유형·유입 | 발견 경로 | 최초 확정(+09:00) / 최초 기록 PR | 해결 시각(+09:00) | 문제·근거 | 조치·상태·수정 후 검증 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-23-profile-review-registration-F01 | 신규 | P3 CODE INTRODUCED | PRECHECK | 2026-12-23T15:03:31+09:00 / PENDING | 2026-12-23T15:05:31+09:00 | 저장소 범위 조회와 테스트의 줄 길이·변수 선언 위치가 규칙을 벗어남 | FIXED · 줄 분리와 지역 변수 고정 후 Checkstyle 통과 |
-| 2026-12-23-profile-review-registration-F02 | 신규 | P2 POLICY EXISTING | PRECHECK | 2026-12-23T15:06:42+09:00 / PENDING | 2026-12-23T15:12:58+09:00 | 로컬 버킷 정책에서 비공개 경로까지 익명 읽기를 허용 | FIXED · 익명 읽기를 public/으로 제한. Moto에서 원본 비서명 GET 403. LocalStack의 200 응답은 아래에 별도 기록 |
-| 2026-12-23-profile-review-registration-F03 | 신규 | P3 UNUSED INTRODUCED | INDEPENDENT_REVIEW | 2026-12-23T15:10:12+09:00 / PENDING | 2026-12-23T15:11:19+09:00 | 인증 업로드 진단 콜백 누락으로 새 진단 구분이 사용되지 않음 | FIXED · 진단 연결 후 새 키로 재시도 성공과 이름·키·연락처·원문 미전송 검증 |
-| 2026-12-23-profile-review-registration-F04 | 신규 | P3 FLOW INTRODUCED | INDEPENDENT_REVIEW | 2026-12-23T15:10:12+09:00 / PENDING | 2026-12-23T15:11:19+09:00 | PDF 전송 실패 시 사진 안내 노출 | FIXED · PDF 안내와 오류 ID 표시 테스트 통과 |
-| 2026-12-23-profile-review-registration-F05 | 신규 | P3 TEST INTRODUCED | INDEPENDENT_REVIEW | 2026-12-23T15:10:22+09:00 / PENDING | 2026-12-23T15:11:19+09:00 | 모의 서버가 요청 형식 오류와 잘못된 PDF 위치 값을 구별하지 못함 | FIXED · 빈 값·0바이트·null·범위 밖 startxref의 400 오류 코드 검증 |
+| 2026-12-23-profile-review-registration-F01 | 신규 | P3 CODE INTRODUCED | PRECHECK | 2026-12-23T15:03:31+09:00 / #694 | 2026-12-23T15:05:31+09:00 | 저장소 범위 조회와 테스트의 줄 길이·변수 선언 위치가 규칙을 벗어남 | FIXED · 줄 분리와 지역 변수 고정 후 Checkstyle 통과 |
+| 2026-12-23-profile-review-registration-F02 | 신규 | P2 POLICY EXISTING | PRECHECK | 2026-12-23T15:06:42+09:00 / #694 | 2026-12-23T15:12:58+09:00 | 로컬 버킷 정책에서 비공개 경로까지 익명 읽기를 허용 | FIXED · 익명 읽기를 public/으로 제한. Moto에서 원본 비서명 GET 403. LocalStack의 200 응답은 검증 환경에 별도 기록 |
+| 2026-12-23-profile-review-registration-F03 | 신규 | P3 UNUSED INTRODUCED | INDEPENDENT_REVIEW | 2026-12-23T15:10:12+09:00 / #694 | 2026-12-23T15:11:19+09:00 | 인증 업로드 진단 콜백 누락으로 새 진단 구분이 사용되지 않음 | FIXED · 진단 연결 후 새 키로 재시도 성공과 이름·키·연락처·원문 미전송 검증 |
+| 2026-12-23-profile-review-registration-F04 | 신규 | P3 FLOW INTRODUCED | INDEPENDENT_REVIEW | 2026-12-23T15:10:12+09:00 / #694 | 2026-12-23T15:11:19+09:00 | PDF 전송 실패 시 사진 안내 노출 | FIXED · PDF 안내와 오류 ID 표시 테스트 통과 |
+| 2026-12-23-profile-review-registration-F05 | 신규 | P3 TEST INTRODUCED | INDEPENDENT_REVIEW | 2026-12-23T15:10:22+09:00 / #694 | 2026-12-23T15:11:19+09:00 | 모의 서버가 요청 형식 오류와 잘못된 PDF 위치 값을 구별하지 못함 | FIXED · 빈 값·0바이트·null·범위 밖 startxref의 400 오류 코드 검증 |
 
 ## 사건 이력
+
+게시 전 이력의 PENDING은 최초 게시한 [#694](https://github.com/woowacourse-teams/2026-yesulin/pull/694)에 연결한다.
 
 | 사건 ID | 문제 ID | 사건 | 발생 시각(+09:00) | 근거 | 최초 PR |
 | --- | --- | --- | --- | --- | --- |
@@ -79,4 +81,4 @@ DI·스케줄러·파일·의존성·이전 문서와 링크를 대조했고 진
 | 2026-12-23-profile-review-registration-E07 | 2026-12-23-profile-review-registration-F03 | FIXED | 2026-12-23T15:11:19+09:00 | 진단 연결 후 새 키로 재시도 성공과 이름·키·연락처·원문 미전송 검증 | PENDING |
 | 2026-12-23-profile-review-registration-E08 | 2026-12-23-profile-review-registration-F04 | FIXED | 2026-12-23T15:11:19+09:00 | PDF 안내와 오류 ID 표시 테스트 통과 | PENDING |
 | 2026-12-23-profile-review-registration-E09 | 2026-12-23-profile-review-registration-F05 | FIXED | 2026-12-23T15:11:19+09:00 | 빈 값·0바이트·null·범위 밖 startxref의 400 오류 코드 검증 | PENDING |
-| 2026-12-23-profile-review-registration-E10 | 2026-12-23-profile-review-registration-F02 | FIXED | 2026-12-23T15:12:58+09:00 | 익명 읽기를 public/으로 제한. Moto에서 원본 비서명 GET 403. LocalStack의 200 응답은 아래에 별도 기록 | PENDING |
+| 2026-12-23-profile-review-registration-E10 | 2026-12-23-profile-review-registration-F02 | FIXED | 2026-12-23T15:12:58+09:00 | 익명 읽기를 public/으로 제한. Moto에서 원본 비서명 GET 403. LocalStack의 200 응답은 검증 환경에 별도 기록 | PENDING |
