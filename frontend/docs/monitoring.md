@@ -36,6 +36,8 @@ Sentry 실패 이벤트에는 검색 가능한 `request_id` 태그로 붙는다.
 - 성능 trace는 개발 환경 100%, production 5%다.
 - Session Replay와 Sentry Logs는 현재 사용하지 않는다.
 - 사용자 정보, 쿠키, HTTP 헤더·본문, URL query, 로컬 변수는 수집하지 않는다.
+- 브라우저에서 S3 서명 URL과 `/private/` 경로는 요청 성능 추적과 breadcrumb에서 제외한다.
+  전송 직전에도 해당 URL이 남은 하위 span을 제외하고 오류 메시지에 포함된 주소를 가린다.
 - console 및 클릭 breadcrumb도 입력값 노출 가능성을 줄이기 위해 제외한다.
 
 ## 연결 확인
