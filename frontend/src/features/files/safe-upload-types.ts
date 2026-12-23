@@ -1,4 +1,4 @@
-export const uploadFlows = ["APPLICATION_PHOTO", "PROFILE_PHOTO", "PERFORMANCE_POSTER", "SHOW_IMAGE", "AUDITION_POST_FILE", "COMPANY_PHOTO", "EVENT_IMAGE"] as const;
+export const uploadFlows = ["APPLICATION_PHOTO", "PROFILE_PHOTO", "PERFORMANCE_POSTER", "SHOW_IMAGE", "AUDITION_POST_FILE", "COMPANY_PHOTO", "EVENT_IMAGE", "EVENT_PROFILE_PDF"] as const;
 export type UploadFlow = typeof uploadFlows[number];
 
 export const uploadStages = ["PREPARE", "UPLOAD_REQUEST", "PUT", "COMPLETION", "RETRY", "SUBMISSION"] as const;
@@ -71,7 +71,7 @@ export class SafeUploadError extends Error {
     readonly httpStatus?: number;
     readonly cause: unknown;
   }) {
-    super(userMessage(input.stage, input.incidentId), { cause: input.cause });
+    super(userMessage(input.stage, input.incidentId, input.flow), { cause: input.cause });
     this.name = "SafeUploadError";
     this.incidentId = input.incidentId;
     this.flow = input.flow;
@@ -82,13 +82,18 @@ export class SafeUploadError extends Error {
   }
 }
 
-function userMessage(stage: UploadStage, incidentId: string) {
-  const action = stage === "PREPARE"
-    ? "사진을 읽지 못했습니다. 해당 사진을 다시 선택해 주세요."
-    : stage === "UPLOAD_REQUEST"
-      ? "업로드를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요."
-      : stage === "COMPLETION"
-        ? "사진 검증을 완료하지 못했습니다. 다시 시도해 주세요."
-        : "사진 전송을 완료하지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.";
+function userMessage(stage: UploadStage, incidentId: string, flow: UploadFlow) {
+  const action = uploadAction(stage, flow);
   return `${action} 문의 시 오류 ID ${incidentId}를 알려 주세요.`;
+}
+
+function uploadAction(stage: UploadStage, flow: UploadFlow) {
+  if (stage === "UPLOAD_REQUEST") return "업로드를 준비하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  if (flow === "EVENT_PROFILE_PDF") {
+    if (stage === "PREPARE") return "PDF를 읽지 못했습니다. 파일을 다시 선택해 주세요.";
+    return "PDF 전송을 완료하지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.";
+  }
+  if (stage === "PREPARE") return "사진을 읽지 못했습니다. 해당 사진을 다시 선택해 주세요.";
+  if (stage === "COMPLETION") return "사진 검증을 완료하지 못했습니다. 다시 시도해 주세요.";
+  return "사진 전송을 완료하지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.";
 }

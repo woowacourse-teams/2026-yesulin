@@ -62,6 +62,10 @@ MSW도 한국 시간의 게시일 필터·정렬·합계를 동일하게 적용�
   추천과 별도로 원문 상세를 서버 렌더링한다. 추천 API가 늦거나 실패해도 원문을 볼 수 있다.
 - `/api/v1/public/companies/**` (공연사 화면과 그 공연사의 공개 공고). 공고 상세 응답의 `company`도 같은 요약이다. MSW가 공연사
   3곳과 고정 연결을 응답하고, 운영자 공연사 관리(`/api/v1/admin/companies/**`)도 같은 메모리로 응답한다.
+- `/api/v1/events/{eventId}/profile-review-registrations`는 회원 전용 [점검 신청 API](../../backend/docs/api.md#회원-프로필-점검-신청--3개)다.
+  `features/events/profile-review.ts`에서 25MB PDF를 확인하고 새 키로 한 번까지 재전송한다. 최종 신청과
+  본인 조회를 분리한다. 현재 화면에서 호출하지 않으며 기본 목도 비공개 상태를 유지한다.
+  회원 인증을 실제 서버로 넘기는 환경에서는 이 요청도 실제 서버로 보낸다. 기존 심사·추출 분석에는 기록하지 않는다.
 - `/api/v1/public/events/**` (이벤트 목록·상세와 메인 이벤트 배너)와 `/api/v1/admin/events/**`, `/api/v1/admin/event-images/uploads`
   (운영자 이벤트 관리·이미지 업로드). `body`는 자유 형식 개요로 유지하며, 하단 상세 설명 `detailBody`와 순서가 있는
   `detailImageUrls`는 별도로 저장한다. 운영자 폼에서 `registrationConfirmationEnabled`·`registrationConfirmationMessage`로

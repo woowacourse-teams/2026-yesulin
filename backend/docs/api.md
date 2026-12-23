@@ -626,6 +626,29 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 이미 연결된 공고는 그대로 둔다. 이후 가져오는 공고는 기획사 자동 연결과 함께 묶음 규칙으로 공연사가 없는 공고에 공연사를 연결한다.
 `admin_audit_logs`에 `AUDITION_POST_COMPANY_AUTHOR_LINKED`·`AUDITION_POST_COMPANY_AUTHOR_UNLINKED`로 남긴다.
 
+## 회원 프로필 점검 신청 — 3개
+
+`/api/v1/events/{eventId}/profile-review-registrations` 아래의 회원 API다. 세션의 `ACTIVE` 회원
+(`APPLICANT` 또는 `PRODUCER`)만 사용한다. 회원 번호는 받지 않는다. 쓰기에는 CSRF 헤더가 필요하다.
+현재 관리자 화면과 DB에서 점검 이벤트 공개를 차단한다. 일반 행사와 점검 초안에는 새 접수를 열지 않는다.
+
+| Method | 하위 경로 | Request | Response |
+| --- | --- | --- | --- |
+| POST | `/pdf-uploads` | `originalFilename`, `contentType`, `size` | 201 · `uploadKey`, `url`, `method`, `headers`, `expiresAt`, `noticeVersion` |
+| POST | 기본 경로 | `uploadKey`, `name`, `phone`, `email`, `noticeVersion`, `privacyAgreed`, `aiReviewAgreed` | 201 · `id`, `createdAt` |
+| GET | `/me` | 없음 | 200 · 본인의 `id`, `createdAt` 또는 미신청이면 두 값 모두 null |
+
+- 파일 하나의 이름(255자 이내, .pdf), `application/pdf`, 1~26,214,400바이트를 보낸다. 발급된 헤더 그대로
+  기한 안에 비공개 URL에 PUT하고 같은 기한 안에 최종 신청한다. PUT 성공만으로 신청이 끝나지 않는다.
+- 이름은 50자 이내, 국내 휴대폰 번호는 하이픈 없이도 입력 가능하며 이메일은 254자 이내다.
+  고지한 버전(`profile-review-v1`)과 개인정보 및 AI 점검 동의 두 값이 모두 true여야 한다.
+- 미인증 401, 관리자·비활성 403, 일반 행사·비공개 점검 글 404 `EVENT_NOT_FOUND`다. 접수 이력이 있는
+  본인은 마감·숨김 뒤에도 /me로 확인한다. 다른 사람의 연락처나 파일 주소는 제공하지 않는다.
+- 형식 오류는 400 `INVALID_REQUEST`, 연락처·동의·파일 검증 실패와 타인·타 행사·만료 키는 400
+  `EVENT_INVALID_INPUT`이다. 저장소 확인 장애는 502 `EVENT_PDF_UNAVAILABLE`로 재시도할 수 있다.
+  마감·정원 초과는 409 `EVENT_REGISTRATION_CLOSED`, 기존 접수는 409 `EVENT_REGISTRATION_DUPLICATE`다.
+  최종 응답을 받지 못한 경우 본인 접수를 먼저 조회한다.
+
 ## 이벤트 — 19개
 
 운영자가 쓰는 이벤트 글(`Event`)과 메인 상단 이벤트 배너다. 공개 API는 로그인 없이, 운영 API는 `ADMIN`만 호출한다. `eventId`는 숫자 ID다.

@@ -75,6 +75,12 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
         return presign(request, Map.of("Content-Type", contentType, "If-None-Match", request.ifNoneMatch()));
     }
 
+    @Override
+    public PresignedUpload createUploadIfAbsent(String objectKey, String contentType, long size) {
+        PutObjectRequest request = uploadRequest(objectKey, contentType).contentLength(size).ifNoneMatch("*").build();
+        return presign(request, Map.of("Content-Type", contentType, "If-None-Match", request.ifNoneMatch()));
+    }
+
     private PutObjectRequest.Builder uploadRequest(String objectKey, String contentType) {
         return PutObjectRequest.builder()
                 .bucket(properties.bucket())
@@ -175,21 +181,34 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     public Optional<byte[]> readPrefix(
             String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
     ) {
+        return range(objectKey, expected, 0, maxBytes, timeout);
+    }
+
+    @Override
+    public Optional<byte[]> readSuffix(String key, StoredObjectMetadata expected, int maxBytes, Duration timeout) {
+        return range(key, expected, Math.max(0, expected.size() - maxBytes), maxBytes, timeout);
+    }
+
+    private Optional<byte[]> range(
+            String objectKey, StoredObjectMetadata expected, long start, int maxBytes, Duration timeout
+    ) {
         if (maxBytes <= 0 || expected.size() <= 0) {
             return Optional.empty();
         }
         GetObjectRequest request = GetObjectRequest.builder()
                 .bucket(properties.bucket()).key(toPhysicalKey(objectKey))
-                .range("bytes=0-" + (maxBytes - 1))
+                .range("bytes=" + start + "-" + (start + maxBytes - 1))
                 .overrideConfiguration(config -> config.apiCallTimeout(timeout)).build();
         int length = (int) Math.min(expected.size(), maxBytes);
-        return S3ReadAttempt.execute(() -> fetchPrefix(request, expected, length));
+        return S3ReadAttempt.execute(() -> fetchRange(request, expected, start, length));
     }
 
-    private Optional<byte[]> fetchPrefix(GetObjectRequest request, StoredObjectMetadata expected, int length) {
+    private Optional<byte[]> fetchRange(
+            GetObjectRequest request, StoredObjectMetadata expected, long start, int length
+    ) {
         try {
             return verificationClient.getObject(request,
-                    (response, input) -> readRange(response, input, expected, length));
+                    (response, input) -> readRange(response, input, expected, start, length));
         } catch (S3Exception exception) {
             if (exception.statusCode() == 404 || exception.statusCode() == 416) {
                 return Optional.empty();
@@ -199,9 +218,10 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     }
 
     private Optional<byte[]> readRange(
-            GetObjectResponse response, AbortableInputStream input, StoredObjectMetadata expected, int length
+            GetObjectResponse response, AbortableInputStream input, StoredObjectMetadata expected,
+            long start, int length
     ) throws IOException {
-        if (!matchesRange(response, expected, length)) {
+        if (!matchesRange(response, expected, start, length)) {
             input.abort();
             return Optional.empty();
         }
@@ -213,8 +233,10 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
         return Optional.of(bytes);
     }
 
-    private boolean matchesRange(GetObjectResponse response, StoredObjectMetadata expected, int length) {
-        String range = "bytes 0-" + (length - 1) + "/" + expected.size();
+    private boolean matchesRange(
+            GetObjectResponse response, StoredObjectMetadata expected, long start, int length
+    ) {
+        String range = "bytes " + start + "-" + (start + length - 1) + "/" + expected.size();
         return response.sdkHttpResponse().statusCode() == 206
                 && range.equals(response.contentRange())
                 && response.contentLength() != null && response.contentLength() == length

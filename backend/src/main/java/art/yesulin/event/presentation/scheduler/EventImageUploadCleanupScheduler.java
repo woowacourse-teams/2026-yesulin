@@ -2,6 +2,7 @@ package art.yesulin.event.presentation.scheduler;
 
 import art.yesulin.event.application.image.EventImageService;
 import art.yesulin.event.application.registration.EventRegistrationService;
+import art.yesulin.event.application.review.ProfileReviewCleanup;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -14,6 +15,12 @@ public class EventImageUploadCleanupScheduler {
 
     private final EventImageService imageService;
     private final EventRegistrationService registrationService;
+    private final ProfileReviewCleanup reviewCleanup;
+
+    @Scheduled(fixedDelayString = "PT15M", initialDelayString = "PT15M")
+    public void deleteExpiredReviewPdfs() {
+        reviewCleanup.sweep();
+    }
 
     @Scheduled(cron = "0 50 4 * * *", zone = "Asia/Seoul")
     public void deleteUnclaimedUploads() {

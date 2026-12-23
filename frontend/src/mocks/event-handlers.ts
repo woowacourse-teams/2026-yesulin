@@ -6,6 +6,7 @@ import type { AdminEvent, AdminEventBusinessCard, AdminEventRegistration, AdminE
 import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/events/types";
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
+import { profileReviewHandlers } from "./profile-review-handlers";
 import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
 import {
   invalidCareerMonth, invalidRegistration, registrationInput, sameRegistration, validRegistrationRequest, type RegistrationInput,
@@ -378,6 +379,8 @@ function applyDraft(input: AdminEventWrite, review: boolean, event?: Mutable<Adm
 }
 
 export const eventHandlers = [
+  ...profileReviewHandlers((id) => published().find((event) =>
+    event.id === id && event.registrationType === "PROFILE_REVIEW")),
   http.get("/api/v1/public/events", async () => {
     if (realEventsEnabled) return passthrough();
     await delay(120);

@@ -62,6 +62,8 @@ it.each(["producerLoginEnabled", "socialLoginEnabled", "applicantProfileApiEnabl
     const routes = [
       ["/public/events", "GET"], ["/public/events/banners", "GET"], ["/public/events/2", "GET"],
       ["/public/events/2/registrations/photo-uploads", "POST"], ["/public/events/2/registrations", "POST"],
+      ["/events/2/profile-review-registrations/pdf-uploads", "POST"],
+      ["/events/2/profile-review-registrations", "POST"], ["/events/2/profile-review-registrations/me", "GET"],
       ["/admin/events/profile-review", "POST"], ["/admin/events/2/profile-review", "PUT"],
       ["/admin/events/2/registrations", "GET"], ["/public/business-cards/any-card", "GET"],
       ["/public/business-cards/any-card/visit", "GET"],

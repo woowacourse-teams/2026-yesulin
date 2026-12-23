@@ -1,0 +1,76 @@
+import { request } from "@/features/auditions/api-client";
+import { reportUploadDiagnostic } from "@/features/files/upload-diagnostics";
+import { safeUpload } from "@/features/files/safe-upload";
+
+export const MAX_PROFILE_REVIEW_BYTES = 25 * 1024 * 1024;
+export const PROFILE_REVIEW_NOTICE_VERSION = "profile-review-v1";
+
+export type ProfileReviewRegistration = {
+  readonly uploadKey: string;
+  readonly name: string;
+  readonly phone: string;
+  readonly email: string;
+  readonly noticeVersion: string;
+  readonly privacyAgreed: boolean;
+  readonly aiReviewAgreed: boolean;
+};
+
+type UploadTarget = {
+  readonly uploadKey: string;
+  readonly url: string;
+  readonly method: "PUT";
+  readonly headers: Readonly<Record<string, string>>;
+  readonly expiresAt: string;
+  readonly noticeVersion: string;
+};
+
+export type ProfileReviewReceipt = { readonly id: number; readonly createdAt: string };
+type MyRegistration = ProfileReviewReceipt | { readonly id: null; readonly createdAt: null };
+
+function path(eventId: number) {
+  return `/v1/events/${eventId}/profile-review-registrations`;
+}
+
+export async function uploadProfileReviewPdf(eventId: number, file: File, signal?: AbortSignal) {
+  if (!/^.+\.pdf$/i.test(file.name) || (file.type && file.type !== "application/pdf")
+    || !file.size || file.size > MAX_PROFILE_REVIEW_BYTES) {
+    throw new Error("프로필은 25MB 이하 PDF 한 개만 올릴 수 있어요.");
+  }
+  let key = "";
+  await safeUpload({
+    flow: "EVENT_PROFILE_PDF",
+    source: file,
+    reportDiagnostic: reportUploadDiagnostic,
+    originalFilename: file.name,
+    signal,
+    requestUpload: async ({ originalFilename, size }, { incidentId }) => {
+      const target = await request<UploadTarget>(`${path(eventId)}/pdf-uploads`, {
+        method: "POST", signal, headers: { "X-Request-Id": incidentId },
+        body: JSON.stringify({ originalFilename, size, contentType: "application/pdf" }),
+      });
+      if (target.noticeVersion !== PROFILE_REVIEW_NOTICE_VERSION || !target.uploadKey
+        || target.method !== "PUT" || new Headers(target.headers).get("If-None-Match") !== "*") {
+        throw new Error("최신 신청 안내와 업로드 정보를 확인해 주세요.");
+      }
+      key = target.uploadKey;
+      return { fileId: 0, uploadUrl: target.url, method: target.method, headers: target.headers };
+    },
+    completeUpload: async () => {},
+  });
+  return key;
+}
+
+export async function registerForProfileReview(eventId: number, form: ProfileReviewRegistration, signal?: AbortSignal) {
+  let status: number | undefined;
+  const receipt = await request<ProfileReviewReceipt>(path(eventId), {
+    method: "POST", signal, body: JSON.stringify(form),
+  }, (_, code) => { status = code; });
+  if (status !== 201 || !Number.isSafeInteger(receipt?.id) || receipt.id < 1 || !receipt.createdAt) {
+    throw new Error("신청 결과를 확인하지 못했어요.");
+  }
+  return receipt;
+}
+
+export function getMyProfileReviewRegistration(eventId: number, signal?: AbortSignal) {
+  return request<MyRegistration>(`${path(eventId)}/me`, { signal, cache: "no-store" });
+}
