@@ -10,12 +10,16 @@ import { toScreeningApplicant } from "./to-screening-applicant";
 import { toBackendSubmissionDetail, toBackendSubmissionList } from "./submission-contract";
 import { validateApplicationAnswers } from "./validation";
 import { producerProfile } from "../auditions/producer-profile";
+import { memberProfileResponse } from "../profile-member";
 
 const apiPath = "/api";
 const apiError = (status: number, code: string, message: string) => HttpResponse.json({ code, message }, { status });
 
 export const applicantHandlers = [
-  http.get(`${apiPath}/me/profile`, async () => { await delay(220); return HttpResponse.json(applicantProfile()); }),
+  http.get(`${apiPath}/me/profile`, async ({ request }) => {
+    await delay(220);
+    return memberProfileResponse(request, "APPLICANT", applicantProfile);
+  }),
   http.patch(`${apiPath}/me/profile`, async ({ request }) => {
     await delay(240);
     const body = (await request.json()) as UpdateProfileRequest;

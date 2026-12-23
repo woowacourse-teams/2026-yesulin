@@ -5,16 +5,17 @@ import {
   getMyProfileReviewRegistration, PROFILE_REVIEW_NOTICE_VERSION, registerForProfileReview,
   uploadProfileReviewPdf, type ProfileReviewContext, type ProfileReviewReceipt,
 } from "@/features/events/profile-review";
-import type { ReviewContact } from "@/features/events/profile-review-contact";
+import { ReviewAccountChanged, type ReviewContact } from "@/features/events/profile-review-contact";
 
 export type ReviewOutcome = ProfileReviewReceipt | "expired" | "forbidden" | "missing" | "closed" | "changed";
 
 export function reviewBlock(error: unknown) {
+  if (error instanceof ReviewAccountChanged) return "changed";
   if (!(error instanceof AuditionRequestError)) return;
   if (error.status === 401) return "expired";
   if (error.status === 403) return "forbidden";
   if (error.status === 404) return "missing";
-  if (error.code === "EVENT_MEMBER_CHANGED") return "changed";
+  if (error.code === "EVENT_MEMBER_CHANGED" || error.code === "AUTH_MEMBER_CHANGED") return "changed";
   if (error.code === "EVENT_REGISTRATION_CLOSED") return "closed";
 }
 

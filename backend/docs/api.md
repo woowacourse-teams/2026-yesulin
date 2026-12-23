@@ -237,12 +237,21 @@ GET 링크로 검증할 수 없다. 신규 메일에는 URL이나 `redirectUri`�
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
 | POST | `/api/v1/producers` | 공개 | `SignUpProducerRequest` | `201 ProducerResult`, `Location` |
-| GET | `/api/v1/producers/me` | Producer | 없음 | `200 ProducerProfileResult` |
+| GET | `/api/v1/producers/me` | Producer | [회원 확인 헤더](#프로필-조회-회원-확인) 선택 | `200 ProducerProfileResult` |
 | PATCH | `/api/v1/producers/me` | Producer | `UpdateProducerProfileRequest` | `200 ProducerProfileResult` |
 | GET | `/api/v1/producers/me/navigation-tree` | Active Producer | 없음 | `200 ProducerNavigationResponse` |
 
 가입은 회사명 100자, email 320자, password 8~64자, 비밀번호 일치와 `termsAgreed=true`를 검증한다.
 프로필 PATCH는 전달한 필드만 바꾸며 회사명·담당자명은 빈 값으로 지울 수 없다.
+
+### 프로필 조회 회원 확인
+
+배우 프로필과 공연사 프로필 GET은 `X-Expected-Member-Id`를 생략하면 기존 본인 조회와 동일하다.
+점검 신청서에서 연락처를 채울 때는 신청서 진입 당시 회원 번호를 이 헤더에 한 번 보낸다.
+로그인과 역할 확인 후 값이 선행 0 없는 양의 10진 정수(최대 9223372036854775807)가 아니거나
+헤더가 중복되면 400 `INVALID_REQUEST`, 세션 회원과 다르면 조회 전에 409 `AUTH_MEMBER_CHANGED`를 반환한다.
+조회에는 세션 회원 번호만 사용한다. 헤더를 보낸 요청이 성공하면 해당 번호를 `X-Verified-Member-Id`에 담고
+`Cache-Control: no-store`를 설정한다. 응답 본문은 동일하다.
 
 ## 공연 — 10개
 
@@ -646,6 +655,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
   값은 선행 0 없는 양의 10진 정수(최대 9223372036854775807)다. 누락·중복·형식 오류는 400 `INVALID_REQUEST`다.
   로그인·권한 확인 후 세션 회원과 다르면 발급·접수·본인 조회 전에 409 `EVENT_MEMBER_CHANGED`로 거절한다.
   헤더는 일치 여부만 검증하며 실제 조회·저장에는 세션 회원 번호를 사용한다. 저장소 PUT에는 보내지 않는다.
+- 신청서 연락처를 자동 입력할 때는 [프로필 조회 회원 확인](#프로필-조회-회원-확인)을 사용한다.
 - 미인증 401, 관리자·비활성 403, 일반 행사·비공개 점검 글 404 `EVENT_NOT_FOUND`다. 접수 이력이 있는
   본인은 마감·숨김 뒤에도 /me로 확인한다. 다른 사람의 연락처나 파일 주소는 제공하지 않는다.
 - 형식 오류는 400 `INVALID_REQUEST`, 연락처·동의·파일 검증 실패와 타인·타 행사·만료 키는 400
@@ -982,7 +992,7 @@ PASS 변경 또는 연락처 previous 불일치는 409 TIMETABLE_ASSIGNMENT_CONF
 
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/applicants/me/profile` | Applicant | 없음 | `200 ApplicantProfileResult` |
+| GET | `/api/v1/applicants/me/profile` | Applicant | [회원 확인 헤더](#프로필-조회-회원-확인) 선택 | `200 ApplicantProfileResult` |
 | PATCH | `/api/v1/applicants/me/profile` | Applicant | `UpdateApplicantProfileRequest` | `200 ApplicantProfileResult` |
 | POST | `/api/v1/actor-photos/upload-requests` | Applicant | `ActorPhotoUploadRequest` | `201 FileUploadResult` |
 | PATCH | `/api/v1/actor-photos/{fileId}/completion` | Applicant | 없음 | `204` |

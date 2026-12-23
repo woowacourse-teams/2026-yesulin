@@ -5,6 +5,7 @@ import {
 } from "@/features/events/profile-review";
 import { mockCurrentSession } from "./auth-handlers";
 import { realMemberLinkEnabled } from "./member-link-codes";
+import { validMemberId } from "./profile-member";
 
 const route = "/api/v1/events/:eventId/profile-review-registrations";
 const storage = "/mock-storage/event-profile-reviews";
@@ -39,8 +40,7 @@ function currentMember(request: Request) {
   if (session.role === "ADMIN") return failure(403, "AUTH_FORBIDDEN", "권한이 없습니다.");
   if (session.status !== "ACTIVE") return failure(403, "AUTH_INACTIVE_MEMBER", "인증이 필요합니다.");
   const expected = request.headers.get("X-Expected-Member-Id");
-  if (!expected || !/^[1-9]\d{0,18}$/.test(expected)
-    || (expected.length === 19 && expected > "9223372036854775807")) return malformed();
+  if (!validMemberId(expected)) return malformed();
   if (expected !== String(session.memberId)) return failure(409, "EVENT_MEMBER_CHANGED", "로그인 계정이 변경되었습니다.");
   return session.memberId;
 }

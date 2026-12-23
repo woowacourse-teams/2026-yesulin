@@ -22,24 +22,25 @@ const consentErrors = {
   ai: "AI 프로필 점검에 동의해 주세요.",
 };
 
-function useContact(role: Props["role"], finish: Props["finish"]) {
+function useContact(role: Props["role"], expectedMemberId: number, finish: Props["finish"]) {
   const [prefill, setPrefill] = useState<ReviewContact>({ name: "", phone: "", email: "" });
   const [edited, setEdited] = useState<Partial<ReviewContact>>({});
   const [hint, setHint] = useState("회원 정보를 불러오고 있어요.");
   useEffect(() => {
     const controller = new AbortController();
-    getReviewContact(role, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])).then((contact) => {
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+    getReviewContact(role, expectedMemberId, signal).then((contact) => {
       if (controller.signal.aborted) return;
       setPrefill(contact);
       setHint("결과를 받을 연락처를 확인해 주세요. 수정한 내용은 이번 신청에만 사용해요.");
     }).catch((error) => {
       if (controller.signal.aborted) return;
       const block = reviewBlock(error);
-      if (block === "expired" || block === "forbidden") return finish(block);
+      if (block === "changed" || block === "expired" || block === "forbidden") return finish(block);
       setHint("회원 정보를 불러오지 못했어요. 연락처를 직접 입력해 주세요.");
     });
     return () => controller.abort();
-  }, [role, finish]);
+  }, [role, expectedMemberId, finish]);
   function edit(field: keyof ReviewContact, value: string) {
     setEdited((previous) => ({ ...previous, [field]: value }));
   }
@@ -152,7 +153,7 @@ function validate(contact: ReviewContact, file: File | null, privacy: boolean, a
 }
 
 export function ProfileReviewForm({ event, role, expectedMemberId, finish }: Props) {
-  const applicant = useContact(role, finish);
+  const applicant = useContact(role, expectedMemberId, finish);
   const submission = useProfileReviewSubmission({ eventId: event.id, expectedMemberId }, finish);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();

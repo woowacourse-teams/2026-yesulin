@@ -161,7 +161,9 @@ it("공연사 인증 후 담당자 정보로 채우고 없는 이름은 비워 �
   auth.session = { ...auth.session, producerStatus: "ACTIVE" };
   vi.mocked(request).mockResolvedValueOnce({ ...person, companyName: "극단", contactName: null });
   await open();
-  expect(request).toHaveBeenCalledWith("/v1/producers/me", expect.objectContaining({ cache: "no-store" }));
+  expect(request).toHaveBeenCalledWith("/v1/producers/me", expect.objectContaining({
+    cache: "no-store", headers: { "X-Expected-Member-Id": "2" },
+  }), expect.any(Function));
   expect(field("name").value).toBe("");
   expect(field("email").value).toBe(person.email);
 });
@@ -174,7 +176,9 @@ it("늦은 회원 정보는 수동 수정과 삭제를 덮지 않고 계정 전�
   await edit("phone", "010");
   await edit("phone", "");
   await act(async () => delayed.resolve({ basicInformation: person }));
-  expect(request).toHaveBeenCalledWith("/v1/applicants/me/profile", expect.anything());
+  expect(request).toHaveBeenCalledWith("/v1/applicants/me/profile", expect.objectContaining({
+    cache: "no-store", headers: { "X-Expected-Member-Id": "1" },
+  }), expect.any(Function));
   expect(field("name").value).toBe("수정");
   expect(field("phone").value).toBe("");
   expect(field("email").value).toBe(person.email);
@@ -188,6 +192,31 @@ it("늦은 회원 정보는 수동 수정과 삭제를 덮지 않고 계정 전�
   expect(container.textContent).toContain("직접 입력");
   expect(container.textContent).toContain("계정이 변경");
   expect(lookup).toHaveBeenLastCalledWith({ eventId: 7, expectedMemberId: 3 }, expect.anything());
+});
+
+it.each(["APPLICANT", "PRODUCER"] as const)("%s 연락처 조회 중 계정이 바뀌면 기존 입력을 폐기한다", async (role) => {
+  const contact = Promise.withResolvers<unknown>();
+  auth.session = { memberId: 1, credential: "member-1", role, displayName: "회원" };
+  vi.mocked(request).mockReturnValueOnce(contact.promise);
+  await ready();
+  await edit("name", "수동 입력");
+  await act(async () => contact.reject(new AuditionRequestError("", 409, "", "AUTH_MEMBER_CHANGED")));
+  expect(container.textContent).toContain("계정이 변경");
+  expect(container.querySelector("form")).toBeNull();
+  expect(container.textContent).not.toContain(file.name);
+  expect(upload).not.toHaveBeenCalled();
+  expect(register).not.toHaveBeenCalled();
+});
+
+it("계정 전환 전의 늦은 연락처 응답은 새 신청서에 반영하지 않는다", async () => {
+  const contact = Promise.withResolvers<unknown>();
+  vi.mocked(request).mockReturnValueOnce(contact.promise);
+  await open();
+  auth.session = { memberId: 3, credential: "member-3", role: "APPLICANT", displayName: "다른 회원" };
+  await open();
+  await act(async () => contact.resolve({ basicInformation: { name: "이전 회원" } }));
+  expect(field("name").value).toBe(person.name);
+  expect(field("email").value).toBe(person.email);
 });
 
 it("처음 로그인한 계정으로 돌아와도 직전 계정의 입력을 지우고 전환을 알린다", async () => {

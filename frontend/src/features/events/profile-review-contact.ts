@@ -3,23 +3,39 @@ import { applicantProfileApiEnabled } from "@/features/applicants/profile-mode";
 import type { ApplicantProfileResponse } from "@/features/applicants/types";
 import { request } from "@/features/auditions/api-client";
 import type { ProducerProfileResource } from "@/features/auditions/backend-resources";
+import { reviewHeaders } from "./profile-review";
 
 export type ReviewContact = { name: string; phone: string; email: string };
 
-export async function getReviewContact(role: "APPLICANT" | "PRODUCER", signal: AbortSignal): Promise<ReviewContact> {
-  const init = { signal, cache: "no-store" } as const;
+export class ReviewAccountChanged extends Error {}
+
+function verifyContactOwner(expectedMemberId: number) {
+  return (headers: Headers) => {
+    const verified = headers.get("X-Verified-Member-Id");
+    if (!verified) throw new Error("회원 확인 정보가 없습니다.");
+    if (verified !== String(expectedMemberId)) throw new ReviewAccountChanged();
+  };
+}
+
+export async function getReviewContact(
+  role: "APPLICANT" | "PRODUCER", expectedMemberId: number, signal: AbortSignal,
+): Promise<ReviewContact> {
+  const init = { signal, cache: "no-store", headers: reviewHeaders({ expectedMemberId }) } as const;
+  const verify = verifyContactOwner(expectedMemberId);
   if (role === "PRODUCER") {
-    const profile = await request<ProducerProfileResource>("/v1/producers/me", init);
+    const profile = await request<ProducerProfileResource>("/v1/producers/me", init, verify);
     return { name: profile.contactName ?? "", phone: profile.phone ?? "", email: profile.email ?? "" };
   }
-  if (!applicantProfileApiEnabled) return mockApplicantContact(init);
-  const { basicInformation } = await request<BackendProfileResponse>("/v1/applicants/me/profile", init);
+  if (!applicantProfileApiEnabled) {
+    const profile = await request<ApplicantProfileResponse>("/me/profile", init, verify);
+    return mockApplicantContact(profile);
+  }
+  const { basicInformation } = await request<BackendProfileResponse>("/v1/applicants/me/profile", init, verify);
   const { name, phone, email } = basicInformation;
   return { name: name ?? "", phone: phone ?? "", email: email ?? "" };
 }
 
-async function mockApplicantContact(init: RequestInit) {
-  const { answers } = await request<ApplicantProfileResponse>("/me/profile", init);
+function mockApplicantContact({ answers }: ApplicantProfileResponse) {
   function answer(key: string) {
     const value = answers.find((item) => item.key === key)?.value;
     if (typeof value === "string") return value;

@@ -9,6 +9,7 @@
 - [참가 신청 재전송·사진 처리 통합 검증](reviews/2026-12-22-event-registration-integration.md)
 - [회원 프로필 점검 신청 화면과 인증 복귀](reviews/2026-12-23-event-profile-review-application.md)
 - [점검 신청의 계정 전환·로그인 재시도·PDF 읽기 지연 검증](reviews/2026-12-23-event-profile-application-pr695-review.md)
+- [점검 신청 연락처 자동 입력의 회원 일치 검증](reviews/2026-12-24-event-profile-review-contact.md)
 - [회원 전용 점검 신청·PDF 검증](reviews/2026-12-23-profile-review-registration.md)
 - [점검 신청의 파일 검증·정원·추적 정보 보완](reviews/2026-12-23-profile-review-registration-pr694-review.md)
 - [점검 초안 보호와 서버 버전 전환 검증](reviews/2026-12-23-event-registration-type-pr693.md)

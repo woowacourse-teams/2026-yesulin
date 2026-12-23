@@ -32,7 +32,7 @@ type UploadTarget = {
 export type ProfileReviewReceipt = { readonly id: number; readonly createdAt: string };
 type MyRegistration = ProfileReviewReceipt | { readonly id: null; readonly createdAt: null };
 
-function reviewHeaders({ expectedMemberId }: ProfileReviewContext) {
+export function reviewHeaders({ expectedMemberId }: Pick<ProfileReviewContext, "expectedMemberId">) {
   return { "X-Expected-Member-Id": String(expectedMemberId) };
 }
 
