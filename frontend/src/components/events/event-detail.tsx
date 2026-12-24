@@ -7,7 +7,9 @@ import { AuditionRequestError } from "@/features/auditions/api-client";
 import { PrimaryLink, SecondaryLink } from "@/components/ui/controls";
 import { useEffect, useState } from "react";
 import { getEvent } from "@/features/events/api";
-import { DEFAULT_APPLY_LABEL, eventRoutes, formatEventPeriod, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
+import { useAuthSession } from "@/components/auth/auth-session";
+import { eventAuthLink } from "@/features/auth/return-to";
+import { DEFAULT_APPLY_LABEL, profileReviewOpen, eventRoutes, formatEventPeriod, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
 import { EventImage, EventPhaseBadge, EventScreen } from "./event-screen";
 
 type EventState =
@@ -46,8 +48,8 @@ export function EventRoute({ eventId, initial }: { readonly eventId: string; rea
 
 function EventDetail({ event }: { readonly event: PublicEvent }) {
   const period = formatEventPeriod(event.startsOn, event.endsOn);
-  const ended = event.phase === "ENDED";
-  const hasAction = event.registrationType !== "PROFILE_REVIEW" && Boolean(event.registrationEnabled || event.applyUrl);
+  const review = event.registrationType === "PROFILE_REVIEW";
+  const hasAction = review || Boolean(event.registrationEnabled || event.applyUrl);
   return (
     <article className={`event-detail ${event.coverImageUrl ? "event-detail--with-image" : ""} ${hasAction ? "event-detail--with-action" : ""} mt-3 overflow-hidden rounded-card border border-border bg-card`}>
       <header className="event-detail-header border-b border-border-soft px-5 py-6 sm:px-8 sm:py-8">
@@ -64,26 +66,44 @@ function EventDetail({ event }: { readonly event: PublicEvent }) {
       </div>
       {hasAction ? (
         <footer className="event-detail-action border-t border-border-soft px-5 py-5 sm:px-8">
-          {ended ? (
-            <p className="text-sm font-semibold text-muted-strong">마감된 이벤트예요. 다음 모집 소식은 이벤트 목록에서 알려 드릴게요.</p>
-          ) : event.registrationEnabled ? (
-            event.registrationOpen ? (
-              <PrimaryLink href={eventRoutes.register(event.id)} className="w-full sm:w-auto">
-                {event.applyLabel ?? DEFAULT_APPLY_LABEL}
-              </PrimaryLink>
-            ) : (
-              <p className="text-sm font-semibold text-muted-strong">{registrationClosedMessage(event.registrationStatus)}</p>
-            )
-          ) : event.applyUrl ? (
-            <PrimaryLink href={event.applyUrl} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
-              {event.applyLabel ?? DEFAULT_APPLY_LABEL}<span className="sr-only"> (새 창에서 열림)</span>
-            </PrimaryLink>
-          ) : null}
+          <EventAction event={event} />
         </footer>
       ) : null}
       <EventDetailContent event={event} />
     </article>
   );
+}
+
+function EventAction({ event }: { readonly event: PublicEvent }) {
+  if (event.registrationType === "PROFILE_REVIEW") return <ProfileReviewAction event={event} />;
+  if (event.phase === "ENDED") {
+    return <p className="text-sm font-semibold text-muted-strong">마감된 이벤트예요. 다음 모집 소식은 이벤트 목록에서 알려 드릴게요.</p>;
+  }
+  if (event.registrationEnabled && !event.registrationOpen) {
+    return <p className="text-sm font-semibold text-muted-strong">{registrationClosedMessage(event.registrationStatus)}</p>;
+  }
+  const label = event.applyLabel ?? DEFAULT_APPLY_LABEL;
+  if (event.registrationEnabled) {
+    return <PrimaryLink href={eventRoutes.register(event.id)} className="w-full sm:w-auto">{label}</PrimaryLink>;
+  }
+  if (!event.applyUrl) return null;
+  return <PrimaryLink href={event.applyUrl} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto">
+    {label}<span className="sr-only"> (새 창에서 열림)</span>
+  </PrimaryLink>;
+}
+
+function ProfileReviewAction({ event }: { readonly event: PublicEvent }) {
+  const { sessionReady, session } = useAuthSession();
+  const target = eventRoutes.register(event.id);
+  if (!profileReviewOpen(event)) return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-sm font-semibold text-muted-strong">{registrationClosedMessage(event.registrationStatus)}</p>
+      {session && <SecondaryLink href={target}>내 신청 확인</SecondaryLink>}
+    </div>
+  );
+  let href = target;
+  if (sessionReady && !session) href = eventAuthLink("/login", target);
+  return <PrimaryLink href={href} className="w-full sm:w-auto">무료 점검 신청하기</PrimaryLink>;
 }
 
 /** 목록용 자르기와 별개로 상세 이미지 전체를 확대해서 읽는다. */

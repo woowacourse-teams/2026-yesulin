@@ -8,6 +8,7 @@ import { AuditionRequestError } from "@/features/auditions/api-client";
 import { getEvent } from "@/features/events/api";
 import { eventRoutes, formatEventPeriod, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
 import { MissingEvent } from "./event-detail";
+import { ProfileReviewRegistration } from "./profile-review-registration";
 import { EventRegistrationForm } from "./event-registration-form";
 import { EventScreen } from "./event-screen";
 
@@ -60,7 +61,8 @@ function Registration({ event }: { readonly event: PublicEvent }) {
   const [holding, setHolding] = useState(false);
   const period = formatEventPeriod(event.startsOn, event.endsOn);
 
-  if (event.registrationType === "PROFILE_REVIEW" || (!event.registrationOpen && !holding && !done)) {
+  if (event.registrationType === "PROFILE_REVIEW") return <ProfileReviewRegistration event={event} />;
+  if (!event.registrationOpen && !holding && !done) {
     return (
       <ContentState
         headingLevel={1}

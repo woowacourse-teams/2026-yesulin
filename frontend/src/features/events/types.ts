@@ -26,6 +26,12 @@ export const EVENT_PAYMENT_STATUS_LABELS: Readonly<Record<EventPaymentStatus, st
   PENDING: "입금 미확인", CONFIRMED: "입금 확인",
 };
 
+export function profileReviewOpen(event: PublicEvent) {
+  return event.registrationType === "PROFILE_REVIEW" && event.registrationOpen
+    && event.registrationStatus === "OPEN" && !event.registrationClosed && event.phase !== "ENDED"
+    && (event.registrationCapacity === null || event.registrationCount < event.registrationCapacity);
+}
+
 export function registrationClosedMessage(status: EventRegistrationStatus): string {
   if (status === "FULL") return "선착순 모집 정원이 마감되었습니다.";
   if (status === "CLOSED") return "모집이 마감되었습니다.";

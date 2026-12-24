@@ -7,6 +7,7 @@ import static art.yesulin.auth.domain.member.MemberType.PRODUCER;
 import art.yesulin.auth.application.MemberPrincipal;
 import art.yesulin.auth.application.annotation.LoginMember;
 import art.yesulin.auth.application.annotation.LoginRequired;
+import art.yesulin.event.application.review.ProfileReviewApplicant;
 import art.yesulin.event.application.review.ProfileReviewService;
 import art.yesulin.event.application.review.ProfileReviewService.Receipt;
 import art.yesulin.event.application.review.ProfileReviewService.UploadTarget;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,35 +32,42 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/events/{eventId}/profile-review-registrations")
 public class ProfileReviewController {
 
+    private static final String EXPECTED_MEMBER_ID = "X-Expected-Member-Id";
+
     private final ProfileReviewService service;
 
     @PostMapping("/pdf-uploads")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadTarget prepare(
             @LoginMember(roles = {APPLICANT, PRODUCER}, statuses = ACTIVE) MemberPrincipal member,
+            @RequestHeader(EXPECTED_MEMBER_ID) String expectedMemberId,
             @PathVariable long eventId,
             @Valid @RequestBody PrepareRequest request
     ) {
-        return service.prepare(eventId, member.memberId(), request.originalFilename(), request.contentType(),
-                request.size());
+        long memberId = ProfileReviewApplicant.verifiedId(member.memberId(), expectedMemberId);
+        return service.prepare(eventId, memberId, request.originalFilename(), request.contentType(), request.size());
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Receipt register(
             @LoginMember(roles = {APPLICANT, PRODUCER}, statuses = ACTIVE) MemberPrincipal member,
+            @RequestHeader(EXPECTED_MEMBER_ID) String expectedMemberId,
             @PathVariable long eventId,
             @Valid @RequestBody RegisterRequest request
     ) {
-        return service.register(eventId, member.memberId(), request.form());
+        long memberId = ProfileReviewApplicant.verifiedId(member.memberId(), expectedMemberId);
+        return service.register(eventId, memberId, request.form());
     }
 
     @GetMapping("/me")
     public Receipt mine(
             @LoginMember(roles = {APPLICANT, PRODUCER}, statuses = ACTIVE) MemberPrincipal member,
+            @RequestHeader(EXPECTED_MEMBER_ID) String expectedMemberId,
             @PathVariable long eventId
     ) {
-        return service.mine(eventId, member.memberId());
+        long memberId = ProfileReviewApplicant.verifiedId(member.memberId(), expectedMemberId);
+        return service.mine(eventId, memberId);
     }
 
     public record PrepareRequest(@NotBlank String originalFilename, @NotBlank String contentType, @Positive long size) {

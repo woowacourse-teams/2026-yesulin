@@ -7,6 +7,7 @@ import { useToast } from "@/components/auditions/toast";
 import { AuthInput, PasswordInput } from "./auth-fields";
 import { SessionApiError, login as requestLogin } from "@/features/auth/session-api";
 import { frontendEnvironment } from "@/config/environment";
+import { eventAuthLink, eventRegistrationReturnTo } from "@/features/auth/return-to";
 import { openProducerWorkspace, PRODUCER_DASHBOARD_PATH } from "@/features/auth/producer-navigation";
 import { createFrontendCredential, useAuthSession } from "./auth-session";
 import {
@@ -21,7 +22,9 @@ type LoginErrors = Partial<Record<"identifier" | "password", string>>;
 const mockingDisabled = !frontendEnvironment.apiMockingEnabled;
 const realProducerLoginEnabled = frontendEnvironment.producerLoginEnabled;
 
-export function ProducerLoginForm() {
+export function ProducerLoginForm({ returnTo }: { readonly returnTo?: string }) {
+  const eventTarget = eventRegistrationReturnTo(returnTo);
+  const destination = eventTarget ?? PRODUCER_DASHBOARD_PATH;
   const toast = useToast();
   const router = useRouter();
   const { setSession } = useAuthSession();
@@ -29,7 +32,7 @@ export function ProducerLoginForm() {
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<LoginErrors>({});
   const [submitting, setSubmitting] = useState(false);
-  const [pageAttribution] = useState(() => loginAttributionFor(PRODUCER_DASHBOARD_PATH, "producer"));
+  const [pageAttribution] = useState(() => loginAttributionFor(destination, "producer"));
 
   useEffect(() => {
     trackLoginPageView(pageAttribution);
@@ -48,11 +51,11 @@ export function ProducerLoginForm() {
       return;
     }
 
-    const producerAttribution = loginAttributionFor(PRODUCER_DASHBOARD_PATH, "producer");
+    const producerAttribution = loginAttributionFor(destination, "producer");
     trackLoginAttempt("password", producerAttribution);
 
     let serverSession: Awaited<ReturnType<typeof requestLogin>> | null = null;
-    if (mockingDisabled || realProducerLoginEnabled) {
+    if (mockingDisabled || realProducerLoginEnabled || eventTarget) {
       setSubmitting(true);
       try {
         serverSession = await requestLogin(trimmedIdentifier, password);
@@ -80,18 +83,19 @@ export function ProducerLoginForm() {
     }
 
     setSession({
+      memberId: serverSession?.memberId,
       credential: serverSession ? `member-${serverSession.memberId}` : createFrontendCredential(),
       role: serverRole ?? "PRODUCER",
       displayName: trimmedIdentifier,
       producerStatus: serverSession?.status ?? "ACTIVE",
     });
-    trackLoginSuccess(PRODUCER_DASHBOARD_PATH, producerAttribution);
+    trackLoginSuccess(destination, producerAttribution);
     toast("기획사/제작사 계정으로 로그인했습니다.", { type: "success" });
-    if (serverSession) {
-      openProducerWorkspace();
+    if (mockingDisabled || realProducerLoginEnabled) {
+      openProducerWorkspace(eventTarget);
       return;
     }
-    router.push(PRODUCER_DASHBOARD_PATH);
+    router.push(destination);
   }
 
   return (
@@ -125,7 +129,7 @@ export function ProducerLoginForm() {
         <TextLink href="/forgot-password" className="w-full text-center">
           비밀번호를 잊으셨나요?
         </TextLink>
-        <TextLink href="/signup" className="w-full text-center">
+        <TextLink href={eventAuthLink("/signup", eventTarget)} className="w-full text-center">
           기획사/제작사 회원가입
         </TextLink>
       </div>

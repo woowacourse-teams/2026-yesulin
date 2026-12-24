@@ -50,14 +50,15 @@ function typeInto(id: string, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-it("기획사 로그인 후 대시보드를 바로 연다", async () => {
-  await act(async () => root.render(<ProducerLoginForm />));
+it.each([undefined, "/events/7/register"])("기획사 로그인 후 신청 복귀 주소가 있을 때만 해당 신청서로 간다 %s", async (returnTo) => {
+  await act(async () => root.render(<ProducerLoginForm returnTo={returnTo} />));
+  if (returnTo) expect(container.querySelector('a[href="/signup?returnTo=%2Fevents%2F7%2Fregister"]')).not.toBeNull();
   await act(async () => { typeInto("login-identifier", "producer@example.com"); typeInto("login-password", "password123"); });
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(login).toHaveBeenCalledWith("producer@example.com", "password123");
-  expect(openProducerWorkspace).toHaveBeenCalled();
+  expect(openProducerWorkspace).toHaveBeenCalledWith(returnTo);
   expect(auth.push).not.toHaveBeenCalled();
-  expect(trackLoginSuccess).toHaveBeenCalledWith("/producers", undefined);
+  expect(trackLoginSuccess).toHaveBeenCalledWith(returnTo ?? "/producers", undefined);
   expect(auth.setSession).toHaveBeenCalledWith(expect.objectContaining({ role: "PRODUCER", producerStatus: "ACTIVE" }));
 });
 
@@ -77,10 +78,10 @@ it("이메일이나 비밀번호가 맞지 않으면 화면 안내만 표시하�
   expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
 });
 
-it("가입 직후 대시보드 진입에서 이메일 인증 대기 상태를 유지한다", async () => {
+it.each([undefined, "/events/7/register"])("가입 후 목적지에서 이메일 인증 대기 상태를 유지한다 %s", async (returnTo) => {
   vi.mocked(signupProducer).mockResolvedValue({ memberId: 10, email: "producer@example.com", companyName: "극단 예술", role: "PRODUCER", verificationStatus: "PENDING" });
   vi.mocked(login).mockResolvedValue({ memberId: 10, role: "PRODUCER", status: "PENDING" });
-  await act(async () => root.render(<SignupForm />));
+  await act(async () => root.render(<SignupForm returnTo={returnTo} />));
   await act(async () => {
     typeInto("signup-company", "극단 예술");
     typeInto("signup-phone", "01012345678");
@@ -91,7 +92,7 @@ it("가입 직후 대시보드 진입에서 이메일 인증 대기 상태를 �
   });
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(signupProducer).toHaveBeenCalled();
-  expect(openProducerWorkspace).toHaveBeenCalled();
+  expect(openProducerWorkspace).toHaveBeenCalledWith(returnTo);
   expect(auth.replace).not.toHaveBeenCalled();
   expect(auth.setSession).toHaveBeenCalledWith(expect.objectContaining({ producerStatus: "PENDING" }));
 

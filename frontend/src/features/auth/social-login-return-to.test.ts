@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authSuccessReturnTo } from "./return-to";
-import { consumeSocialLoginReturnTo, rememberSocialLoginReturnTo } from "./social-login-return-to";
+import { consumeSocialLoginReturnTo, rememberSocialLoginReturnTo, storedEventRegistrationReturnTo } from "./social-login-return-to";
 
 describe("배우 소셜 로그인 복귀", () => {
   beforeEach(() => {
@@ -14,6 +14,12 @@ describe("배우 소셜 로그인 복귀", () => {
     });
   });
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("이벤트 신청은 소셜 인증 후 원래 신청서로 한 번 복귀한다", () => {
+    rememberSocialLoginReturnTo(authSuccessReturnTo("/events/7/register"));
+    expect(consumeSocialLoginReturnTo()).toBe("/events/7/register");
+    expect(consumeSocialLoginReturnTo()).toBe("/");
+  });
 
   it("일반 로그인은 메인으로 이동한다", () => {
     rememberSocialLoginReturnTo();
@@ -44,6 +50,7 @@ describe("배우 소셜 로그인 복귀", () => {
   it("저장소에 접근할 수 없어도 메인으로 이동한다", () => {
     vi.stubGlobal("window", { get sessionStorage() { throw new Error("storage unavailable"); } });
     expect(() => rememberSocialLoginReturnTo("/apply/standard/otr-id")).not.toThrow();
+    expect(storedEventRegistrationReturnTo()).toBeUndefined();
     expect(consumeSocialLoginReturnTo()).toBe("/");
   });
 });
