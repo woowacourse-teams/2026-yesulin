@@ -1,6 +1,6 @@
 # 프로필 점검 이벤트 공개와 회원 모집
 
-작업 ID `2026-12-24-event-profile-review-publishing` · 이벤트 v1 · 2026-12-24 (Asia/Seoul) · 최초 기록 PR PENDING
+작업 ID `2026-12-24-event-profile-review-publishing` · 이벤트 v1 · 2026-12-24 (Asia/Seoul) · 최초 기록 [PR #697](https://github.com/woowacourse-teams/2026-yesulin/pull/697)
 
 ## 평가표
 
@@ -40,11 +40,11 @@ JDK 25에서 `./gradlew build --no-daemon`으로 Checkstyle 및 백엔드 1,779�
 
 | 문제 ID | 신규/기존 | 심각도·유형·유입 | 발견 경로 | 최초 확정(+09:00) / 최초 기록 PR | 해결 시각(+09:00) | 문제·근거 | 조치·상태·수정 후 검증 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-24-event-profile-review-publishing-F01 | 신규 | P2 / FLOW / INTRODUCED | INDEPENDENT_REVIEW | 2026-12-24T15:37:59+09:00 / PENDING | 2026-12-24T15:39:24+09:00 | 저장 전 점검 정원을 편집한 상태로 기존 설정이 공개될 수 있었다. | FIXED · 저장 후에만 공개할 수 있다. 저장 실패, 편집 중 숨김, 재공개와 입력 유지 테스트가 통과했다. |
+| 2026-12-24-event-profile-review-publishing-F01 | 신규 | P2 / FLOW / INTRODUCED | INDEPENDENT_REVIEW | 2026-12-24T15:37:59+09:00 / #697 | 2026-12-24T15:39:24+09:00 | 저장 전 점검 정원을 편집한 상태로 기존 설정이 공개될 수 있었다. | FIXED · 저장 후에만 공개할 수 있다. 저장 실패, 편집 중 숨김, 재공개와 입력 유지 테스트가 통과했다. |
 
 ## 상태 이력
 
 | 사건 ID | 문제 ID | 종류 | 발생 시각(+09:00) | 근거·관련 PR |
 | --- | --- | --- | --- | --- |
-| E01 | 2026-12-24-event-profile-review-publishing-F01 | CONFIRMED | 2026-12-24T15:37:59+09:00 | PENDING · 신청 유형만 비교해 정원 변경 후에도 상태 PATCH를 호출할 수 있었다. |
-| E02 | 2026-12-24-event-profile-review-publishing-F01 | FIXED | 2026-12-24T15:39:24+09:00 | PENDING · 관리자 화면 27건 통과. 변경 후 저장 실패와 편집 중 숨김 모두 재공개를 막고 입력을 보존했다. |
+| E01 | 2026-12-24-event-profile-review-publishing-F01 | CONFIRMED | 2026-12-24T15:37:59+09:00 | #697 · 신청 유형만 비교해 정원 변경 후에도 상태 PATCH를 호출할 수 있었다. |
+| E02 | 2026-12-24-event-profile-review-publishing-F01 | FIXED | 2026-12-24T15:39:24+09:00 | #697 · 관리자 화면 27건 통과. 변경 후 저장 실패와 편집 중 숨김 모두 재공개를 막고 입력을 보존했다. |
