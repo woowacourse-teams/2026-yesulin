@@ -771,3 +771,20 @@ export type AdminFeedbackPage = {
   readonly items: readonly AdminFeedbackItem[];
   readonly hasNext: boolean;
 };
+
+export type AdminProfileReview = {
+  readonly id: number;
+  readonly name: string;
+  readonly phone: string;
+  readonly email: string;
+  readonly createdAt: string;
+  readonly sizeBytes: number;
+  readonly noticeVersion: string;
+  readonly privacyAgreedAt: string;
+  readonly aiReviewAgreedAt: string;
+};
+
+export type AdminProfileReviewSummary = {
+  readonly registrations: readonly AdminProfileReview[];
+  readonly averageSizeBytes: number | null;
+};

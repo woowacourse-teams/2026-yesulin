@@ -18,6 +18,20 @@ public interface ProfileReviewRegistrationRepository extends JpaRepository<Profi
             + "where r.eventId in :eventIds group by r.eventId")
     List<Count> counts(List<Long> eventIds);
 
+    @Query("""
+            select r as registration, u as upload from ProfileReviewRegistration r
+            join ProfileReviewUpload u on u.uploadKey = r.uploadKey
+            where r.eventId = :eventId and (:registrationId is null or r.id = :registrationId)
+            order by r.id
+            """)
+    List<AdminEntry> adminEntries(long eventId, Long registrationId);
+
+    interface AdminEntry {
+        ProfileReviewRegistration getRegistration();
+
+        ProfileReviewUpload getUpload();
+    }
+
     @Modifying
     @Query("delete from ProfileReviewRegistration r where r.eventId = :eventId")
     void deleteForEvent(long eventId);

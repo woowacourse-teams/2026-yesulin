@@ -13,6 +13,7 @@ import { draftOfEvent } from "@/features/events/draft";
 import { EVENT_REGISTRATION_STATUS_LABELS, eventRoutes, formatEventPeriod } from "@/features/events/types";
 import { AdminEventForm } from "./admin-event-form";
 import { AdminEventBusinessCardStats } from "./admin-event-business-card-stats";
+import { AdminProfileReviews } from "./admin-profile-reviews";
 import { AdminEventRegistrations } from "./admin-event-registrations";
 import { AdminSessionEnded } from "./admin-session-ended";
 import { AdminActionButton, AdminActionLink, AdminShell } from "./admin-shell";
@@ -132,7 +133,9 @@ export function AdminEventManagement({ eventId, tab }: Props) {
         <Link href={adminEventRoutes.settings(eventId)} {...tabProps(settings)}>이벤트 설정</Link>
         {!review && <Link href={adminEventRoutes.history(eventId)} {...tabProps(tab === "history")}>기록</Link>}
       </nav>
-      {showParticipants && tab === "participants" && <AdminEventRegistrations key={eventId} eventId={eventId} onUnauthorized={unauthorized} onChanged={refresh} />}
+      {reviewWithRegistrations && tab === "participants" && <AdminProfileReviews key={eventId + "-" + reloadToken}
+        eventId={eventId} total={event.registrationCount} onUnauthorized={unauthorized} onRefresh={refresh} />}
+      {!review && tab === "participants" && <AdminEventRegistrations key={eventId} eventId={eventId} onUnauthorized={unauthorized} onChanged={refresh} />}
       {!review && tab === "history" && <AdminEventBusinessCardStats key={eventId} eventId={eventId} onUnauthorized={unauthorized} />}
       {settings && <section aria-label="이벤트 설정" className="flex max-w-4xl flex-col gap-5">
         {!event.registrationType && <p role="alert">신청 방식을 확인할 수 없어 설정 변경과 공개를 중지했어요. 잠시 후 새로고침해 주세요.</p>}

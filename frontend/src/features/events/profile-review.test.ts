@@ -1,3 +1,5 @@
+import { unzipSync } from "fflate";
+import { fetchAdminProfileReviews, downloadProfileReviewArchive, downloadProfileReviewPdf } from "@/features/admin/api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
@@ -217,4 +219,55 @@ it("취소된 파일 읽기가 늦게 끝나도 업로드 요청을 발급하지
   read.resolve(await pdf.arrayBuffer());
   await expect(upload).rejects.toMatchObject({ name: "TimeoutError" });
   expect(requests).not.toHaveBeenCalled();
+});
+
+it("관리자는 확정한 PDF만 조회하며 개별 파일과 ZIP에 신청자 이름과 내부 키가 섞이지 않는다", async () => {
+  const signal = new AbortController().signal;
+  const path = "/api/v1/admin/events/7/profile-review-registrations";
+  event.registrationCapacity = 2;
+  await uploadProfileReviewPdf(review, pdf);
+  const receipt = await registerForProfileReview(review, {
+    ...form, name: " 배우 ", email: " actor@example.test ", uploadKey: await uploadProfileReviewPdf(review, pdf),
+  });
+  await expect(getMyProfileReviewRegistration(review)).resolves.toEqual(receipt);
+  await expect(fetchAdminProfileReviews(7, signal)).rejects.toMatchObject({ status: 403 });
+  session.memberId++;
+  const longer = new File([pdf, "\n"], "second.pdf", { type: "application/pdf" });
+  await registerForProfileReview(other, { ...form, uploadKey: await uploadProfileReviewPdf(other, longer) });
+  session.role = "ADMIN";
+  const summary = await fetchAdminProfileReviews(7, signal);
+  expect(summary.averageSizeBytes).toBe(pdf.size + 0.5);
+  expect(summary.registrations).toHaveLength(2);
+  expect(summary.registrations[0]).toEqual({
+    ...receipt, name: form.name, phone: "010-1234-5678", email: form.email, sizeBytes: pdf.size,
+    privacyAgreedAt: receipt.createdAt, aiReviewAgreedAt: receipt.createdAt, noticeVersion: form.noticeVersion,
+  });
+  const individual = await fetch(path + "/1/pdf");
+  expect(individual.headers.get("Cache-Control")).toContain("no-store");
+  expect(await individual.text()).toEqual(await pdf.text());
+  const archive = await fetch(path + "/archive");
+  const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+  expect(Object.keys(contents)).toEqual(["profile-1.pdf", "profile-2.pdf"]);
+  expect(new TextDecoder().decode(contents["profile-2.pdf"])).toEqual(await longer.text());
+  await expect(fetchAdminProfileReviews(8, signal)).resolves.toEqual({ registrations: [], averageSizeBytes: null });
+  await expect(fetchAdminProfileReviews(9, signal)).rejects.toMatchObject({ status: 404 });
+  await expect(downloadProfileReviewPdf(8, summary.registrations[0], signal)).rejects.toMatchObject({ status: 404 });
+  await expect(downloadProfileReviewArchive(8, signal)).rejects.toMatchObject({ status: 404 });
+});
+
+it("전송 중 잘린 PDF나 ZIP, 로그인 HTML을 파일로 저장하지 않는다", async () => {
+  session.role = "ADMIN";
+  const path = "/api/v1/admin/events/7/profile-review-registrations";
+  const signal = new AbortController().signal;
+  const row = { id: 2, ...form, createdAt: "", privacyAgreedAt: "", aiReviewAgreedAt: "", sizeBytes: pdf.size };
+  server.use(http.get(path + "/2/pdf", () => new HttpResponse(pdf.slice(0, -1), {
+    headers: { "Content-Type": "application/pdf" },
+  })));
+  server.use(http.get(path + "/archive", () => new HttpResponse(new Uint8Array(256), {
+    headers: { "Content-Type": "application/zip" },
+  })));
+  await expect(downloadProfileReviewPdf(7, row, signal)).rejects.toThrow("PDF 전송");
+  await expect(downloadProfileReviewArchive(7, signal)).rejects.toThrow("ZIP 전송");
+  server.use(http.get(path + "/archive", () => HttpResponse.html("로그인")));
+  await expect(downloadProfileReviewArchive(7, signal)).rejects.toThrow("파일 형식");
 });

@@ -36,6 +36,8 @@ import type {
   AdminEventBusinessCardVisitStats,
   AdminEventStatus,
   AdminEventWrite,
+  AdminProfileReview,
+  AdminProfileReviewSummary,
   AdminPostCompanyProfile,
   CompanyPhotoUpload,
   EventImageUpload,
@@ -664,14 +666,61 @@ export async function downloadBusinessCardArchive(eventId: number): Promise<void
     credentials: "include",
   });
   if (!response.ok) throw await readAdminError(response, "명함 자료를 내려받지 못했습니다.");
-  const url = URL.createObjectURL(await response.blob());
+  saveAdminFile(await response.blob(), `business-cards-event-${eventId}.zip`);
+}
+
+function saveAdminFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `business-cards-event-${eventId}.zip`;
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function reviewAdminPath(eventId: number) {
+  return `${API_BASE_PATH}/events/${eventId}/profile-review-registrations`;
+}
+
+async function requestReview(path: string, signal: AbortSignal) {
+  const response = await fetch(path, { credentials: "include", cache: "no-store", signal });
+  if (!response.ok) throw await readAdminError(response, "점검 신청 자료를 불러오지 못했습니다.");
+  return response;
+}
+
+export async function fetchAdminProfileReviews(eventId: number, signal: AbortSignal): Promise<AdminProfileReviewSummary> {
+  const response = await requestReview(reviewAdminPath(eventId), signal);
+  return response.json();
+}
+
+export class ProfileReviewDownloadValidationError extends Error {}
+
+async function reviewFile(path: string, type: string, signal: AbortSignal) {
+  const response = await requestReview(path, signal);
+  if (response.status !== 200 || response.headers.get("Content-Type")?.split(";")[0] !== type) {
+    throw new ProfileReviewDownloadValidationError("파일 형식을 확인할 수 없습니다. 다시 시도해 주세요.");
+  }
+  return response.blob();
+}
+
+export async function downloadProfileReviewPdf(eventId: number, row: AdminProfileReview, signal: AbortSignal) {
+  const path = `${reviewAdminPath(eventId)}/${row.id}/pdf`;
+  const blob = await reviewFile(path, "application/pdf", signal);
+  signal.throwIfAborted();
+  if (blob.size !== row.sizeBytes) throw new ProfileReviewDownloadValidationError("PDF 전송이 중단됐어요. 다시 시도해 주세요.");
+  saveAdminFile(blob, `profile-${row.id}.pdf`);
+}
+
+export async function downloadProfileReviewArchive(eventId: number, signal: AbortSignal) {
+  const blob = await reviewFile(reviewAdminPath(eventId) + "/archive", "application/zip", signal);
+  const end = new DataView(await blob.slice(-22).arrayBuffer());
+  signal.throwIfAborted();
+  if (end.byteLength !== 22 || end.getUint32(0, true) !== 0x06054b50 || end.getUint16(10, true) === 0) {
+    throw new ProfileReviewDownloadValidationError("ZIP 전송이 중단됐어요. 다시 시도해 주세요.");
+  }
+  saveAdminFile(blob, `profiles-event-${eventId}.zip`);
 }
 
 export function fetchEventBusinessCardVisitStats(eventId: number, days = 14): Promise<AdminEventBusinessCardVisitStats> {

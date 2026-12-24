@@ -1,0 +1,102 @@
+package art.yesulin.event.application.review;
+
+import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
+import static art.yesulin.event.domain.EventErrorCode.PDF_UNAVAILABLE;
+import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_NOT_FOUND;
+
+import art.yesulin.event.domain.EventRegistrationType;
+import art.yesulin.event.domain.EventRepository;
+import art.yesulin.event.domain.review.ProfileReviewRegistration;
+import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
+import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository.AdminEntry;
+import art.yesulin.event.domain.review.ProfileReviewUpload;
+import art.yesulin.global.audit.AdminAction;
+import art.yesulin.global.audit.AdminAuditLog;
+import art.yesulin.global.audit.AdminAuditLogRepository;
+import art.yesulin.global.exception.BusinessException;
+import java.time.Instant;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class AdminProfileReviewService {
+
+    private final EventRepository events;
+    private final ProfileReviewRegistrationRepository registrations;
+    private final AdminAuditLogRepository audit;
+
+    @Transactional(readOnly = true)
+    public Summary list(long eventId) {
+        List<Applicant> applicants = entries(eventId, null).stream().map(Applicant::from).toList();
+        if (applicants.isEmpty()) {
+            return new Summary(applicants, null);
+        }
+        double average = applicants.stream().mapToLong(Applicant::sizeBytes).average().orElseThrow();
+        return new Summary(applicants, average);
+    }
+
+    @Transactional
+    public Document preparePdf(long adminId, long eventId, long registrationId) {
+        Document document = documents(eventId, registrationId).getFirst();
+        recordExport(adminId, eventId, "점검 신청 %d PDF 다운로드 요청".formatted(registrationId));
+        return document;
+    }
+
+    @Transactional
+    public List<Document> prepareArchive(long adminId, long eventId) {
+        List<Document> documents = documents(eventId, null);
+        recordExport(adminId, eventId, "점검 PDF %d건 ZIP 다운로드 요청".formatted(documents.size()));
+        return documents;
+    }
+
+    private void recordExport(long adminId, long eventId, String detail) {
+        audit.save(new AdminAuditLog(adminId, AdminAction.EVENT_REGISTRATION_EXPORTED, "EVENT", eventId, detail));
+    }
+
+    private List<Document> documents(long eventId, Long registrationId) {
+        List<AdminEntry> entries = entries(eventId, registrationId);
+        if (entries.isEmpty()) {
+            throw new BusinessException(REGISTRATION_NOT_FOUND, "프로필 점검 신청을 찾을 수 없습니다.");
+        }
+        return entries.stream().map(entry -> new Document(entry.getRegistration().getId(), entry.getUpload())).toList();
+    }
+
+    private List<AdminEntry> entries(long eventId, Long registrationId) {
+        events.findById(eventId).filter(event -> event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW)
+                .orElseThrow(() -> new BusinessException(NOT_FOUND, "점검 이벤트를 찾을 수 없습니다."));
+        List<AdminEntry> entries = registrations.adminEntries(eventId, registrationId);
+        entries.forEach(entry -> requireClaimed(entry.getRegistration(), entry.getUpload()));
+        return entries;
+    }
+
+    private void requireClaimed(ProfileReviewRegistration registration, ProfileReviewUpload upload) {
+        if (upload.getCleanupAt() != null || upload.getMemberId() != registration.getMemberId()
+                || upload.getEventId() != registration.getEventId()) {
+            throw new BusinessException(PDF_UNAVAILABLE, "신청한 PDF 정보를 확인할 수 없습니다.");
+        }
+    }
+
+    public record Summary(List<Applicant> registrations, Double averageSizeBytes) {
+    }
+
+    public record Applicant(
+            long id, String name, String phone, String email, Instant createdAt, long sizeBytes,
+            String noticeVersion, Instant privacyAgreedAt, Instant aiReviewAgreedAt
+    ) {
+        static Applicant from(AdminEntry entry) {
+            ProfileReviewRegistration row = entry.getRegistration();
+            return new Applicant(row.getId(), row.getName(), row.getPhone(), row.getEmail(), row.getCreatedAt(),
+                    entry.getUpload().getSizeBytes(), row.getNoticeVersion(), row.getPrivacyAgreedAt(),
+                    row.getAiReviewAgreedAt());
+        }
+    }
+
+    public record Document(long id, ProfileReviewUpload upload) {
+        public String filename() {
+            return "profile-%d.pdf".formatted(id);
+        }
+    }
+}
