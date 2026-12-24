@@ -665,6 +665,25 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
   마감·정원 초과는 409 `EVENT_REGISTRATION_CLOSED`, 기존 접수는 409 `EVENT_REGISTRATION_DUPLICATE`다.
   최종 응답을 받지 못한 경우 본인 접수를 먼저 조회한다.
 
+## 관리자 프로필 점검 신청 — 3개
+
+`/api/v1/admin/events/{eventId}/profile-review-registrations` 아래의 `ADMIN` 전용 GET 요청이다.
+점검 유형의 초안·숨김 글도 조회할 수 있다. 성공 응답은 `Cache-Control: no-store`로 전송한다.
+
+| 경로 | 200 응답 |
+| --- | --- |
+| 기본 경로 | `registrations`(접수 번호 오름차순), `averageSizeBytes`(산술평균, 접수 0건이면 null) |
+| `/{registrationId}/pdf` | `application/pdf` 첨부 파일 `profile-{registrationId}.pdf` |
+| `/archive` | `application/zip` 첨부 파일 `profiles-event-{eventId}.zip`에 같은 이름의 개별 PDF 전체 |
+
+- 각 항목은 `id`, `name`, `phone`, `email`, `createdAt`, `sizeBytes`, `noticeVersion`,
+  `privacyAgreedAt`, `aiReviewAgreedAt`을 담는다. 시각은 UTC ISO 8601이다. 회원 번호와 저장소 키는 내리지 않는다.
+- 미인증 401, 관리자 외 403, 없는 행사·다른 행사 유형 404 `EVENT_NOT_FOUND`다.
+  해당 행사에 없는 접수 번호나 0건 ZIP은 404 `EVENT_REGISTRATION_NOT_FOUND`다.
+- [저장소에서 파일을 확인](storage.md#이벤트-프로필-점검-pdf)할 수 없으면 전송 시작 전에는
+  502 `EVENT_PDF_UNAVAILABLE`을 반환한다. ZIP 전송 도중 실패하면 종료 레코드를 쓰지 않고 중단한다.
+  클라이언트는 불완전한 ZIP을 폐기하고 전체를 다시 요청한다.
+
 ## 이벤트 — 19개
 
 운영자가 쓰는 이벤트 글(`Event`)과 메인 상단 이벤트 배너다. 공개 API는 로그인 없이, 운영 API는 `ADMIN`만 호출한다. `eventId`는 숫자 ID다.

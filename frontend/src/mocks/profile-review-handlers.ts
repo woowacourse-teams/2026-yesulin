@@ -1,15 +1,17 @@
 import { http, HttpResponse, passthrough } from "msw";
 import {
   MAX_PROFILE_REVIEW_BYTES, PROFILE_REVIEW_NOTICE_VERSION,
-  type ProfileReviewReceipt, type ProfileReviewRegistration,
+  type ProfileReviewRegistration,
 } from "@/features/events/profile-review";
+import { formatPhoneInput } from "@/features/events/registration-draft";
+import { adminProfileReviewHandlers, type ReviewSubmission } from "./admin-profile-review-handlers";
 import { mockCurrentSession } from "./auth-handlers";
 import { realMemberLinkEnabled } from "./member-link-codes";
 import { validMemberId } from "./profile-member";
 
 const route = "/api/v1/events/:eventId/profile-review-registrations";
 const storage = "/mock-storage/event-profile-reviews";
-type Upload = { owner: string; size: number; expires: number; valid?: boolean };
+type Upload = { owner: string; size: number; expires: number; valid?: boolean; file?: Blob };
 type ReviewEvent = {
   registrationClosed: boolean;
   registrationCapacity: number | null;
@@ -66,9 +68,14 @@ async function hasPdfMarkers(file: Blob) {
   return /^(?:xref\s|\d+\s+\d+\s+obj\b)/.test(reference);
 }
 
-export function profileReviewHandlers(published: (id: number) => ReviewEvent | undefined) {
+export function profileReviewHandlers(
+  published: (id: number) => ReviewEvent | undefined,
+  isReview = (id: number) => Boolean(published(id)),
+  receipts = new Map<string, ReviewSubmission>(),
+) {
   const uploads = new Map<string, Upload>();
-  const receipts = new Map<string, ProfileReviewReceipt>();
+  let nextId = 1;
+  for (const { row } of receipts.values()) nextId = Math.max(nextId, row.id + 1);
   const missing = () => failure(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
 
   function admission(id: number, owner: string) {
@@ -84,6 +91,7 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
   }
 
   return [
+    ...adminProfileReviewHandlers(receipts, isReview),
     http.post(route + "/pdf-uploads", async ({ request, params }) => {
       const member = currentMember(request);
       if (typeof member !== "number") return member;
@@ -98,6 +106,9 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       if (error) return error;
       if (!/^.+\.pdf$/i.test(originalFilename) || originalFilename.length > 255 || contentType !== "application/pdf"
         || size > MAX_PROFILE_REVIEW_BYTES) return invalid();
+      for (const [key, expired] of uploads) {
+        if (expired.expires <= Date.now()) uploads.delete(key);
+      }
       const uploadKey = crypto.randomUUID();
       const expires = Date.now() + 600_000;
       uploads.set(uploadKey, { owner, size, expires });
@@ -114,6 +125,7 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       if (file.size !== upload.size) return new HttpResponse(null, { status: 403 });
       upload.valid = false;
       upload.valid = await hasPdfMarkers(file);
+      if (upload.valid) upload.file = file;
       return new HttpResponse(null, { status: 200 });
     }),
     http.post(route, async ({ request, params }) => {
@@ -128,10 +140,14 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       const error = admission(Number(params.eventId), owner);
       if (error) return error;
       const pdf = uploads.get(form.uploadKey);
-      if (!pdf?.valid || pdf.owner !== owner || pdf.expires <= Date.now()) return invalid();
+      if (!pdf?.file || pdf.owner !== owner || pdf.expires <= Date.now()) return invalid();
       uploads.delete(form.uploadKey);
-      const receipt = { id: receipts.size + 1, createdAt: new Date().toISOString() };
-      receipts.set(owner, receipt);
+      const receipt = { id: nextId++, createdAt: new Date().toISOString() };
+      const { name, phone, email, noticeVersion } = form;
+      const row = { ...receipt, name: name.trim(), phone: formatPhoneInput(phone), email: email.trim(),
+        noticeVersion, sizeBytes: pdf.size,
+        privacyAgreedAt: receipt.createdAt, aiReviewAgreedAt: receipt.createdAt };
+      receipts.set(owner, { row, eventId: Number(params.eventId), file: pdf.file });
       return HttpResponse.json(receipt, { status: 201 });
     }),
     http.get(route + "/me", ({ request, params }) => {
@@ -139,7 +155,7 @@ export function profileReviewHandlers(published: (id: number) => ReviewEvent | u
       if (typeof member !== "number") return member;
       const receipt = receipts.get(params.eventId + "/" + member);
       if (!receipt && !published(Number(params.eventId))) return missing();
-      return HttpResponse.json(receipt ?? { id: null, createdAt: null });
+      return HttpResponse.json({ id: receipt?.row.id ?? null, createdAt: receipt?.row.createdAt ?? null });
     }),
   ];
 }

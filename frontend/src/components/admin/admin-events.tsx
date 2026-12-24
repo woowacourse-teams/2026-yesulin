@@ -18,7 +18,7 @@ import { AdminActionButton, AdminActionLink, AdminEmptyState, AdminShell } from 
 type Phase = "loading" | "ready" | "unauthorized" | "failed";
 
 function managementRoute(event: AdminEvent) {
-  if (event.registrationType === "PROFILE_REVIEW") return adminEventRoutes.settings(event.id);
+  if (event.registrationType === "PROFILE_REVIEW" && event.registrationCount === 0) return adminEventRoutes.settings(event.id);
   return adminEventRoutes.detail(event.id);
 }
 

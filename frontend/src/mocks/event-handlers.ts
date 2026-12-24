@@ -6,6 +6,7 @@ import type { AdminEvent, AdminEventBusinessCard, AdminEventRegistration, AdminE
 import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/events/types";
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
+import type { ReviewSubmission } from "./admin-profile-review-handlers";
 import { profileReviewHandlers } from "./profile-review-handlers";
 import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
 import {
@@ -149,7 +150,13 @@ function toSummary(event: AdminEvent): PublicEventSummary {
   };
 }
 
+const reviews = new Map<string, ReviewSubmission>();
+
 function countOf(eventId: number): number {
+  return generalCount(eventId) + [...reviews.values()].filter((review) => review.eventId === eventId).length;
+}
+
+function generalCount(eventId: number): number {
   return registrations.filter((registration) => registrationSources.get(registration.id)?.eventId === eventId).length;
 }
 
@@ -379,8 +386,10 @@ function applyDraft(input: AdminEventWrite, review: boolean, event?: Mutable<Adm
 }
 
 export const eventHandlers = [
-  ...profileReviewHandlers((id) => published().find((event) =>
-    event.id === id && event.registrationType === "PROFILE_REVIEW")),
+  ...profileReviewHandlers((id) => {
+    const match = published().find((event) => event.id === id && event.registrationType === "PROFILE_REVIEW");
+    if (match) return { ...match, registrationCount: generalCount(id) };
+  }, (id) => events.some((event) => event.id === id && event.registrationType === "PROFILE_REVIEW"), reviews),
   http.get("/api/v1/public/events", async () => {
     if (realEventsEnabled) return passthrough();
     await delay(120);
@@ -649,6 +658,9 @@ export const eventHandlers = [
     for (let registrationIndex = registrations.length - 1; registrationIndex >= 0; registrationIndex--) {
       if (registrationSources.get(registrations[registrationIndex].id)?.eventId !== eventId) continue;
       removeRegistration(registrationIndex);
+    }
+    for (const [owner, review] of reviews) {
+      if (review.eventId === eventId) reviews.delete(owner);
     }
     cardVisits.delete(eventId);
     events.splice(index, 1);
