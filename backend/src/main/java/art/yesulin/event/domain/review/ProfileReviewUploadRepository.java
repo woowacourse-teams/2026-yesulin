@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface ProfileReviewUploadRepository extends JpaRepository<ProfileReviewUpload, String> {
 
+    long countByMemberIdAndCleanupAtIsNotNull(long memberId);
+
     Optional<ProfileReviewUpload> findByUploadKeyAndEventIdAndMemberId(String uploadKey, long eventId, long memberId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

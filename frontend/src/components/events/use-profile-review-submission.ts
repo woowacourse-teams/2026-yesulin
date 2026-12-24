@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AuditionRequestError } from "@/features/auditions/api-client";
 import { SafeUploadError } from "@/features/files/safe-upload";
 import {
-  getMyProfileReviewRegistration, PROFILE_REVIEW_NOTICE_VERSION, registerForProfileReview,
+  getMyProfileReviewRegistration, PROFILE_REVIEW_NOTICE_VERSION, PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE, registerForProfileReview,
   uploadProfileReviewPdf, type ProfileReviewContext, type ProfileReviewReceipt,
 } from "@/features/events/profile-review";
 import { ReviewAccountChanged, type ReviewContact } from "@/features/events/profile-review-contact";
@@ -64,6 +64,7 @@ export function useProfileReviewSubmission(review: ProfileReviewContext, finish:
     if (block) return finish(block);
     if (cause instanceof AuditionRequestError) {
       if (cause.code === "EVENT_REGISTRATION_DUPLICATE") return confirm(signal);
+      if (cause.code === "EVENT_PDF_UPLOAD_LIMIT") return setMessage(PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE);
       if (cause.code === "EVENT_PDF_UNAVAILABLE") {
         setMessage("PDF 점검 서버에 연결하지 못했어요. 잠시 후 같은 파일로 다시 신청해 주세요.");
         return;

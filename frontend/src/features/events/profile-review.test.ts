@@ -49,6 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   server.resetHandlers();
   server.close();
@@ -65,6 +66,59 @@ it("회원이 PDF를 확정하고 마감 뒤에도 본인 접수만 확인한다
   await expect(getMyProfileReviewRegistration(review)).resolves.toEqual(receipt);
   session.memberId++;
   await expect(getMyProfileReviewRegistration(other)).resolves.toEqual({ id: null, createdAt: null });
+});
+
+function requestUpload(size = pdf.size) {
+  return fetch(base + "/pdf-uploads", {
+    method: "POST", headers: { "X-Expected-Member-Id": String(session.memberId) },
+    body: JSON.stringify({ originalFilename: pdf.name, contentType: pdf.type, size }),
+  });
+}
+
+it("여러 행사의 미확정 발급 5건을 회원별로 합산하고 유효한 키로 접수하면 한도가 복구된다", async () => {
+  server.use(http.post("/api/v1/upload-diagnostics", () => new HttpResponse(null, { status: 204 })));
+  const next = { ...review, eventId: 8 };
+  const uploadKey = await uploadProfileReviewPdf(next, pdf);
+  const requests = await Promise.all(Array.from({ length: 5 }, () => requestUpload()));
+  expect(requests.map(response => response.status).sort()).toEqual([201, 201, 201, 201, 429]);
+  await expect(uploadProfileReviewPdf(review, pdf)).rejects.toMatchObject({
+    stage: "UPLOAD_REQUEST", cause: { status: 429, code: "EVENT_PDF_UPLOAD_LIMIT" },
+  });
+  expect((await requestUpload(MAX_PROFILE_REVIEW_BYTES + 1)).status).toBe(400);
+  event.registrationClosed = true;
+  expect((await requestUpload()).status).toBe(409);
+  event.registrationClosed = false;
+  session.memberId = other.expectedMemberId;
+  expect((await requestUpload()).status).toBe(201);
+  session.memberId = review.expectedMemberId;
+  await expect(registerForProfileReview(next, { ...form, uploadKey })).resolves.toHaveProperty("id", 1);
+  expect((await requestUpload()).status).toBe(201);
+  expect((await requestUpload()).status).toBe(429);
+  await expect(uploadProfileReviewPdf(next, pdf)).rejects.toMatchObject({
+    cause: { status: 409, code: "EVENT_REGISTRATION_DUPLICATE" },
+  });
+});
+
+it("PUT 재시도 도중 발급 한도에 도달하면 저장소 전송을 반복하지 않는다", async () => {
+  await Promise.all(Array.from({ length: 4 }, () => requestUpload()));
+  const put = vi.fn(() => new HttpResponse(null, { status: 412 }));
+  server.use(http.put("/mock-storage/event-profile-reviews/:key", put),
+    http.post("/api/v1/upload-diagnostics", () => new HttpResponse(null, { status: 204 })));
+  await expect(uploadProfileReviewPdf(review, pdf)).rejects.toMatchObject({
+    stage: "UPLOAD_REQUEST", attempt: 2, cause: { status: 429, code: "EVENT_PDF_UPLOAD_LIMIT" },
+  });
+  expect(put).toHaveBeenCalledOnce();
+});
+
+it("PUT하지 않은 키도 서명 만료 후 24시간 동안 합산하고 정리 후 다시 발급한다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const pending = await Promise.all(Array.from({ length: 5 }, () => requestUpload()));
+  const { expiresAt } = await pending[0].json();
+  const cleanupAt = Date.parse(expiresAt) + 24 * 60 * 60 * 1000;
+  vi.setSystemTime(cleanupAt - 1);
+  expect((await requestUpload()).status).toBe(429);
+  vi.setSystemTime(cleanupAt);
+  expect((await requestUpload()).status).toBe(201);
 });
 
 it("손상된 PDF를 거절한 뒤 같은 회원이 정상 PDF로 신청할 수 있다", async () => {

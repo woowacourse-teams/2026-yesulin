@@ -345,6 +345,25 @@ it("첫 조회 실패는 재확인 전까지 신청을 막는다", async () => {
   expect(field("email").value).toBe(person.email);
 });
 
+it("임시 발급 한도에 도달하면 재시도 안내와 사용자가 입력한 연락처·파일·동의를 유지한다", async () => {
+  await ready();
+  await edit("name", "직접 수정");
+  upload.mockRejectedValueOnce(new SafeUploadError({
+    stage: "UPLOAD_REQUEST", flow: "EVENT_PROFILE_PDF", incidentId: "sample", attempt: 1,
+    code: "UPLOAD_REQUEST_FAILED", cause: new AuditionRequestError("", 429, "", "EVENT_PDF_UPLOAD_LIMIT"),
+  }));
+  await submit();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("임시 PDF 업로드 한도(5개)");
+  expect(field("name").value).toBe("직접 수정");
+  expect(field("privacy").checked).toBe(true);
+  expect(field("ai").checked).toBe(true);
+  expect(register).not.toHaveBeenCalled();
+  expect(lookup).toHaveBeenCalledOnce();
+  await submit();
+  expect(upload).toHaveBeenLastCalledWith(review, file, expect.any(AbortSignal));
+  expect(container.textContent).toContain("접수 번호 13");
+});
+
 it("저장소 확인 장애는 같은 키로 재시도하고 잘못된 PDF와 교체한 파일은 새로 올린다", async () => {
   register.mockRejectedValueOnce(new AuditionRequestError("", 502, "", "EVENT_PDF_UNAVAILABLE"))
     .mockRejectedValueOnce(new AuditionRequestError("", 400, "", "EVENT_INVALID_INPUT"))

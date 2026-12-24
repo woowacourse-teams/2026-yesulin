@@ -4,6 +4,7 @@ import static art.yesulin.event.domain.EventErrorCode.CHANGED;
 import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import static art.yesulin.event.domain.EventErrorCode.PDF_UNAVAILABLE;
+import static art.yesulin.event.domain.EventErrorCode.PDF_UPLOAD_LIMIT;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_CLOSED;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,6 +18,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import art.yesulin.event.application.EventService;
@@ -55,6 +57,8 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -95,6 +99,98 @@ class ProfileReviewServiceTest {
     private JdbcTemplate jdbc;
     @MockitoSpyBean
     private FakeObjectStorage storage;
+
+    @BeforeAll
+    static void createApplicants(@Autowired JdbcTemplate database) {
+        database.update("""
+                insert into members (id, type, status, created_at) values
+                (1, 'APPLICANT', 'ACTIVE', current_timestamp), (2, 'APPLICANT', 'ACTIVE', current_timestamp)
+                """);
+    }
+
+    @AfterEach
+    void clearPendingUploads() {
+        jdbc.update("delete from profile_review_uploads where cleanup_at is not null");
+    }
+
+    @Test
+    void pendingUploadsAreLimitedAcrossEventsButAnIssuedKeyCanStillBeClaimed() {
+        long event = accepting(2);
+        long other = accepting(2);
+        final String key = uploaded(event, 1);
+        issueFour(other);
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(event, 1));
+        verify(storage, times(5)).createUploadIfAbsent(any(), eq(PDF), eq((long) SOURCE.length));
+        assertNotNull(prepare(other, 2));
+        service.register(event, 1, form(key));
+        assertNotNull(prepare(other, 1));
+        rejected(REGISTRATION_DUPLICATE, () -> prepare(event, 1));
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(other, 1));
+    }
+
+    @Test
+    void cleanupRetriesAndExpiredKeysStillCountUntilCleanupSucceeds() {
+        long event = accepting(1);
+        String key = uploaded(event, 1);
+        issueFour(event);
+        expire(key);
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(event, 1));
+        storage.failNextDelete();
+        cleanup.sweep();
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(event, 1));
+        expire(key);
+        cleanup.sweep();
+        assertNotNull(prepare(event, 1));
+    }
+
+    @Test
+    void applicationAndInputErrorsTakePrecedenceOverUploadLimit() {
+        long event = accepting(1);
+        issueFour(event);
+        prepare(event, 1);
+        rejected(INVALID_INPUT, () -> service.prepare(event, 1, "profile.ppt", PDF, 10));
+        close(event);
+        rejected(REGISTRATION_CLOSED, () -> prepare(event, 1));
+        rejected(NOT_FOUND, () -> prepare(draft(1), 1));
+    }
+
+    @Test
+    void missingMemberCannotObtainUpload() {
+        long event = accepting(1);
+        rejected(EventErrorCode.MEMBER_CHANGED, () -> prepare(event, 9999));
+        verify(storage, never()).createUploadIfAbsent(any(), any(), eq((long) SOURCE.length));
+    }
+
+    @Test
+    void concurrentIssuesForDifferentEventsShareTheLastSlot() throws Exception {
+        long event = accepting(2);
+        final long other = accepting(2);
+        issueFour(event);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<String> first = pool.submit(() -> tryPrepare(event, start));
+            Future<String> second = pool.submit(() -> tryPrepare(other, start));
+            List<String> results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertTrue(results.containsAll(List.of("issued", PDF_UPLOAD_LIMIT.code())), results::toString);
+        }
+        verify(storage, times(5)).createUploadIfAbsent(any(), eq(PDF), eq((long) SOURCE.length));
+    }
+
+    private void issueFour(long event) {
+        for (int issued = 0; issued < 4; issued++) {
+            prepare(event, 1);
+        }
+    }
+
+    private String tryPrepare(long event, CyclicBarrier start) throws Exception {
+        start.await(5, TimeUnit.SECONDS);
+        try {
+            prepare(event, 1);
+            return "issued";
+        } catch (BusinessException exception) {
+            return exception.getErrorCode().code();
+        }
+    }
 
     @Test
     void draftDoesNotAcceptApplications() {

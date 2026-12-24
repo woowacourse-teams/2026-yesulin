@@ -3,6 +3,9 @@ import { reportUploadDiagnostic } from "@/features/files/upload-diagnostics";
 import { safeUpload } from "@/features/files/safe-upload";
 
 export const MAX_PROFILE_REVIEW_BYTES = 25 * 1024 * 1024;
+export const MAX_PENDING_PROFILE_REVIEW_UPLOADS = 5;
+export const PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE =
+  `임시 PDF 업로드 한도(${MAX_PENDING_PROFILE_REVIEW_UPLOADS}개)에 도달했어요. 임시 파일이 정리된 뒤 다시 시도해 주세요.`;
 export const PROFILE_REVIEW_NOTICE_VERSION = "profile-review-v1";
 
 export type ProfileReviewContext = {
