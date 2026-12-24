@@ -9,6 +9,8 @@ import art.yesulin.event.application.review.AdminProfileReviewService.Document;
 import art.yesulin.event.application.review.AdminProfileReviewService.Summary;
 import art.yesulin.event.application.review.ProfileReviewDownloads;
 import art.yesulin.global.exception.BusinessException;
+import art.yesulin.global.web.RequestLogContext;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
@@ -54,25 +56,34 @@ public class AdminProfileReviewController {
     @GetMapping("/archive")
     public void archive(
             @LoginMember(roles = MemberType.ADMIN) MemberPrincipal admin,
-            @PathVariable long eventId, HttpServletResponse response
+            @PathVariable long eventId, HttpServletRequest request, HttpServletResponse response
     ) throws IOException {
         final List<Document> documents = service.prepareArchive(admin.memberId(), eventId);
         response.setContentType("application/zip");
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, attachment("profiles-event-%d.zip".formatted(eventId)));
-        writeArchive(response, documents);
+        writeArchive(request, response, documents);
     }
 
-    private void writeArchive(HttpServletResponse response, List<Document> documents) throws IOException {
+    private void writeArchive(
+            HttpServletRequest request, HttpServletResponse response, List<Document> documents
+    ) throws IOException {
         try {
             downloads.writeArchive(documents, response.getOutputStream());
         } catch (BusinessException exception) {
             if (response.isCommitted()) {
-                throw new IOException("점검 PDF 일괄 다운로드 중단", exception);
+                RequestLogContext.setErrorCode(request, exception.getErrorCode().code());
+                return;
             }
-            response.reset();
+            discardArchive(response);
             throw exception;
         }
+    }
+
+    private void discardArchive(HttpServletResponse response) {
+        response.resetBuffer();
+        response.setContentType(null);
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, null);
     }
 
     private String attachment(String filename) {

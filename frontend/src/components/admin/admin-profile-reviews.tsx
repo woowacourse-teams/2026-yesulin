@@ -66,15 +66,21 @@ export function AdminProfileReviews(props: Props) {
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-    fetchAdminProfileReviews(eventId, signal).then((summary) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      setError("점검 신청자 조회 시간이 초과됐어요.");
+    }, 15_000);
+    fetchAdminProfileReviews(eventId, controller.signal).then((summary) => {
       if (!controller.signal.aborted) setResult(summary);
     }).catch((cause) => {
       if (controller.signal.aborted) return;
       if (unauthorized(cause)) return onUnauthorized();
       setError("점검 신청자를 불러오지 못했어요.");
-    });
-    return () => controller.abort();
+    }).finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [eventId, onUnauthorized]);
 
   if (!result && !error) return <p role="status">점검 신청자를 확인하고 있어요.</p>;

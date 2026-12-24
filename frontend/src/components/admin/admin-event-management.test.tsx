@@ -6,7 +6,7 @@ import {
   AdminApiError, changeEventRegistrationClosed, changeEventStatus, downloadProfileReviewArchive,
   downloadProfileReviewPdf, fetchAdminEvent, fetchAdminEvents, fetchAdminProfileReviews, updateEvent,
 } from "@/features/admin/api";
-import type { AdminEvent } from "@/features/admin/types";
+import type { AdminEvent, AdminProfileReviewSummary } from "@/features/admin/types";
 import { emptyEventDraft, writeOfEvent } from "@/features/events/draft";
 import { AdminEventManagement } from "./admin-event-management";
 import { AdminEvents } from "./admin-events";
@@ -48,7 +48,7 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   vi.mocked(fetchAdminEvents).mockResolvedValue([event]); vi.mocked(fetchAdminEvent).mockResolvedValue(event);
 });
-afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 it("목록은 관리 링크만 제공하고 참가자나 수정 폼을 펼치지 않는다", async () => {
   await act(async () => root.render(<AdminEvents />));
   expect(container.querySelector('a[href="/admin/events/6"]')).not.toBeNull();
@@ -229,6 +229,54 @@ const applicant = {
   id: 11, name: "홍길동", email: "actor@example.test", phone: "01012345678", createdAt: event.createdAt,
   privacyAgreedAt: event.createdAt, aiReviewAgreedAt: event.createdAt, noticeVersion: "profile-review-v1", sizeBytes: 1048576,
 };
+
+it("AbortSignal의 정적 메서드가 없어도 점검 명단과 기존 일반 명단이 함께 열린다", async () => {
+  vi.stubGlobal("AbortSignal", class {});
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 2 });
+  vi.mocked(fetchAdminProfileReviews).mockResolvedValue({ registrations: [applicant], averageSizeBytes: applicant.sizeBytes });
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  expect(container.textContent).toContain(applicant.email);
+  expect(container.textContent).toContain("행사 6 참가자");
+});
+
+async function pendingReviewList() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const pending = Promise.withResolvers<AdminProfileReviewSummary>();
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 2 });
+  vi.mocked(fetchAdminProfileReviews).mockReturnValueOnce(pending.promise);
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  return { pending, signal: vi.mocked(fetchAdminProfileReviews).mock.calls[0][1] };
+}
+
+it("점검 명단 조회가 15초를 넘기면 기존 명단을 열고 늦은 응답은 무시한 뒤 재시도한다", async () => {
+  const { pending, signal } = await pendingReviewList();
+  await act(async () => { vi.advanceTimersByTime(14_999); });
+  expect(signal.aborted).toBe(false);
+  await act(async () => { vi.advanceTimersByTime(1); });
+  expect(signal.aborted).toBe(true);
+  expect(container.textContent).toContain("조회 시간이 초과됐어요.");
+  expect(container.textContent).toContain("행사 6 참가자");
+  expect(button("다시 시도")).toBeDefined();
+  const summary = { registrations: [applicant], averageSizeBytes: applicant.sizeBytes };
+  await act(async () => pending.resolve(summary));
+  expect(container.textContent).not.toContain(applicant.email);
+  vi.mocked(fetchAdminProfileReviews).mockResolvedValueOnce(summary);
+  await act(async () => button("다시 시도")!.click());
+  expect(container.textContent).toContain(applicant.email);
+  expect(button("다시 시도")).toBeUndefined();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("점검 명단 조회 중 설정 탭을 열면 요청과 타이머를 취소하고 이전 요청의 오류를 무시한다", async () => {
+  const { pending, signal } = await pendingReviewList();
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  expect(signal.aborted).toBe(true);
+  await act(async () => { vi.advanceTimersByTime(14_999); });
+  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => pending.reject(new AdminApiError(401, "만료")));
+  expect(container.textContent).not.toContain("관리자 세션 종료");
+  expect(button("다시 시도")).toBeUndefined();
+});
 
 it("점검 신청은 전용 목록에서 동의 내역과 평균을 확인하고 개별 PDF 및 전체 ZIP을 받는다", async () => {
   const active = { ...review, registrationCount: 1 };
