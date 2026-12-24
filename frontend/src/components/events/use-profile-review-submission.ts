@@ -6,6 +6,7 @@ import {
   uploadProfileReviewPdf, type ProfileReviewContext, type ProfileReviewReceipt,
 } from "@/features/events/profile-review";
 import { ReviewAccountChanged, type ReviewContact } from "@/features/events/profile-review-contact";
+import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 
 export type ReviewOutcome = ProfileReviewReceipt | "expired" | "forbidden" | "missing" | "closed" | "changed";
 
@@ -26,23 +27,6 @@ export const submitLabel: Record<Stage, string> = {
   checking: "접수 확인 중…", unconfirmed: "접수 내역 다시 확인하기",
 };
 
-async function uploadWithDeadline(review: ProfileReviewContext, file: File, parent: AbortSignal) {
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(180_000)]);
-  signal.throwIfAborted();
-  let cancel!: () => void;
-  const cancellation = new Promise<never>((_, reject) => {
-    cancel = () => reject(signal.reason);
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-  try {
-    const key = await Promise.race([uploadProfileReviewPdf(review, file, signal), cancellation]);
-    signal.throwIfAborted();
-    return key;
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
-}
-
 export function useProfileReviewSubmission(review: ProfileReviewContext, finish: (result: ReviewOutcome) => void) {
   const [stage, setStage] = useState<Stage>("idle");
   const [message, setMessage] = useState("");
@@ -58,7 +42,7 @@ export function useProfileReviewSubmission(review: ProfileReviewContext, finish:
   async function confirm(signal: AbortSignal) {
     setStage("checking");
     try {
-      const receipt = await getMyProfileReviewRegistration(review, AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+      const receipt = await withReviewDeadline(signal, "lookup", (child) => getMyProfileReviewRegistration(review, child));
       if (signal.aborted) return;
       if (receipt.id !== null) return finish(receipt);
       setMessage("접수 내역이 없어요. 입력 내용을 확인하고 다시 신청해 주세요.");
@@ -103,15 +87,14 @@ export function useProfileReviewSubmission(review: ProfileReviewContext, finish:
     try {
       if (uploaded.current?.file !== file) {
         setStage("uploading");
-        const key = await uploadWithDeadline(review, file, signal);
+        const key = await withReviewDeadline(signal, "upload", (child) => uploadProfileReviewPdf(review, file, child));
         if (signal.aborted) return;
         uploaded.current = { file, key };
       }
       setStage("submitting");
       submitted = true;
-      const receipt = await registerForProfileReview(review, {
-        ...fields, uploadKey: uploaded.current.key, noticeVersion: PROFILE_REVIEW_NOTICE_VERSION,
-      }, AbortSignal.any([signal, AbortSignal.timeout(60000)]));
+      const form = { ...fields, uploadKey: uploaded.current.key, noticeVersion: PROFILE_REVIEW_NOTICE_VERSION };
+      const receipt = await withReviewDeadline(signal, "submit", (child) => registerForProfileReview(review, form, child));
       if (!signal.aborted) finish(receipt);
     } catch (error) {
       if (!signal.aborted) setStage("idle");

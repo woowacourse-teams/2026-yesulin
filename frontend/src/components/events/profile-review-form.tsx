@@ -4,6 +4,7 @@ import type { FrontendAuthSession } from "@/components/auth/auth-session";
 import { FieldInput, PrimaryButton } from "@/components/ui/controls";
 import { profileReviewPdfError } from "@/features/events/profile-review";
 import { contactError, getReviewContact, type ReviewContact } from "@/features/events/profile-review-contact";
+import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 import type { PublicEvent } from "@/features/events/types";
 import { RegistrationField, RequiredMark } from "./event-registration-field";
 import { reviewBlock, submitLabel, useProfileReviewSubmission, type ReviewOutcome } from "./use-profile-review-submission";
@@ -28,8 +29,8 @@ function useContact(role: Props["role"], expectedMemberId: number, finish: Props
   const [hint, setHint] = useState("회원 정보를 불러오고 있어요.");
   useEffect(() => {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
-    getReviewContact(role, expectedMemberId, signal).then((contact) => {
+    const loading = withReviewDeadline(controller.signal, "contact", (signal) => getReviewContact(role, expectedMemberId, signal));
+    loading.then((contact) => {
       if (controller.signal.aborted) return;
       setPrefill(contact);
       setHint("결과를 받을 연락처를 확인해 주세요. 수정한 내용은 이번 신청에만 사용해요.");

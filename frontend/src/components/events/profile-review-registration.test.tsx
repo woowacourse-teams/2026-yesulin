@@ -59,7 +59,28 @@ beforeEach(() => {
   upload.mockResolvedValue("key");
   register.mockResolvedValue(receipt);
 });
-afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+function emulateOlderBrowser() {
+  vi.stubGlobal("AbortSignal", class {});
+  vi.stubGlobal("AbortController", class extends AbortController {
+    constructor() {
+      super();
+      Object.defineProperty(this.signal, "reason", { value: undefined });
+      Object.defineProperty(this.signal, "throwIfAborted", { value: undefined, writable: true });
+    }
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
+async function advance(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+async function expectNoTimersAfterIdle() {
+  await advance(1);
+  expect(vi.getTimerCount()).toBe(0);
+}
 
 async function open(overrides: Partial<PublicEvent> = {}) {
   await act(async () => root.render(<EventRegistrationRoute eventId="7" initial={{ ...event, ...overrides }} />));
@@ -342,6 +363,7 @@ it("저장소 확인 장애는 같은 키로 재시도하고 잘못된 PDF와 �
 });
 
 it("최종 응답과 조회를 둘 다 잃어도 재전송 없이 접수를 확인할 수 있다", async () => {
+  emulateOlderBrowser();
   await ready();
   register.mockRejectedValueOnce(new TypeError());
   lookup.mockRejectedValueOnce(new TypeError()).mockResolvedValueOnce(receipt);
@@ -363,15 +385,20 @@ it("응답 유실 후 본인 접수가 없을 때만 수동 재신청할 수 있
   expect(container.textContent).toContain("접수 번호 13");
 });
 
-it("발급 단계의 중복 오류도 본인 접수 결과를 조회한다", async () => {
+it.each(["발급", "최종 접수"])("%s 단계의 중복 오류도 본인 접수 결과를 조회한다", async (stage) => {
+  emulateOlderBrowser();
   await ready();
-  upload.mockRejectedValueOnce(new SafeUploadError({
+  const duplicate = new AuditionRequestError("", 409, "", "EVENT_REGISTRATION_DUPLICATE");
+  if (stage === "발급") upload.mockRejectedValueOnce(new SafeUploadError({
     stage: "UPLOAD_REQUEST", flow: "EVENT_PROFILE_PDF", incidentId: "sample", attempt: 1,
-    code: "UPLOAD_REQUEST_FAILED", cause: new AuditionRequestError("", 409, "", "EVENT_REGISTRATION_DUPLICATE"),
+    code: "UPLOAD_REQUEST_FAILED", cause: duplicate,
   }));
+  if (stage === "최종 접수") register.mockRejectedValueOnce(duplicate);
   lookup.mockResolvedValueOnce(receipt);
   await submit();
-  expect(register).not.toHaveBeenCalled();
+  if (stage === "발급") expect(register).not.toHaveBeenCalled();
+  if (stage === "최종 접수") expect(register).toHaveBeenCalledOnce();
+  expect(lookup).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain("접수 번호 13");
 });
 
@@ -392,6 +419,7 @@ it.each([[401, "회원 로그인"], [403, "이 계정"], [404, "현재 신청"],
 );
 
 it("전송 도중 로그아웃하면 요청을 중단하고 최종 신청을 보내지 않는다", async () => {
+  emulateOlderBrowser();
   const delayed = Promise.withResolvers<string>();
   upload.mockReturnValueOnce(delayed.promise);
   await ready();
@@ -400,6 +428,8 @@ it("전송 도중 로그아웃하면 요청을 중단하고 최종 신청을 보
   auth.session = null;
   await open();
   expect(signal.aborted).toBe(true);
+  expect(() => signal.throwIfAborted()).toThrow(expect.objectContaining({ name: "AbortError" }));
+  await expectNoTimersAfterIdle();
   await act(async () => delayed.resolve("late"));
   expect(register).not.toHaveBeenCalled();
 });
@@ -439,16 +469,68 @@ it.each(["첫 조회", "발급", "최종 접수", "결과 재확인"])("%s 중 �
   if (step !== "결과 재확인") expect(lookup).toHaveBeenCalledOnce();
 });
 
+it("AbortSignal 보조 메서드 없이 조회·자동 입력·PDF 업로드·최종 신청을 마치고 타이머를 해제한다", async () => {
+  emulateOlderBrowser();
+  await ready();
+  expect(field("email").value).toBe(person.email);
+  await submit();
+  const contact = vi.mocked(request).mock.calls[0][1]?.signal;
+  for (const signal of [lookup.mock.calls[0][1], contact, upload.mock.calls[0][2], register.mock.calls[0][2]]) {
+    expect(() => signal!.throwIfAborted()).not.toThrow();
+  }
+  expect(container.textContent).toContain("접수 번호 13");
+  await expectNoTimersAfterIdle();
+});
+
+it("첫 조회는 15초 뒤 재확인, 연락처는 10초 뒤 직접 입력으로 전환하고 늦은 응답은 무시한다", async () => {
+  emulateOlderBrowser();
+  const first = Promise.withResolvers<typeof receipt>();
+  const contact = Promise.withResolvers<unknown>();
+  lookup.mockReturnValueOnce(first.promise);
+  vi.mocked(request).mockReturnValueOnce(contact.promise);
+  await open();
+  await advance(15_000);
+  expect(lookup.mock.calls[0][1]?.aborted).toBe(true);
+  expect(container.textContent).toContain("다시 확인하기");
+  await act(async () => container.querySelector("button")!.click());
+  await advance(10_000);
+  expect(vi.mocked(request).mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(container.textContent).toContain("직접 입력");
+  await act(async () => { first.resolve(receipt); contact.resolve({ basicInformation: person }); });
+  expect(field("email").value).toBe("");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("최종 신청이 60초, 재확인이 15초 지나면 재전송 없이 다시 조회한다", async () => {
+  emulateOlderBrowser();
+  await ready();
+  const stalled = Promise.withResolvers<typeof receipt>();
+  register.mockReturnValueOnce(stalled.promise);
+  lookup.mockReturnValueOnce(stalled.promise).mockResolvedValueOnce(receipt);
+  await submit();
+  await advance(60_000);
+  expect(register.mock.calls[0][2]?.aborted).toBe(true);
+  expect(container.textContent).toContain("접수 확인 중");
+  await advance(15_000);
+  expect(lookup.mock.calls[1][1]?.aborted).toBe(true);
+  expect(container.textContent).toContain("접수 내역 다시 확인하기");
+  await submit();
+  await act(async () => stalled.resolve({ ...receipt, id: 99 }));
+  expect(register).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain("접수 번호 13");
+  await expectNoTimersAfterIdle();
+});
+
 it("PDF 읽기 지연은 180초 후 잠금을 풀고 파일 교체 후 늦은 완료를 무시한다", async () => {
+  emulateOlderBrowser();
   await ready();
   const stalled = Promise.withResolvers<string>();
-  const deadline = new AbortController();
-  using timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
   upload.mockReturnValueOnce(stalled.promise);
   await submit();
-  expect(timeout).toHaveBeenCalledWith(180_000);
+  await advance(179_999);
   expect(field("file").matches(":disabled")).toBe(true);
-  await act(async () => deadline.abort(new DOMException("expired", "TimeoutError")));
+  await advance(1);
+  expect(upload.mock.calls[0][2]?.aborted).toBe(true);
   expect(field("file").matches(":disabled")).toBe(false);
   expect(container.textContent).toContain("시간");
   expect(field("name").value).toBe(person.name);
