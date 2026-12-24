@@ -307,6 +307,20 @@ function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null
   return null;
 }
 
+function markUpdated(event: Mutable<AdminEvent>) {
+  const next = Math.max(Date.now(), Date.parse(event.updatedAt) + 1);
+  event.updatedAt = new Date(next).toISOString();
+}
+
+function isStale(event: AdminEvent, expected: string | null | undefined) {
+  if (expected == null) return event.registrationType === "PROFILE_REVIEW";
+  return expected !== event.updatedAt;
+}
+
+function eventChanged() {
+  return apiError(409, "EVENT_CHANGED", "이벤트가 변경됐어요. 최신 상태를 확인한 뒤 다시 시도해 주세요.");
+}
+
 function apply(target: Mutable<AdminEvent>, write: AdminEventWrite) {
   target.title = write.title.trim();
   target.summary = write.summary?.trim() || null;
@@ -337,14 +351,15 @@ function apply(target: Mutable<AdminEvent>, write: AdminEventWrite) {
     endsOn: write.banner?.endsOn || null,
     order: write.banner?.order ?? 0,
   };
-  target.updatedAt = new Date().toISOString();
+  markUpdated(target);
 }
 
 const published = () => events.filter(isPublic).map(refreshed);
 
 function createDraft(write: AdminEventWrite) {
+  const createdAt = new Date().toISOString();
   const created: Mutable<AdminEvent> = {
-    ...events[0], id: nextEventId++, status: "PENDING", registrationClosed: false, createdAt: new Date().toISOString(),
+    ...events[0], id: nextEventId++, status: "PENDING", registrationClosed: false, createdAt, updatedAt: createdAt,
   };
   apply(created, write);
   events.push(created);
@@ -452,7 +467,7 @@ export const eventHandlers = [
     const write = await request.json() as { closed: boolean };
     if (typeof write.closed !== "boolean" || event.registrationType === "EXTERNAL") return apiError(400, "EVENT_INVALID_INPUT", "모집 상태를 확인해 주세요.");
     event.registrationClosed = write.closed;
-    event.updatedAt = new Date().toISOString();
+    markUpdated(event);
     return HttpResponse.json(refreshed(event));
   }),
 
@@ -647,20 +662,21 @@ export const eventHandlers = [
   http.put("/api/v1/admin/events/:eventId/profile-review", ({ params, request }) =>
     saveDraft(request, true, Number(params.eventId))),
 
-  http.delete("/api/v1/admin/events/:eventId", async ({ params }) => {
+  http.delete("/api/v1/admin/events/:eventId", async ({ params, request }) => {
     if (realEventsEnabled) return passthrough();
     await delay(120);
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
     const index = events.findIndex((candidate) => candidate.id === Number(params.eventId));
     if (index < 0) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    const eventId = Number(params.eventId);
+    const event = events[index];
+    const eventId = event.id;
+    const expected = new URL(request.url).searchParams.get("expectedUpdatedAt");
+    if (isStale(event, expected)) return eventChanged();
+    if (event.registrationType === "PROFILE_REVIEW" && (isPublic(event) || countOf(eventId) > 0)) return eventChanged();
     for (let registrationIndex = registrations.length - 1; registrationIndex >= 0; registrationIndex--) {
       if (registrationSources.get(registrations[registrationIndex].id)?.eventId !== eventId) continue;
       removeRegistration(registrationIndex);
-    }
-    for (const [owner, review] of reviews) {
-      if (review.eventId === eventId) reviews.delete(owner);
     }
     cardVisits.delete(eventId);
     events.splice(index, 1);
@@ -672,14 +688,15 @@ export const eventHandlers = [
     await delay(120);
     const rejected = rejectNonAdmin();
     if (rejected) return rejected;
+    const { status, expectedUpdatedAt } = await request.json() as { status: AdminEventStatus; expectedUpdatedAt?: string };
     const event = events.find((candidate) => candidate.id === Number(params.eventId));
     if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
-    const { status } = await request.json() as { readonly status: AdminEventStatus };
+    if (isStale(event, expectedUpdatedAt)) return eventChanged();
     if (status === "PENDING" && event.status !== "PENDING") {
       return apiError(400, "EVENT_INVALID_INPUT", "공개 여부를 정한 이벤트는 검토 전으로 돌릴 수 없습니다.");
     }
+    if (status !== event.status) markUpdated(event);
     event.status = status;
-    event.updatedAt = new Date().toISOString();
     return HttpResponse.json(refreshed(event));
   }),
 ];

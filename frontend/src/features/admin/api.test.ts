@@ -3,7 +3,7 @@ import { emptyEventDraft, writeOfEvent } from "../events/draft";
 import { reportError } from "../monitoring/report-error";
 import { isRequestId, REQUEST_ID_HEADER } from "../monitoring/request-id";
 import {
-  changeMemberStatus, deleteUnusedFiles, fetchAuditLogs, fetchAuditionPosts, fetchLogs, fetchOpenChatVisits, fetchOtrRedirects,
+  changeEventStatus, deleteEvent, changeMemberStatus, deleteUnusedFiles, fetchAuditLogs, fetchAuditionPosts, fetchLogs, fetchOpenChatVisits, fetchOtrRedirects,
   createEvent, fetchShows, fetchUnusedFiles, normalizeAdminLog, resendMemberVerification, updateEvent,
 } from "./api";
 
@@ -31,6 +31,19 @@ describe("이벤트 신청 방식 저장", () => {
     const body = JSON.stringify({ ...review, registrationEnabled: false });
     expect(send).toHaveBeenNthCalledWith(1, "/api/v1/admin/events/profile-review", expect.objectContaining({ method: "POST", body }));
     expect(send).toHaveBeenNthCalledWith(2, "/api/v1/admin/events/7/profile-review", expect.objectContaining({ method: "PUT", body }));
+  });
+
+  it("공개와 삭제는 관리자가 확인한 수정 시각을 그대로 보내고 충돌 시 재시도하지 않는다", async () => {
+    const expectedUpdatedAt = "2026-12-24T06:50:00.123456Z";
+    const send = mockEventResponse({ code: "EVENT_CHANGED", message: "최신 설정을 확인해 주세요." }, 409);
+    await expect(changeEventStatus(7, "PUBLISHED", expectedUpdatedAt)).rejects.toMatchObject({ status: 409 });
+    await expect(deleteEvent(7, expectedUpdatedAt)).rejects.toMatchObject({ status: 409 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenNthCalledWith(1, "/api/v1/admin/events/7/status", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ status: "PUBLISHED", expectedUpdatedAt }),
+    }));
+    expect(send).toHaveBeenNthCalledWith(2, "/api/v1/admin/events/7?expectedUpdatedAt=" + encodeURIComponent(expectedUpdatedAt),
+      expect.objectContaining({ method: "DELETE" }));
   });
 
   it("전용 경로가 없는 구 서버에서는 일반 경로로 재시도하지 않는다", async () => {

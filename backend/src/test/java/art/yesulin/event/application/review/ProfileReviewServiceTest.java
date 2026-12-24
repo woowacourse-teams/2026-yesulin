@@ -1,5 +1,6 @@
 package art.yesulin.event.application.review;
 
+import static art.yesulin.event.domain.EventErrorCode.CHANGED;
 import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import static art.yesulin.event.domain.EventErrorCode.PDF_UNAVAILABLE;
@@ -42,7 +43,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -139,14 +139,14 @@ class ProfileReviewServiceTest {
     }
 
     private void hideAndReopen(long id, Receipt receipt) {
-        admin.changeStatus(1, id, EventStatus.HIDDEN);
+        admin.changeStatus(1, id, EventStatus.HIDDEN, admin.findForAdmin(id).updatedAt());
         rejected(NOT_FOUND, () -> prepare(id, 2));
         rejected(NOT_FOUND, () -> service.mine(id, 2));
         assertEquals(receipt.id(), service.mine(id, 1).id());
         EventContent general = new EventContent("명함", null, "안내", null, null, null, null, true,
                 null, null, null, false, null, 3, null, EventRegistrationType.GENERAL);
         rejected(INVALID_INPUT, () -> admin.update(1, id, general, null, null));
-        admin.changeStatus(1, id, EventStatus.PUBLISHED);
+        admin.changeStatus(1, id, EventStatus.PUBLISHED, admin.findForAdmin(id).updatedAt());
         assertEquals(1, admin.findPublic(id).registrationCount());
         assertNotNull(prepare(id, 2));
     }
@@ -282,6 +282,17 @@ class ProfileReviewServiceTest {
     }
 
     @Test
+    void hiddenReviewWithOnlyLegacyRegistrationsCannotBeDeleted() {
+        long event = accepting(1);
+        insertLegacyRegistration(event);
+        Instant published = admin.findForAdmin(event).updatedAt();
+        Instant hidden = admin.changeStatus(1, event, EventStatus.HIDDEN, published).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, hidden));
+        assertEquals(1, admin.findForAdmin(event).registrationCount());
+        assertEquals(0, registrations.countByEventId(event));
+    }
+
+    @Test
     void legacyAndProfileRegistrationsCompeteForTheSameCapacity() throws Exception {
         long event = accepting(2);
         insertLegacyRegistration(event);
@@ -344,11 +355,28 @@ class ProfileReviewServiceTest {
     }
 
     @Test
-    void eventDeletionSchedulesOnlyItsOwnPdf() {
+    void deletionNeverReleasesRegisteredPdfEvenAfterHiding() {
         long event = accepting(1);
-        ProfileReviewUpload released = registeredPdf(event);
+        Instant published = admin.findForAdmin(event).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, published));
+        ProfileReviewUpload retained = registeredPdf(event);
+        Instant hidden = admin.changeStatus(1, event, EventStatus.HIDDEN, published).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, published));
+        rejected(CHANGED, () -> admin.delete(1, event, hidden));
+        assertStillRegistered(retained);
+    }
+
+    @Test
+    void deletingAnEmptyHiddenReviewPreservesTemporaryPdfExpiry() {
+        long event = accepting(1);
+        String key = uploaded(event, 1);
+        ProfileReviewUpload released = uploads.findById(key).orElseThrow();
         final ProfileReviewUpload retained = registeredPdf(accepting(1));
-        Instant due = deleteAndCheckSchedule(event, released.getUploadKey());
+        Instant due = released.getCleanupAt();
+        Instant published = admin.findForAdmin(event).updatedAt();
+        Instant hidden = admin.changeStatus(1, event, EventStatus.HIDDEN, published).updatedAt();
+        admin.delete(1, event, hidden);
+        assertFalse(events.existsById(event));
         sweepAt(due.minusSeconds(1));
         assertTrue(storage.contains(released.objectKey()));
         sweepAt(due);
@@ -369,20 +397,9 @@ class ProfileReviewServiceTest {
         return uploads.findById(key).orElseThrow();
     }
 
-    private Instant deleteAndCheckSchedule(long event, String key) {
-        final Instant earliest = Instant.now().plus(Duration.ofHours(1)).minusSeconds(1);
-        admin.delete(1, event);
-        assertEquals(0, registrations.countByEventId(event));
-        Instant due = uploads.findById(key).orElseThrow().getCleanupAt();
-        assertNotNull(due);
-        assertTrue(due.isAfter(earliest));
-        assertTrue(due.isBefore(Instant.now().plus(Duration.ofHours(1)).plusSeconds(1)));
-        return due;
-    }
-
     private void sweepAt(Instant instant) {
         Clock clock = Clock.fixed(instant, ZoneOffset.UTC);
-        new ProfileReviewCleanup(registrations, uploads, storage, clock).sweep();
+        new ProfileReviewCleanup(uploads, storage, clock).sweep();
     }
 
     @Test
@@ -412,7 +429,7 @@ class ProfileReviewServiceTest {
 
     private long accepting(int capacity) {
         long id = draft(capacity);
-        admin.changeStatus(1, id, EventStatus.PUBLISHED);
+        admin.changeStatus(1, id, EventStatus.PUBLISHED, admin.findForAdmin(id).updatedAt());
         return id;
     }
 

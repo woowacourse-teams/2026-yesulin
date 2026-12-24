@@ -1,16 +1,17 @@
 package art.yesulin.event.application;
 
+import static art.yesulin.event.domain.EventErrorCode.CHANGED;
 import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 
 import art.yesulin.event.application.image.EventImageService;
 import art.yesulin.event.application.image.EventImageStorage;
 import art.yesulin.event.application.registration.EventRegistrationService;
-import art.yesulin.event.application.review.ProfileReviewCleanup;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventImages;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.global.audit.AdminAction;
@@ -18,6 +19,7 @@ import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
 import art.yesulin.global.exception.BusinessException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
@@ -55,7 +57,6 @@ public class EventService {
     private final EventImageStorage imageStorage;
     private final EventRegistrationService registrations;
     private final EventRegistrationCounts registrationCounts;
-    private final ProfileReviewCleanup reviewCleanup;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -99,8 +100,11 @@ public class EventService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public AdminEventResult changeStatus(long adminId, long eventId, EventStatus status) {
+    public AdminEventResult changeStatus(
+            long adminId, long eventId, EventStatus status, Instant expectedUpdatedAt
+    ) {
         Event event = findForUpdate(eventId);
+        event.requireCurrent(expectedUpdatedAt);
         EventStatus previous = event.getStatus();
         event.changeStatus(status, clock.instant());
         if (previous != status) {
@@ -109,19 +113,25 @@ public class EventService {
         return adminResult(event);
     }
 
-    /**
-     * 글을 지운다. 운영자 글이라 행을 바로 지우고, 받은 참가 신청과 이미지·신청 사진도 함께(저장소는 커밋 뒤) 지운다.
-     * 감사 로그는 남긴다.
-     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void delete(long adminId, long eventId) {
+    public void delete(long adminId, long eventId, Instant expectedUpdatedAt) {
         Event event = findForUpdate(eventId);
+        event.requireCurrent(expectedUpdatedAt);
+        requireDeletable(event);
         final EventImages keys = event.images();
         audit(adminId, event, AdminAction.EVENT_DELETED, "이벤트 삭제");
         registrations.deleteAllOf(event.getId());
-        reviewCleanup.deleteForEvent(eventId);
         repository.delete(event);
         keys.allKeys().forEach(images::deleteAfterCommit);
+    }
+
+    private void requireDeletable(Event event) {
+        if (event.getRegistrationType() != EventRegistrationType.PROFILE_REVIEW) {
+            return;
+        }
+        if (event.isPublished() || registrationCounts.forEvent(event) > 0) {
+            throw new BusinessException(CHANGED, "공개 중이거나 신청자가 있는 프로필 점검 이벤트는 삭제할 수 없어요.");
+        }
     }
 
     @Transactional(readOnly = true)

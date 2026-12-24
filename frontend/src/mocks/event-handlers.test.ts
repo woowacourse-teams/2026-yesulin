@@ -154,10 +154,11 @@ it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진�
   const path = "/admin/events/" + event.id;
   const changed = await request(path + "/profile-review", "PUT", { ...reviewWrite, registrationCapacity: 5 });
   expect(changed.status).toBe(200);
-  expect(await changed.json()).toMatchObject({ ...reviewWrite, registrationCapacity: 5 });
+  const edited = await changed.json();
+  expect(edited).toMatchObject({ ...reviewWrite, registrationCapacity: 5 });
   const publicPath = "/public/events/" + event.id;
   expect((await request(publicPath)).status).toBe(404);
-  const publish = await request(path + "/status", "PATCH", { status: "PUBLISHED" });
+  const publish = await request(path + "/status", "PATCH", { status: "PUBLISHED", expectedUpdatedAt: edited.updatedAt });
   expect(await publish.json()).toMatchObject({ status: "PUBLISHED", registrationStatus: "OPEN" });
   expect(await (await request(publicPath)).json()).toMatchObject({
     registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationOpen: true, businessCardOpen: false,
@@ -172,10 +173,27 @@ it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진�
   const close = await request(path + "/registration-status", "PATCH", { closed: true });
   expect(await close.json()).toMatchObject({ registrationStatus: "CLOSED" });
   expect(await (await request(publicPath)).json()).toMatchObject({ registrationOpen: false });
-  await request(path + "/registration-status", "PATCH", { closed: false });
+  const reopened = await request(path + "/registration-status", "PATCH", { closed: false });
   expect(await (await request(publicPath)).json()).toMatchObject({ registrationOpen: true });
-  await request(path + "/status", "PATCH", { status: "HIDDEN" });
+  const { updatedAt } = await reopened.json();
+  await rejected(await request(path + "?expectedUpdatedAt=" + encodeURIComponent(updatedAt), "DELETE"), 409, "EVENT_CHANGED");
+  await request(path + "/status", "PATCH", { status: "HIDDEN", expectedUpdatedAt: updatedAt });
   expect((await request(publicPath)).status).toBe(404);
+});
+
+it("다른 탭에서 일반 신청을 점검으로 바꾸면 이전 설정으로 공개하거나 삭제할 수 없다", async () => {
+  await start();
+  const original = await (await request("/admin/events", "POST", legacyWrite)).json();
+  const path = "/admin/events/" + original.id;
+  const draft = await (await request(path + "/profile-review", "PUT", reviewWrite)).json();
+  await rejected(await request(path + "/status", "PATCH", { status: "PUBLISHED" }), 409, "EVENT_CHANGED");
+  await rejected(await request(path + "/status", "PATCH", {
+    status: "PUBLISHED", expectedUpdatedAt: original.updatedAt,
+  }), 409, "EVENT_CHANGED");
+  await rejected(await request(path, "DELETE"), 409, "EVENT_CHANGED");
+  await rejected(await request(path + "?expectedUpdatedAt=" + encodeURIComponent(original.updatedAt), "DELETE"), 409, "EVENT_CHANGED");
+  expect((await request("/public/events/" + original.id)).status).toBe(404);
+  expect((await request(path + "?expectedUpdatedAt=" + encodeURIComponent(draft.updatedAt), "DELETE")).status).toBe(204);
 });
 
 it("점검 초안 수정에서 유형 누락과 요청 형식 오류를 구분하고 초안을 보존한다", async () => {

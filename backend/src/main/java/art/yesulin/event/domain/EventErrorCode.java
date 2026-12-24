@@ -6,6 +6,7 @@ import art.yesulin.global.exception.ErrorType;
 public enum EventErrorCode implements ErrorCode {
 
     INVALID_INPUT("EVENT_INVALID_INPUT", ErrorType.BAD_REQUEST),
+    CHANGED("EVENT_CHANGED", ErrorType.CONFLICT),
     MEMBER_CHANGED("EVENT_MEMBER_CHANGED", ErrorType.CONFLICT),
     PDF_UNAVAILABLE("EVENT_PDF_UNAVAILABLE", ErrorType.BAD_GATEWAY),
     PHOTO_UNAVAILABLE("EVENT_PHOTO_UNAVAILABLE", ErrorType.BAD_GATEWAY),

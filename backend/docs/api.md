@@ -701,8 +701,8 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | GET | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `200 AdminEventResult` |
 | PUT | `/api/v1/admin/events/{eventId}` | Admin | 일반·외부 `WriteEventRequest` | `200 AdminEventResult` |
 | PUT | `/api/v1/admin/events/{eventId}/profile-review` | Admin | 점검 `WriteEventRequest` | `200 AdminEventResult` |
-| PATCH | `/api/v1/admin/events/{eventId}/status` | Admin | `ChangeEventStatusRequest(status: PUBLISHED/HIDDEN)` | `200 AdminEventResult` |
-| DELETE | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `204` |
+| PATCH | `/api/v1/admin/events/{eventId}/status` | Admin | `ChangeEventStatusRequest(status: PUBLISHED/HIDDEN, expectedUpdatedAt)` | `200 AdminEventResult` |
+| DELETE | `/api/v1/admin/events/{eventId}` | Admin | 쿼리 `expectedUpdatedAt` | `204` |
 | POST | `/api/v1/public/events/{eventId}/registrations/photo-uploads` | 공개 | `PreparePhotoUploadRequest(contentType, size)` | `201 EventRegistrationPhotoUploadResult(url, method, headers, expiresAt, uploadKey)` |
 | POST | `/api/v1/public/events/{eventId}/registrations` | 공개 | `RegisterRequest` | `201 CreatedResponse(id)` |
 | GET | `/api/v1/admin/events/{eventId}/registrations` | Admin | 없음 | `200 AdminEventRegistrationsResponse(registrations)` |
@@ -748,7 +748,10 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 새 글은 `PENDING`이다. 상태 변경은 `PUBLISHED`와 `HIDDEN`만 받으며, 공개하거나 내린 글을 `PENDING`으로 되돌리면 400이다.
 `AdminEventResult`는 저장된 모든 항목(`detailBody`, `detailImageUrls` 포함)과 이미지 공개 주소(`coverImageUrl`, `banner.desktopImageUrl`, `banner.mobileImageUrl`),
 지금 메인 배너에 보이는지(`bannerVisible`, 아래 배너 API와 같은 기준이라 5개 제한에 밀린 글은 false), `phase`, `status`, `createdAt`, `updatedAt`을 담는다. 운영 목록은 최근 만든 200건까지 준다.
-삭제는 운영자 글이라 행을 바로 지우고(되돌릴 수 없다) 받은 참가 신청과 대표·상세·배너 이미지·신청 사진도 커밋 뒤 저장소에서 지운다. 같은 이벤트의 다른 이미지 위치에서 계속 쓰는 객체는 수정 시 지우지 않는다.
+공개·숨김은 JSON 본문에, 삭제는 쿼리에 운영자가 확인한 `updatedAt`을 정밀도 손실 없이 `expectedUpdatedAt`(ISO 8601)으로 보낸다.
+기존 일반·외부 요청은 생략할 수 있다. 점검 행사에서 누락되거나 어느 유형이든 전송한 시각이 최신 값과 다르면
+`409 EVENT_CHANGED`다. 최신 값을 보내도 점검 행사가 공개 중이거나 일반·점검 신청이 있으면 삭제 시 같은 오류를 반환한다.
+충돌 시 최신 설정과 신청 현황을 다시 확인한다. 삭제가 허용되면 글과 일반 참가 신청을 지우고 대표·상세·배너 이미지·신청 사진은 커밋 뒤 저장소에서 지운다. 같은 이벤트의 다른 이미지 위치에서 계속 쓰는 객체는 수정 시 지우지 않는다.
 없는 글은 `404 EVENT_NOT_FOUND`다. 생성·수정·상태 변경·삭제는 `admin_audit_logs`에 `EVENT_CREATED`·`EVENT_EDITED`·
 `EVENT_STATUS_CHANGED`·`EVENT_DELETED`로 남기며 글 원문은 담지 않는다.
 

@@ -1,6 +1,5 @@
 package art.yesulin.event.application.review;
 
-import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.event.domain.review.ProfileReviewUpload;
 import art.yesulin.event.domain.review.ProfileReviewUploadRepository;
 import art.yesulin.file.application.storage.ObjectStorage;
@@ -19,16 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProfileReviewCleanup {
 
-    private final ProfileReviewRegistrationRepository registrations;
     private final ProfileReviewUploadRepository uploads;
     private final ObjectStorage storage;
     private final Clock clock;
-
-    @Transactional(propagation = Propagation.MANDATORY)
-    public void deleteForEvent(long eventId) {
-        registrations.deleteForEvent(eventId);
-        uploads.releaseForEvent(eventId, clock.instant().plus(Duration.ofHours(1)));
-    }
 
     @Transactional(propagation = Propagation.NEVER)
     public void sweep() {

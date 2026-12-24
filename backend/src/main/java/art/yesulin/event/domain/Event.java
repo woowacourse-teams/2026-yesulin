@@ -20,6 +20,7 @@ import jakarta.persistence.Table;
 import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -183,7 +184,7 @@ public class Event {
         this.bannerAlt = setting.alt();
         this.bannerEndsOn = setting.endsOn();
         this.bannerOrder = setting.order();
-        this.updatedAt = now;
+        markUpdated(now);
     }
 
     /** 공개하거나 내린다. 공개 여부를 정한 글을 검토 전으로 되돌리지는 않는다. */
@@ -196,7 +197,24 @@ public class Event {
         }
         if (this.status != status) {
             this.status = status;
-            this.updatedAt = now;
+            markUpdated(now);
+        }
+    }
+
+    private void markUpdated(Instant now) {
+        Instant timestamp = now.truncatedTo(ChronoUnit.MICROS);
+        if (updatedAt != null && !timestamp.isAfter(updatedAt)) {
+            timestamp = updatedAt.plus(1, ChronoUnit.MICROS);
+        }
+        updatedAt = timestamp;
+    }
+
+    public void requireCurrent(Instant expectedUpdatedAt) {
+        if (expectedUpdatedAt == null && getRegistrationType() != EventRegistrationType.PROFILE_REVIEW) {
+            return;
+        }
+        if (!updatedAt.equals(expectedUpdatedAt)) {
+            throw new BusinessException(EventErrorCode.CHANGED, "이벤트가 변경됐어요. 최신 상태를 확인한 뒤 다시 시도해 주세요.");
         }
     }
 
@@ -251,7 +269,7 @@ public class Event {
             throw invalid("참가 신청서를 사용하는 이벤트만 모집 상태를 바꿀 수 있습니다.");
         }
         this.registrationClosed = closed;
-        this.updatedAt = now;
+        markUpdated(now);
     }
 
     /** 참가 신청을 받는 동안 배우의 프로필 명함 제작 희망도 받는지. 마감 시각을 비우면 신청 기간 내내 받는다. */

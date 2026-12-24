@@ -17,26 +17,35 @@ const REGISTRATION_OPTIONS: readonly { value: EventRegistrationType; label: stri
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-export function AdminEventForm({ initial, reviewRestriction, published, publishAction, submitLabel, onSave, onCancel, onUnauthorized }: {
+export function AdminEventForm({ initial, disabled = false, reviewRestriction, published, publishAction, submitLabel, onSave, onCancel, onUnauthorized }: {
   readonly initial: EventDraft;
+  readonly disabled?: boolean;
   readonly reviewRestriction?: string;
   readonly published?: boolean;
   readonly publishAction?: ReactNode;
   readonly submitLabel: string;
-  readonly onSave: (write: AdminEventWrite) => Promise<EventDraft | void>;
+  readonly onSave: (write: AdminEventWrite) => Promise<boolean | void>;
   readonly onCancel: () => void;
   readonly onUnauthorized: () => void;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const [edits, setEdits] = useState<Partial<EventDraft>>({});
+  const draft = { ...initial, ...edits };
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const set = <K extends keyof EventDraft>(key: K, value: EventDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
-  const busy = saving || uploading > 0;
+  const set = <K extends keyof EventDraft>(key: K, value: EventDraft[K]) => setEdits(current => {
+    const next = { ...current, [key]: value };
+    if (value === initial[key]) delete next[key];
+    return next;
+  });
+  const editImages = (edit: (urls: readonly string[]) => readonly string[]) => setEdits(current => ({
+    ...current, detailImageUrls: edit(current.detailImageUrls ?? initial.detailImageUrls),
+  }));
+  const busy = disabled || saving || uploading > 0;
   const general = draft.registrationType === "GENERAL";
   const review = draft.registrationType === "PROFILE_REVIEW";
   const savedType = draft.registrationType === initial.registrationType;
-  const unsavedReview = review && !published && JSON.stringify(draft) !== JSON.stringify(initial);
+  const unsaved = !published && JSON.stringify(draft) !== JSON.stringify(initial);
   const restrictType = (type: EventRegistrationType) =>
     Boolean(reviewRestriction) && (type === "PROFILE_REVIEW") !== (initial.registrationType === "PROFILE_REVIEW");
 
@@ -52,7 +61,7 @@ export function AdminEventForm({ initial, reviewRestriction, published, publishA
     setError(null);
     try {
       const saved = await onSave(writeOfEvent(draft));
-      if (saved) setDraft(saved);
+      if (saved) setEdits({});
     } catch (cause) {
       if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) {
         onUnauthorized();
@@ -73,12 +82,12 @@ export function AdminEventForm({ initial, reviewRestriction, published, publishA
   });
 
   const fields = (
-    <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4 rounded-card border border-brand-line bg-card p-4 sm:p-5">
+    <fieldset disabled={disabled || saving} className="flex min-w-0 flex-col gap-4 rounded-card border border-brand-line bg-card p-4 sm:p-5">
       {publishAction && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-4">
         <h3 className="font-semibold">공개 설정</h3>
         {!savedType && <p className="text-sm text-muted-strong">신청 방식을 먼저 저장해 주세요.</p>}
-        {savedType && unsavedReview && <p role="status" className="text-sm text-muted-strong">공개하려면 변경 사항을 먼저 저장해 주세요.</p>}
-        {savedType && !unsavedReview && !busy && publishAction}
+        {savedType && unsaved && <p role="status" className="text-sm text-muted-strong">공개하려면 변경 사항을 먼저 저장해 주세요.</p>}
+        {savedType && !unsaved && !busy && publishAction}
       </div>}
       <Field id="event-title" label="제목" required>
         <FieldInput id="event-title" value={draft.title} maxLength={100} onChange={(event) => set("title", event.target.value)} />
@@ -173,11 +182,15 @@ export function AdminEventForm({ initial, reviewRestriction, published, publishA
               url={url}
               disabled={busy}
               onBusyChange={(busyNow) => setUploading((count) => count + (busyNow ? 1 : -1))}
-              onChange={(next) => setDraft((current) => ({ ...current, detailImageUrls: current.detailImageUrls.flatMap((item, slot) => slot === index ? next ? [next] : [] : [item]) }))}
+              onChange={next => editImages(urls => urls.flatMap((item, slot) => {
+                if (slot !== index) return [item];
+                if (next) return [next];
+                return [];
+              }))}
             />
             <div className="flex gap-2">
-              <AdminActionButton disabled={busy || index === 0} onClick={() => setDraft((current) => ({ ...current, detailImageUrls: moveDetailImage(current.detailImageUrls, index, -1) }))} aria-label={`상세 이미지 ${index + 1} 위로`}>위로</AdminActionButton>
-              <AdminActionButton disabled={busy || index === draft.detailImageUrls.length - 1} onClick={() => setDraft((current) => ({ ...current, detailImageUrls: moveDetailImage(current.detailImageUrls, index, 1) }))} aria-label={`상세 이미지 ${index + 1} 아래로`}>아래로</AdminActionButton>
+              <AdminActionButton disabled={busy || index === 0} onClick={() => editImages(urls => moveDetailImage(urls, index, -1))} aria-label={`상세 이미지 ${index + 1} 위로`}>위로</AdminActionButton>
+              <AdminActionButton disabled={busy || index === draft.detailImageUrls.length - 1} onClick={() => editImages(urls => moveDetailImage(urls, index, 1))} aria-label={`상세 이미지 ${index + 1} 아래로`}>아래로</AdminActionButton>
             </div>
           </div>
         ))}
@@ -189,7 +202,7 @@ export function AdminEventForm({ initial, reviewRestriction, published, publishA
           url={null}
           disabled={busy}
           onBusyChange={(busyNow) => setUploading((count) => count + (busyNow ? 1 : -1))}
-          onChange={(url) => { if (url) setDraft((current) => ({ ...current, detailImageUrls: [...current.detailImageUrls, url] })); }}
+          onChange={(url) => { if (url) editImages(urls => [...urls, url]); }}
         /> : null}
       </fieldset>
 

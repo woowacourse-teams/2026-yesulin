@@ -628,8 +628,10 @@ export async function updateEvent(eventId: number, write: AdminEventWrite): Prom
   return saveEvent(`/events/${eventId}`, "PUT", write, "이벤트를 저장하지 못했습니다.");
 }
 
-export async function changeEventStatus(eventId: number, status: AdminEventStatus): Promise<AdminEvent> {
-  return await sendJson(`/events/${eventId}/status`, "PATCH", { status }, "공개 상태를 바꾸지 못했습니다.") as AdminEvent;
+export async function changeEventStatus(
+  eventId: number, status: AdminEventStatus, expectedUpdatedAt: string,
+): Promise<AdminEvent> {
+  return await sendJson(`/events/${eventId}/status`, "PATCH", { status, expectedUpdatedAt }, "공개 상태를 바꾸지 못했습니다.") as AdminEvent;
 }
 
 /** 안내·신청자를 유지하면서 모집만 마감하거나 다시 연다. */
@@ -643,8 +645,9 @@ export async function changeEventPaymentStatus(eventId: number, registrationId: 
 }
 
 /** 글과 이미지를 되돌릴 수 없게 지운다. */
-export async function deleteEvent(eventId: number): Promise<void> {
-  const response = await fetch(`${API_BASE_PATH}/events/${eventId}`, {
+export async function deleteEvent(eventId: number, expectedUpdatedAt: string): Promise<void> {
+  const query = new URLSearchParams({ expectedUpdatedAt });
+  const response = await fetch(`${API_BASE_PATH}/events/${eventId}?${query}`, {
     method: "DELETE",
     credentials: "include",
     headers: await withCsrfHeaders(),
