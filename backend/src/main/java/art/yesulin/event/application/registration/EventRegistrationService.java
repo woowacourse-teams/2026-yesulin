@@ -11,6 +11,7 @@ import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_SAVE_FAILED;
 import art.yesulin.event.application.registration.EventRegistrationPhotoStorage.PreparedPhoto;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.image.EventImageRules;
 import art.yesulin.event.domain.registration.EventPaymentStatus;
@@ -431,6 +432,7 @@ public class EventRegistrationService {
     private Event publishedEvent(long eventId, boolean lock) {
         return findEvent(eventId, lock)
                 .filter(Event::isPublished)
+                .filter(event -> event.getRegistrationType() != EventRegistrationType.PROFILE_REVIEW)
                 .orElseThrow(EventRegistrationService::eventNotFound);
     }
 

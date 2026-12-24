@@ -12,7 +12,11 @@ public enum EventRegistrationType {
         return EXTERNAL;
     }
 
-    EventRegistrationType draftType() {
+    public boolean switchesReviewMode(EventRegistrationType next) {
+        return (this == PROFILE_REVIEW) != (next == PROFILE_REVIEW);
+    }
+
+    EventRegistrationType storedType() {
         if (this == PROFILE_REVIEW) {
             return this;
         }

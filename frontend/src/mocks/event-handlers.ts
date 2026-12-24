@@ -117,7 +117,7 @@ function phaseOf(event: AdminEvent, today: string): EventPhase {
 const MAX_BANNERS = 5;
 
 function isPublic(event: AdminEvent) {
-  return event.status === "PUBLISHED" && event.registrationType !== "PROFILE_REVIEW";
+  return event.status === "PUBLISHED";
 }
 
 /** 서버처럼 공개 중·배너 켬·노출 종료일 전인 후보를 순서대로 줄 세워 앞의 5개만 메인에 보인다. */
@@ -161,7 +161,7 @@ function generalCount(eventId: number): number {
 }
 
 function registrationStatusOf(event: AdminEvent): EventRegistrationStatus {
-  if (event.status !== "PUBLISHED" || event.registrationType !== "GENERAL") return "DISABLED";
+  if (!isPublic(event) || event.registrationType === "EXTERNAL") return "DISABLED";
   if (event.phase === "ENDED") return "ENDED";
   if (event.registrationClosed) return "CLOSED";
   if (event.registrationCapacity !== null && countOf(event.id) >= event.registrationCapacity) return "FULL";
@@ -196,7 +196,7 @@ function toPublic(event: AdminEvent): PublicEvent {
 }
 
 function acceptsBusinessCards(event: AdminEvent): boolean {
-  return acceptsRegistrations(event) && (!event.businessCardClosesAt || Date.now() < Date.parse(event.businessCardClosesAt));
+  return event.registrationType === "GENERAL" && acceptsRegistrations(event) && (!event.businessCardClosesAt || Date.now() < Date.parse(event.businessCardClosesAt));
 }
 
 function previousRegistration(eventId: number, requestId?: string) {
@@ -281,9 +281,9 @@ function toBanner(event: AdminEvent): EventBanner {
 
 function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null {
   if (!["EXTERNAL", "GENERAL", "PROFILE_REVIEW"].includes(write.registrationType)) return "신청 방식을 확인해 주세요.";
-  if (event && (write.registrationType === "PROFILE_REVIEW" || event.registrationType === "PROFILE_REVIEW")) {
-    if (event.status === "PUBLISHED") return "AI 프로필 점검 리포트는 아직 공개할 수 없습니다.";
-    if (countOf(event.id)) return "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.";
+  if (event && (write.registrationType === "PROFILE_REVIEW") !== (event.registrationType === "PROFILE_REVIEW")) {
+    if (event.status === "PUBLISHED") return "신청 방식을 변경하려면 먼저 이벤트를 숨겨 주세요.";
+    if (countOf(event.id)) return "기존 신청자가 있어 신청 방식을 변경할 수 없습니다.";
   }
   if (!write.title?.trim() || !write.body?.trim()) return "제목과 본문은 필수입니다.";
   if ((write.body?.length ?? 0) > EVENT_BODY_MAX_LENGTH || (write.detailBody?.length ?? 0) > EVENT_BODY_MAX_LENGTH) {
@@ -414,7 +414,7 @@ export const eventHandlers = [
     if (realEventsEnabled) return passthrough();
     await delay(120);
     const event = published().find((candidate) => candidate.id === Number(params.eventId));
-    if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
+    if (!event || event.registrationType === "PROFILE_REVIEW") return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
     if (!acceptsRegistrations(event)) return apiError(409, "EVENT_REGISTRATION_CLOSED", registrationClosedMessage(registrationStatusOf(event)));
     if (!acceptsBusinessCards(event)) return apiError(409, "EVENT_BUSINESS_CARD_CLOSED", "프로필 명함 제작 신청 기간이 끝났습니다. 명함 희망을 끄고 신청해 주십시오.");
     const upload = await request.json() as { readonly contentType: string; readonly size: number };
@@ -440,7 +440,7 @@ export const eventHandlers = [
     if (invalidCareerMonth(write)) return apiError(400, "EVENT_INVALID_INPUT", "경력 시기는 연월(예: 2026-03)로 적어 주세요.");
     await delay(150);
     const event = published().find((candidate) => candidate.id === Number(params.eventId));
-    if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
+    if (!event || event.registrationType === "PROFILE_REVIEW") return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
     return register(event, write);
   }),
 
@@ -450,7 +450,7 @@ export const eventHandlers = [
     const event = events.find((item) => item.id === Number(params.eventId));
     if (!event) return apiError(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
     const write = await request.json() as { closed: boolean };
-    if (typeof write.closed !== "boolean" || event.registrationType !== "GENERAL") return apiError(400, "EVENT_INVALID_INPUT", "모집 상태를 확인해 주세요.");
+    if (typeof write.closed !== "boolean" || event.registrationType === "EXTERNAL") return apiError(400, "EVENT_INVALID_INPUT", "모집 상태를 확인해 주세요.");
     event.registrationClosed = write.closed;
     event.updatedAt = new Date().toISOString();
     return HttpResponse.json(refreshed(event));
@@ -677,9 +677,6 @@ export const eventHandlers = [
     const { status } = await request.json() as { readonly status: AdminEventStatus };
     if (status === "PENDING" && event.status !== "PENDING") {
       return apiError(400, "EVENT_INVALID_INPUT", "공개 여부를 정한 이벤트는 검토 전으로 돌릴 수 없습니다.");
-    }
-    if (status === "PUBLISHED" && event.registrationType === "PROFILE_REVIEW") {
-      return apiError(400, "EVENT_INVALID_INPUT", "AI 프로필 점검 리포트는 아직 공개할 수 없습니다.");
     }
     event.status = status;
     event.updatedAt = new Date().toISOString();

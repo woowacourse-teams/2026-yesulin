@@ -639,7 +639,7 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 `/api/v1/events/{eventId}/profile-review-registrations` 아래의 회원 API다. 세션의 `ACTIVE` 회원
 (`APPLICANT` 또는 `PRODUCER`)만 사용한다. 쓰기에는 CSRF 헤더가 필요하다.
-현재 관리자 화면과 DB에서 점검 이벤트 공개를 차단한다. 일반 행사와 점검 초안에는 새 접수를 열지 않는다.
+관리자가 공개한 점검 행사에서만 새 접수를 받는다. 공개 글의 상세는 로그인 없이 조회할 수 있다.
 
 | Method | 하위 경로 | Request | Response |
 | --- | --- | --- | --- |
@@ -717,16 +717,18 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | --- | --- | --- |
 | `EXTERNAL` | false | 외부 링크를 열고, 주소를 비우면 신청 버튼을 숨긴다. |
 | `GENERAL` | true | 기존 비회원 참가 신청서와 선택형 무료 명함을 사용한다. |
-| `PROFILE_REVIEW` | false | 점검용 초안을 저장한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
+| `PROFILE_REVIEW` | false | 공개 후 회원 전용 경로로 접수한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
 
 요청의 명시적 유형이 `registrationEnabled`보다 우선한다. 유형이 없는 기존 요청은 이 값이 true면 `GENERAL`, false면 `EXTERNAL`로 해석한다.
 점검 저장은 `/profile-review`가 붙은 두 경로에서만 가능하며 요청에 `registrationType=PROFILE_REVIEW`가 필요하다.
-점검 초안을 일반·외부로 전환할 때는 일반 수정 경로에 새 유형을 명시한다. 경로와 유형이 맞지 않거나 점검 글을 수정하면서 유형을 생략하면
+점검 글을 일반·외부로 전환할 때는 일반 수정 경로에 새 유형을 명시한다. 경로와 유형이 맞지 않거나 점검 글을 수정하면서 유형을 생략하면
 `400 EVENT_INVALID_INPUT`이다. 두 불리언 `registrationEnabled`와 `registrationConfirmationEnabled` 자체가 빠지면 `400 INVALID_REQUEST`다.
 
-공개 중이거나 신청이 남은 글은 점검으로 바꿀 수 없다. 이미 점검 유형인 글이 공개 상태로 남아 있으면 숨긴 뒤 편집할 수 있다.
-점검 글에 기존 신청이 남아 있으면 신청 내역 조회와 숨기기를 유지하고 글 설정 변경은 거절한다.
-점검 글은 공개·모집 전환을 막으며 `registrationStatus`는 `DISABLED`다. 공개 목록·배너에서 제외하고 공개 상세·신청·사진 준비는 `404 EVENT_NOT_FOUND`다.
+점검과 다른 유형 사이의 전환은 공개 중이거나 기존 신청이 있으면 양방향 모두 거절한다.
+점검 유형을 유지하면 공개 이후나 접수가 있는 상태에도 내용·정원·안내를 수정할 수 있다.
+점검 행사는 공개 후에도 `registrationEnabled=false`, `businessCardOpen=false`다. 회원 접수 가능 여부는
+`registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 점검 행사에 대한 일반 신청·명함 사진 준비는
+공개 여부에 관계없이 `404 EVENT_NOT_FOUND`다.
 
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),
 `registrationCapacity`(관계자·배우(일반 참가자 포함) 합산 총정원, null은 무제한, 1명 이상의 정수),
@@ -750,8 +752,8 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 없는 글은 `404 EVENT_NOT_FOUND`다. 생성·수정·상태 변경·삭제는 `admin_audit_logs`에 `EVENT_CREATED`·`EVENT_EDITED`·
 `EVENT_STATUS_CHANGED`·`EVENT_DELETED`로 남기며 글 원문은 담지 않는다.
 
-공개 목록·상세는 점검 유형을 제외한 `PUBLISHED` 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
-`id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`을 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
+공개 목록·상세는 `PUBLISHED` 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
+`id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`, `registrationStatus`를 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
 `registrationType`, `registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
 `businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationType`, `registrationEnabled`,
 `registrationNotice`, `businessCardClosesAt`, `registrationConfirmationEnabled`, `registrationConfirmationMessage`를 준다.
@@ -824,7 +826,7 @@ SNS 유형(`snsPlatform`, 기존 신청은 null 가능)과 관계자의 지금 �
 공개 목록도 `registrationStatus`를 포함하며 값은 `OPEN`·`CLOSED`(수동)·`FULL`(정원 도달)·`ENDED`·`DISABLED`다.
 `registrationOpen`은 이 상태가 OPEN일 때만 true다. 공개 여부·종료일·수동 마감·정원 순으로 판정한다.
 
-모집 상태 PATCH는 `GENERAL` 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
+모집 상태 PATCH는 `GENERAL`과 `PROFILE_REVIEW` 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
 false로 바꿔도 종료일과 정원 조건을 다시 검사한다. 변경은 `EVENT_REGISTRATION_STATUS_CHANGED`로 기록한다.
 신청 삭제로 빈자리가 생기면 자동 마감은 해제되지만 수동 마감은 유지한다.
 

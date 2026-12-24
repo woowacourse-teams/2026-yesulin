@@ -113,7 +113,7 @@ class EventServiceTest {
     }
 
     @Test
-    void profileReviewDraftCannotBePublishedOrSilentlyReplaced() {
+    void profileReviewDraftRemainsPrivateAndCannotBeSilentlyReplaced() {
         long id = eventService.create(ADMIN_ID, review(), null, null).id();
         AdminEventResult stored = eventService.findForAdmin(id);
         assertEquals(EventRegistrationType.PROFILE_REVIEW, stored.registrationType());
@@ -124,7 +124,7 @@ class EventServiceTest {
         assertNull(stored.businessCardClosesAt());
         assertFalse(stored.registrationConfirmationEnabled());
         assertNull(stored.registrationBankAccount());
-        assertThrows(BusinessException.class, () -> eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED));
+        assertTrue(eventService.findPublished().isEmpty());
         BusinessException failure = assertThrows(BusinessException.class,
                 () -> eventService.update(ADMIN_ID, id, content("예전 요청"), null, null));
         assertEquals(EventErrorCode.INVALID_INPUT, failure.getErrorCode());
@@ -133,7 +133,26 @@ class EventServiceTest {
     }
 
     @Test
-    void publishedEventCannotBeConvertedIntoAnUnreleasedForm() {
+    void publishedReviewIsListedWithItsBannerAndUsesOnlyMemberIntake() {
+        long id = eventService.create(ADMIN_ID, review(), banner("점검", null, 0), bannerUrls()).id();
+        assertTrue(eventService.findBanners().isEmpty());
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
+        assertEquals(id, eventService.findPublished().getFirst().id());
+        assertEquals(id, eventService.findBanners().getFirst().eventId());
+        PublicEventResult detail = eventService.findPublic(id);
+        assertEquals(EventRegistrationType.PROFILE_REVIEW, detail.registrationType());
+        assertTrue(detail.registrationOpen());
+        assertFalse(detail.registrationEnabled());
+        assertFalse(detail.businessCardOpen());
+        assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, content("링크"), null, null));
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.HIDDEN);
+        assertNotFound(id);
+        assertTrue(eventService.findPublished().isEmpty());
+        assertTrue(eventService.findBanners().isEmpty());
+    }
+
+    @Test
+    void publishedEventCannotBeConvertedIntoProfileReview() {
         long id = eventService.create(ADMIN_ID, content("기존 글"), null, null).id();
         eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED);
         assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, review(), null, null));

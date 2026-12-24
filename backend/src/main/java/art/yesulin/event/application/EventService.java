@@ -11,7 +11,6 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventImages;
-import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.global.audit.AdminAction;
@@ -128,7 +127,7 @@ public class EventService {
     @Transactional(readOnly = true)
     public List<PublicEventSummaryResult> findPublished() {
         LocalDate today = today();
-        List<Event> events = repository.findAllByStatusAndRegistrationTypeIsNullOrderByIdDesc(
+        List<Event> events = repository.findAllByStatusOrderByIdDesc(
                 EventStatus.PUBLISHED, PageRequest.of(0, PUBLIC_LIST_LIMIT));
         Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
@@ -164,10 +163,11 @@ public class EventService {
     }
 
     private void requireEditableRegistrationType(Event event, EventContent content) {
-        boolean review = event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW;
-        boolean requestsReview = content != null && content.registrationType() == EventRegistrationType.PROFILE_REVIEW;
-        if ((review || requestsReview) && registrationCounts.forEvent(event) > 0) {
-            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검 설정을 변경할 수 없습니다.");
+        if (content == null || !event.getRegistrationType().switchesReviewMode(content.registrationType())) {
+            return;
+        }
+        if (registrationCounts.forEvent(event) > 0) {
+            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검과 다른 신청 방식 사이에서 변경할 수 없습니다.");
         }
     }
 

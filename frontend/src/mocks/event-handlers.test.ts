@@ -143,7 +143,7 @@ const reviewWrite = {
 };
 const legacyWrite = { title: "이전 요청", body: "본문", registrationEnabled: true, registrationConfirmationEnabled: false };
 
-it("점검 전용 경로에서만 점검 초안을 저장하고 공개 및 일반 접수를 막는다", async () => {
+it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진은 계속 차단한다", async () => {
   await start();
   const created = await request("/admin/events/profile-review", "POST", {
     ...reviewWrite, registrationEnabled: true, registrationConfirmationEnabled: true, businessCardClosesAt: "2026-11-02T00:00:00Z",
@@ -155,12 +155,27 @@ it("점검 전용 경로에서만 점검 초안을 저장하고 공개 및 일�
   const changed = await request(path + "/profile-review", "PUT", { ...reviewWrite, registrationCapacity: 5 });
   expect(changed.status).toBe(200);
   expect(await changed.json()).toMatchObject({ ...reviewWrite, registrationCapacity: 5 });
-  await rejected(await request(path + "/status", "PATCH", { status: "PUBLISHED" }), 400, "EVENT_INVALID_INPUT");
   const publicPath = "/public/events/" + event.id;
   expect((await request(publicPath)).status).toBe(404);
+  const publish = await request(path + "/status", "PATCH", { status: "PUBLISHED" });
+  expect(await publish.json()).toMatchObject({ status: "PUBLISHED", registrationStatus: "OPEN" });
+  expect(await (await request(publicPath)).json()).toMatchObject({
+    registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationOpen: true, businessCardOpen: false,
+  });
+  expect((await (await request("/public/events")).json()).events).toContainEqual(
+    expect.objectContaining({ id: event.id, registrationStatus: "OPEN" }),
+  );
+  await rejected(await request(path, "PUT", { ...legacyWrite, registrationType: "GENERAL" }), 400, "EVENT_INVALID_INPUT");
   expect((await request(publicPath + "/registrations", "POST", ordinary)).status).toBe(404);
   expect((await request(publicPath + "/registrations/photo-uploads", "POST", { contentType: "image/jpeg", size: 100 })).status).toBe(404);
   await rejected(await request("/admin/events/2/profile-review", "PUT", reviewWrite), 400, "EVENT_INVALID_INPUT");
+  const close = await request(path + "/registration-status", "PATCH", { closed: true });
+  expect(await close.json()).toMatchObject({ registrationStatus: "CLOSED" });
+  expect(await (await request(publicPath)).json()).toMatchObject({ registrationOpen: false });
+  await request(path + "/registration-status", "PATCH", { closed: false });
+  expect(await (await request(publicPath)).json()).toMatchObject({ registrationOpen: true });
+  await request(path + "/status", "PATCH", { status: "HIDDEN" });
+  expect((await request(publicPath)).status).toBe(404);
 });
 
 it("점검 초안 수정에서 유형 누락과 요청 형식 오류를 구분하고 초안을 보존한다", async () => {
