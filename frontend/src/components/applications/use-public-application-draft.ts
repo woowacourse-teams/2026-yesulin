@@ -11,7 +11,8 @@ import { applicationDraftFromPrefill } from "@/features/applications/public-appl
 
 export type DraftSaveStatus = "RESTORING" | "IDLE" | "SAVING" | "SAVED" | "ERROR";
 
-export function usePublicApplicationDraft({ postingId, fields, prefill, initialRoleIds, initialStepIndex, initialReviewing, stepCount, submitted }: {
+export function usePublicApplicationDraft({ memberId, postingId, fields, prefill, initialRoleIds, initialStepIndex, initialReviewing, stepCount, submitted }: {
+  readonly memberId?: number;
   readonly postingId: string;
   readonly fields: readonly ApplicationFieldInput[];
   readonly prefill?: ProfilePrefillResponse;
@@ -28,6 +29,7 @@ export function usePublicApplicationDraft({ postingId, fields, prefill, initialR
   const [videoUrl, setVideoUrlBase] = useState(initial.videoUrl);
   const [noCareer, setNoCareerBase] = useState(false);
   const [careers, setCareersBase] = useState<readonly CareerDraft[]>(initial.careers);
+  const [consentMemberId, setConsentMemberId] = useState(memberId);
   const [consent, setConsentBase] = useState(false);
   const [thirdPartyConsent, setThirdPartyConsentBase] = useState(false);
   const [saveToProfile, setSaveToProfileBase] = useState(false);
@@ -44,6 +46,13 @@ export function usePublicApplicationDraft({ postingId, fields, prefill, initialR
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [restored, setRestored] = useState(false);
   const photosRef = useRef(photos);
+
+  if (consentMemberId !== memberId) {
+    setConsentMemberId(memberId);
+    setConsentBase(false);
+    setThirdPartyConsentBase(false);
+    setSaveToProfileBase(false);
+  }
 
   useEffect(() => { photosRef.current = photos; }, [photos]);
 

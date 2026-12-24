@@ -1,5 +1,5 @@
 import { mergeProfileCareers } from "@/features/applicants/profile-careers";
-import type { BackendProfileResponse, BackendProfileUpdateRequest } from "@/features/applicants/profile-contract";
+import { profileMemberHeaders, type BackendProfileResponse, type BackendProfileUpdateRequest } from "@/features/applicants/profile-contract";
 import { applicantRequest } from "@/features/applicants/request";
 import type { ApplicantInformation } from "./submission-v1";
 
@@ -11,8 +11,12 @@ const PROFILE_PATH = "/v1/applicants/me/profile";
  * 기존 프로필 값을 유지한다. 경력은 기존 값과 장르를 보존하고 새 경력만 추가한다.
  * 사진·영상·커스텀 답변은 저장하지 않는다.
  */
-export async function saveSubmissionInformationToProfile(submitted: ApplicantInformation): Promise<{ readonly skippedCareerCount: number }> {
-  const current = await applicantRequest<BackendProfileResponse>(PROFILE_PATH);
+export async function saveSubmissionInformationToProfile(
+  submitted: ApplicantInformation, expectedMemberId: number | undefined,
+): Promise<{ readonly skippedCareerCount: number }> {
+  if (!expectedMemberId) throw new Error("프로필을 저장할 계정을 확인해 주세요.");
+  const headers = profileMemberHeaders(expectedMemberId);
+  const current = await applicantRequest<BackendProfileResponse>(PROFILE_PATH, { headers, cache: "no-store" });
   const merged = mergeProfileCareers(
     current.additionalInformation.careers.map((career) => ({ ...career, part: career.roleName })),
     submitted.additionalInformation.careers.map((career) => ({ ...career, part: career.roleName })),
@@ -26,7 +30,7 @@ export async function saveSubmissionInformationToProfile(submitted: ApplicantInf
       })),
     },
   };
-  await applicantRequest<BackendProfileResponse>(PROFILE_PATH, { method: "PATCH", body: JSON.stringify(body) });
+  await applicantRequest<BackendProfileResponse>(PROFILE_PATH, { method: "PATCH", headers, body: JSON.stringify(body) });
   return { skippedCareerCount: merged.skippedCareerCount };
 }
 

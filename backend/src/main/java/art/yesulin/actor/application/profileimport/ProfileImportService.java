@@ -31,12 +31,14 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -117,11 +119,34 @@ public class ProfileImportService {
     }
 
     @Transactional
-    public void cancelUnconfirmedCopy(long ownerId, String jobId) {
+    public Optional<ProfileImportResult> resolveCopyFailure(long ownerId, String jobId) {
         PdfExtractionJob job = ownedForUpdate(ownerId, jobId);
-        if (job.getUploadedAt() == null) {
+        if (job.getUploadedAt() != null) {
+            return Optional.of(view(job));
+        }
+        job.cancelUnconfirmedCopy(clock.instant());
+        return Optional.empty();
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public void cleanCancelledCopy(String jobId) {
+        jobs.findById(jobId).ifPresent(this::deletePendingCopy);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public void retryCopyCleanup() {
+        jobs.findPendingCopyCleanups(PageRequest.of(0, CLEANUP_BATCH)).forEach(this::deletePendingCopy);
+    }
+
+    private void deletePendingCopy(PdfExtractionJob job) {
+        if (!job.isActorProfile() || !job.isDeleted() || !job.isCopyCleanupPending()) {
+            return;
+        }
+        try {
             storage.deleteAll(job);
-            job.markDeleted(clock.instant());
+            jobs.completeCopyCleanup(job.getId());
+        } catch (RuntimeException failure) {
+            log.warn("점검 PDF 사본 정리 재시도 예정 jobId={} ({})", job.getId(), failure.getClass().getSimpleName());
         }
     }
 
@@ -195,8 +220,7 @@ public class ProfileImportService {
             try {
                 aiJobs.findForUpdate(jobId);
                 PdfExtractionJob locked = jobs.findForUpdate(jobId).orElseThrow();
-                Instant base = locked.getFinishedAt() == null ? locked.getCreatedAt() : locked.getFinishedAt();
-                if (!locked.isDeleted() && base.isBefore(before)) {
+                if (!locked.isDeleted() && locked.retentionStart().isBefore(before)) {
                     delete(locked);
                     deleted++;
                 }
@@ -216,10 +240,9 @@ public class ProfileImportService {
     }
 
     private ProfileImportResult view(PdfExtractionJob job) {
-        Instant base = job.getFinishedAt() == null ? job.getCreatedAt() : job.getFinishedAt();
         PdfExtractionResult result = job.isFinished() ? extraction.storedResult(job) : null;
         return ProfileImportResult.of(job.getId(), extraction.pendingStatus(job), job.getOriginalFilename(),
-                job.getCreatedAt(), base.plus(KEEP_FOR), result);
+                job.getCreatedAt(), job.retentionStart().plus(KEEP_FOR), result);
     }
 
     private PdfExtractionJob ownedForUpdate(long ownerId, String jobId) {
@@ -230,7 +253,7 @@ public class ProfileImportService {
 
     /** 진행 중 작업은 24시간 안에 있고, 오늘 0시는 언제나 24시간 안이다. */
     private List<PdfExtractionJob> recent(long ownerId, Instant now) {
-        return jobs.findAllByOwnerIdAndPurposeAndCreatedAtGreaterThanEqual(ownerId, PURPOSE, now.minus(KEEP_FOR));
+        return jobs.findWithinRetention(ownerId, PURPOSE, now.minus(KEEP_FOR));
     }
 
     private boolean usedToday(List<PdfExtractionJob> recent, Instant now) {

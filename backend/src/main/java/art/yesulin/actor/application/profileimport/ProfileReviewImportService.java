@@ -7,6 +7,7 @@ import art.yesulin.event.application.review.ProfileReviewService.SubmittedPdf;
 import art.yesulin.global.exception.BusinessException;
 import art.yesulin.pdfextraction.application.PdfExtractionStorage;
 import art.yesulin.pdfextraction.domain.PdfExtractionJob;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,17 +33,17 @@ public class ProfileReviewImportService {
             storage.copyActorProfile(job, pdf.objectKey());
             return imports.complete(ownerId, job.getId());
         } catch (RuntimeException error) {
-            cancelReservation(ownerId, job.getId(), error);
-            throw new BusinessException(PROFILE_IMPORT_COPY_FAILED, "점검 PDF를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+            log.warn("점검 PDF 사본 상태 재확인 jobId={} ({})", job.getId(), error.getClass().getSimpleName());
+            return recover(ownerId, job.getId());
         }
     }
 
-    private void cancelReservation(long ownerId, String jobId, RuntimeException error) {
-        log.warn("점검 PDF 가져오기 실패 ({})", error.getClass().getSimpleName());
-        try {
-            imports.cancelUnconfirmedCopy(ownerId, jobId);
-        } catch (RuntimeException failure) {
-            log.warn("점검 PDF 사본 정리 재시도 예정 ({})", failure.getClass().getSimpleName());
+    private ProfileImportResult recover(long ownerId, String jobId) {
+        Optional<ProfileImportResult> confirmed = imports.resolveCopyFailure(ownerId, jobId);
+        if (confirmed.isPresent()) {
+            return confirmed.get();
         }
+        imports.cleanCancelledCopy(jobId);
+        throw new BusinessException(PROFILE_IMPORT_COPY_FAILED, "점검 PDF를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
     }
 }

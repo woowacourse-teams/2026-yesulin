@@ -54,9 +54,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,6 +73,7 @@ class ProfileImportServiceTest {
     private static final String TEXT = "성명: 김하린\n생년월일: 1998.07.04\n키: 165cm\n연극 햄릿 오필리아 2025";
 
     private final Map<String, PdfExtractionJob> jobs = new HashMap<>();
+    private final Set<String> completedCleanups = new HashSet<>();
     private final Map<String, PdfExtractionPayload> storedPayloads = new HashMap<>();
     private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
     private final FakePdfExtractionStorage storage = new FakePdfExtractionStorage();
@@ -132,18 +135,103 @@ class ProfileImportServiceTest {
         assertNull(storage.copiedFrom());
     }
 
-    @Test
-    void copyFailureReleasesOnlyTheReservationAndAllowsRetry() {
-        FakePdfExtractionStorage failed = new FakePdfExtractionStorage() {
+    private ProfileReviewImportService failingImporter() {
+        return reviewImporter(new FakePdfExtractionStorage() {
             @Override
             public void copyActorProfile(PdfExtractionJob job, String sourceKey) {
                 throw new IllegalStateException("copy unavailable");
             }
-        };
+        });
+    }
+
+    @Test
+    void copyFailureReleasesOnlyTheReservationAndAllowsRetry() {
         assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
-                errorOf(() -> reviewImporter(failed).start(ACTOR, 17)));
+                errorOf(() -> failingImporter().start(ACTOR, 17)));
         assertNull(service.findCurrent(ACTOR).current());
         assertFalse(service.findCurrent(ACTOR).usedToday());
+        assertEquals("QUEUED", reviewImporter(storage).start(ACTOR, 17).status());
+    }
+
+    @Test
+    void failedCopyAndCleanupAllowReviewRetryButRejectLateResults() {
+        storage.failNextDeletes(1);
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
+                errorOf(() -> failingImporter().start(ACTOR, 17)));
+        String cancelled = jobs.keySet().iterator().next();
+        assertNull(service.findCurrent(ACTOR).current());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_NOT_FOUND, errorOf(() -> service.find(ACTOR, cancelled)));
+
+        final String next = reviewImporter(storage).start(ACTOR, 17).jobId();
+        receive(cancelled, true);
+        assertFalse(storedPayloads.containsKey(cancelled));
+        assertFalse(service.findCurrent(ACTOR).usedToday());
+        assertEquals(next, service.findCurrent(ACTOR).current().jobId());
+    }
+
+    @Test
+    void failedCopyAndCleanupAllowOrdinaryUploadImmediately() {
+        storage.failNextDeletes(1);
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
+                errorOf(() -> failingImporter().start(ACTOR, 17)));
+        assertDoesNotThrow(() -> service.prepare(ACTOR, "retry.pdf", 1_000));
+    }
+
+    @Test
+    void cancelledCopyIsRetriedUntilCleanupSucceedsWithoutTouchingNewUpload() {
+        storage.failNextDeletes(2);
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
+                errorOf(() -> failingImporter().start(ACTOR, 17)));
+        String cancelled = jobs.keySet().iterator().next();
+        assertTrue(jobs.get(cancelled).isDeleted());
+        assertTrue(jobs.get(cancelled).isCopyCleanupPending());
+        final String next = reviewImporter(storage).start(ACTOR, 17).jobId();
+
+        service.retryCopyCleanup();
+        assertTrue(completedCleanups.isEmpty());
+        service.retryCopyCleanup();
+        service.retryCopyCleanup();
+
+        assertEquals(Set.of(cancelled), completedCleanups);
+        assertEquals(List.of(cancelled), storage.deletedJobs());
+        assertEquals(next, service.findCurrent(ACTOR).current().jobId());
+    }
+
+    @Test
+    void completedCallbackWinsEvenWhenCopyResponseIsLost() {
+        FakePdfExtractionStorage lost = new FakePdfExtractionStorage() {
+            @Override
+            public void copyActorProfile(PdfExtractionJob job, String sourceKey) {
+                receive(job.getId(), true);
+                throw new IllegalStateException("copy response lost");
+            }
+        };
+        ProfileImportResult result = reviewImporter(lost).start(ACTOR, 17);
+
+        assertEquals("COMPLETED", result.status());
+        assertEquals(result, service.findCurrent(ACTOR).current());
+        assertTrue(service.findCurrent(ACTOR).usedToday());
+        assertTrue(storage.deletedJobs().isEmpty());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_DAILY_LIMIT, prepareError());
+    }
+
+    @Test
+    void reviewImportProtectsAnUndeletedResultUntilOneDayAfterCompletion() {
+        String jobId = uploaded();
+        now.set(NOW.plus(Duration.ofMinutes(20)));
+        receive(jobId, true);
+        Instant deletesAt = now.get().plus(Duration.ofDays(1));
+        now.set(deletesAt.minus(Duration.ofMinutes(15)));
+
+        assertFalse(service.findCurrent(ACTOR).usedToday());
+        assertEquals(deletesAt, service.findCurrent(ACTOR).current().deletesAt());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_RESULT_EXISTS,
+                errorOf(() -> reviewImporter(storage).start(ACTOR, 17)));
+        assertEquals(0, service.deleteExpired());
+
+        now.set(deletesAt.plusSeconds(1));
+        assertNull(service.findCurrent(ACTOR).current());
+        assertEquals(1, service.deleteExpired());
         assertEquals("QUEUED", reviewImporter(storage).start(ACTOR, 17).status());
     }
 
@@ -389,6 +477,12 @@ class ProfileImportServiceTest {
             jobs.put(job.getId(), job);
             return job;
         });
+        when(repository.findById(anyString())).thenAnswer(call -> Optional.ofNullable(jobs.get(call.getArgument(0))));
+        when(repository.findPendingCopyCleanups(any())).thenAnswer(call -> jobs.values().stream()
+                .filter(PdfExtractionJob::isCopyCleanupPending)
+                .filter(job -> !completedCleanups.contains(job.getId()))
+                .toList());
+        doAnswer(call -> completedCleanups.add(call.getArgument(0))).when(repository).completeCopyCleanup(anyString());
         when(repository.findForUpdate(anyString()))
                 .thenAnswer(call -> Optional.ofNullable(jobs.get(call.getArgument(0))));
         when(repository.findByIdAndOwnerIdAndPurpose(anyString(), anyLong(), any())).thenAnswer(call ->
@@ -400,18 +494,17 @@ class ProfileImportServiceTest {
                         .filter(job -> job.getOwnerId() == (long) call.getArgument(0))
                         .filter(job -> job.getPurpose() == call.getArgument(1))
                         .toList());
-        when(repository.findAllByOwnerIdAndPurposeAndCreatedAtGreaterThanEqual(anyLong(), any(), any()))
+        when(repository.findWithinRetention(anyLong(), any(), any()))
                 .thenAnswer(call -> jobs.values().stream()
                         .filter(job -> job.getOwnerId() == (long) call.getArgument(0))
                         .filter(job -> job.getPurpose() == call.getArgument(1))
-                        .filter(job -> !job.getCreatedAt().isBefore(call.getArgument(2)))
+                        .filter(job -> !job.retentionStart().isBefore(call.getArgument(2)))
                         .toList());
         when(repository.findExpiredIds(any(), any(), any())).thenAnswer(call -> {
             Instant before = call.getArgument(1);
             return jobs.values().stream()
                     .filter(job -> job.getPurpose() == call.getArgument(0) && !job.isDeleted())
-                    .filter(job -> (job.getFinishedAt() == null ? job.getCreatedAt() : job.getFinishedAt())
-                            .isBefore(before))
+                    .filter(job -> job.retentionStart().isBefore(before))
                     .sorted((left, right) -> left.getCreatedAt().compareTo(right.getCreatedAt()))
                     .map(PdfExtractionJob::getId)
                     .toList();

@@ -42,8 +42,11 @@ public class ApplicantProfileController {
     @PatchMapping
     public ResponseEntity<ApplicantProfileResult> update(
             @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal,
+            @RequestHeader("X-Expected-Member-Id") String expectedMemberId,
             @Valid @RequestBody UpdateApplicantProfileRequest request
     ) {
-        return ResponseEntity.ok(profileService.update(principal.memberId(), request.toCommand()));
+        principal.requireExpectedMember(expectedMemberId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(profileService.update(principal.memberId(), request.toCommand()));
     }
 }

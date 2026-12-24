@@ -55,8 +55,12 @@ public class ProfileImportController {
 
     @GetMapping
     public ResponseEntity<ProfileImportOverview> findCurrent(
-            @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal
+            @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal,
+            @RequestHeader(value = "X-Expected-Member-Id", required = false) String expectedMemberId
     ) {
+        if (expectedMemberId != null) {
+            principal.requireExpectedMember(expectedMemberId);
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(profileImportService.findCurrent(principal.memberId()));
     }

@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { trackPdfStep } from "@/features/analytics/pdf-analytics";
+import { ApplicantRequestError } from "@/features/applicants/request";
 import { getProfileImportOverview, type ProfileImport as ImportResult } from "@/features/applicants/profile-import";
 import { ProfileImport } from "./profile-import";
 
@@ -40,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  window.history.replaceState({}, "", "/");
   vi.unstubAllGlobals();
 });
 
@@ -124,4 +126,33 @@ it("점검 접수증에서 넘어오면 기존 값을 자동 선택하지 않고
   }, true);
   expect(button("고른 값 입력란에 넣기").disabled).toBe(true);
   expect(apply).not.toHaveBeenCalled();
+});
+
+it("접수 후 일시적인 현황 오류는 같은 회원의 조회만 다시 시도하고 결과를 연다", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  window.history.replaceState({}, "", "/applicants/profile#pdf-import");
+  vi.mocked(getProfileImportOverview)
+    .mockRejectedValueOnce(new Error("일시 장애"))
+    .mockResolvedValueOnce({ usedToday: true, current: result });
+  await act(async () => root.render(
+    <ProfileImport expectedMemberId={23} values={{}} photoCount={0} onApply={apply} onPhotoAdded={async () => {}} />,
+  ));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("불러오지 못했어요");
+  expect(window.location.hash).toBe("#pdf-import");
+  await act(async () => button("PDF 현황 다시 확인하기").click());
+  expect(getProfileImportOverview).toHaveBeenCalledTimes(2);
+  expect(getProfileImportOverview).toHaveBeenLastCalledWith(23, expect.any(AbortSignal));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("김하린");
+  expect(window.location.hash).toBe("");
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it("현황 조회의 회원 불일치는 이전 편집기를 비우도록 알린다", async () => {
+  const changed = vi.fn();
+  vi.mocked(getProfileImportOverview).mockRejectedValueOnce(new ApplicantRequestError("계정 변경", 409, "AUTH_MEMBER_CHANGED", {}, ""));
+  await act(async () => root.render(
+    <ProfileImport onAccountChanged={changed} expectedMemberId={23} values={{}} photoCount={0} onApply={apply} onPhotoAdded={async () => {}} />,
+  ));
+  expect(changed).toHaveBeenCalledOnce();
+  expect(container.textContent).toBe("");
 });

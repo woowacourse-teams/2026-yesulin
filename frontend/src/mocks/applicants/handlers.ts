@@ -27,7 +27,7 @@ export const applicantHandlers = [
     const careers = body.answers?.find((answer) => answer.key === "CAREER");
     const careerError = careers ? profileCareersError(careers.value, (applicantProfile().answers.find((answer) => answer.key === "CAREER")?.value ?? []) as readonly CareerEntry[]) : null;
     if (careerError) return apiError(400, "PROFILE_INVALID", careerError);
-    return HttpResponse.json(patchApplicantProfile(body));
+    return memberProfileResponse(request, "APPLICANT", () => patchApplicantProfile(body));
   }),
   http.get(`${apiPath}/me/profile/prefill`, async ({ request }) => {
     await delay(220);

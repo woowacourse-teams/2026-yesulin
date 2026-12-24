@@ -23,6 +23,7 @@ afterAll(() => {
 });
 
 describe.each([
+  { path: "/api/v1/applicants/me/profile-imports", role: "APPLICANT", field: "current", status: "ACTIVE" },
   { path: "/api/me/profile", role: "APPLICANT", field: "answers", status: "ACTIVE" },
   { path: "/api/v1/producers/me", role: "PRODUCER", field: "companyName", status: "PENDING" },
 ] as const)("$path 회원 정보 조회", ({ path, role, field, status }) => {
@@ -65,4 +66,17 @@ describe.each([
       expect(await response.json()).toMatchObject({ code: "INVALID_REQUEST" });
     }));
   });
+});
+
+it("다른 계정으로 바뀐 경우 목 프로필도 저장 전에 거부한다", async () => {
+  session.mockReturnValue({ role: "APPLICANT", memberId: 12, status: "ACTIVE" });
+  const path = origin + "/api/me/profile";
+  const before = await (await fetch(path)).json();
+  const response = await fetch(path, {
+    method: "PATCH",
+    headers: { "X-Expected-Member-Id": "11", "Content-Type": "application/json" },
+    body: JSON.stringify({ answers: [{ key: "NAME", label: "이름", value: "이전 계정" }] }),
+  });
+  expect(response.status).toBe(409);
+  expect(await (await fetch(path)).json()).toEqual(before);
 });

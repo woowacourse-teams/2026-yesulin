@@ -1,7 +1,9 @@
-import { delay, http, HttpResponse } from "msw";
+import { delay, http, HttpResponse, passthrough } from "msw";
 import type { ProfileImport, ProfileImportProposals, ProfileImportStatus } from "@/features/applicants/profile-import";
 import { MAX_PROFILE_IMPORT_BYTES } from "@/features/applicants/profile-import";
 import { mockCurrentSession } from "../auth-handlers";
+import { realMemberLinkEnabled } from "../member-link-codes";
+import { memberProfileResponse } from "../profile-member";
 import { addApplicantLibraryPhoto } from "./store";
 
 /**
@@ -134,13 +136,17 @@ export function importSubmittedReview() {
   return HttpResponse.json(view(state.current), { status: 201, headers: { "Cache-Control": "no-store" } });
 }
 
-export const profileImportHandlers = [
-  http.get(BASE, async () => {
-    applySeed();
+function currentOverview() {
+  applySeed();
+  const state = account();
+  const current = state.current && view(state.current);
+  return { usedToday: state.usedToday, current };
+}
+
+const mockProfileImportHandlers = [
+  http.get(BASE, async ({ request }) => {
     await delay(160);
-    const { current } = account();
-    const job = current ? view(current) : null;
-    return HttpResponse.json({ usedToday: account().usedToday, current: job });
+    return memberProfileResponse(request, "APPLICANT", currentOverview);
   }),
 
   http.post(`${BASE}/uploads`, async ({ request }) => {
@@ -210,3 +216,10 @@ export const profileImportHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 ];
+
+function profileImportRoutes() {
+  if (!realMemberLinkEnabled) return mockProfileImportHandlers;
+  return [BASE, `${BASE}/*`].map(path => http.all(path, () => passthrough()));
+}
+
+export const profileImportHandlers = profileImportRoutes();

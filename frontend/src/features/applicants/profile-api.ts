@@ -1,6 +1,6 @@
 import type { ApplicantProfileResponse, ApplicantProfileVideo } from "./types";
 import type { ApplicantProfileValues, BackendProfileResponse } from "./profile-contract";
-import { toBackendProfileUpdate, toLegacyProfileUpdate, toProfileInformation } from "./profile-contract";
+import { profileMemberHeaders, toBackendProfileUpdate, toLegacyProfileUpdate, toProfileInformation } from "./profile-contract";
 import { getApplicantProfilePhotos } from "./profile-photo-api";
 import { applicantProfileApiEnabled } from "./profile-mode";
 import { applicantRequest } from "./request";
@@ -16,13 +16,14 @@ type BackendVideo = {
 
 type BackendVideoLibrary = { readonly videos: readonly BackendVideo[] };
 
-export async function getApplicantProfile(): Promise<ApplicantProfileResponse> {
+export async function getApplicantProfile(expectedMemberId?: number): Promise<ApplicantProfileResponse> {
+  const init = { headers: profileMemberHeaders(expectedMemberId), cache: "no-store" } as const;
   if (!applicantProfileApiEnabled) {
-    return applicantRequest<ApplicantProfileResponse>("/me/profile");
+    return applicantRequest<ApplicantProfileResponse>("/me/profile", init);
   }
 
   const [information, photos, videoLibrary] = await Promise.all([
-    applicantRequest<BackendProfileResponse>("/v1/applicants/me/profile"),
+    applicantRequest<BackendProfileResponse>("/v1/applicants/me/profile", init),
     getApplicantProfilePhotos(),
     applicantRequest<BackendVideoLibrary>("/v1/applicants/me/video-library/videos"),
   ]);
@@ -32,16 +33,21 @@ export async function getApplicantProfile(): Promise<ApplicantProfileResponse> {
 export async function updateApplicantProfile(
   values: ApplicantProfileValues,
   current: ApplicantProfileResponse,
+  expectedMemberId: number | undefined,
 ): Promise<ApplicantProfileResponse> {
+  const headers = profileMemberHeaders(expectedMemberId);
   if (!applicantProfileApiEnabled) {
     return applicantRequest<ApplicantProfileResponse>("/me/profile", {
       method: "PATCH",
+      headers,
       body: JSON.stringify(toLegacyProfileUpdate(values)),
     });
   }
 
+  if (!expectedMemberId) throw new Error("저장할 계정을 확인해 주세요.");
   const information = await applicantRequest<BackendProfileResponse>("/v1/applicants/me/profile", {
     method: "PATCH",
+    headers,
     body: JSON.stringify(toBackendProfileUpdate(values)),
   });
   return assembleProfile(information, current.photoLibrary, current.videoLibrary);

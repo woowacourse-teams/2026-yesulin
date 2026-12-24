@@ -27,6 +27,8 @@ flowchart TD
     REVIEW_COPY -->|시작 또는 기존 작업 확인| PDF_OPEN
     REVIEW_COPY -->|실패 시 접수 유지| REVIEW_RECEIPT
     PDF_OPEN["/applicants/profile PDF로 채우기: GET profile-imports, 404면 버튼 숨김"] --> PDF_STATE{"지우지 않은 결과?"}
+    PDF_OPEN -->|일시 오류| PDF_RETRY["현황 조회만 다시 시도"]
+    PDF_RETRY --> PDF_OPEN
     PDF_STATE -- 아니오 --> PDF_LIMIT{"오늘 이미 씀?"}
     PDF_LIMIT -- 예 --> PDF_TOMORROW["내일 다시 쓸 수 있다는 안내"]
     PDF_LIMIT -- 아니오 --> PDF_UPLOAD["POST uploads → 저장소 PUT → POST completion"]

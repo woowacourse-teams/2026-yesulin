@@ -81,8 +81,10 @@ public class PdfExtractionJob {
     @Column(nullable = false)
     private boolean dailyQuotaUsed;
 
-    /** 원본·추출 본문·이미지를 지운 시각. 지운 뒤에는 결과를 돌려주지 않는다. */
     private Instant deletedAt;
+
+    @Column(nullable = false)
+    private boolean copyCleanupPending;
 
     public PdfExtractionJob(long ownerId, String filename, long size, Instant now, Instant expiresAt) {
         this(ownerId, filename, size, now, expiresAt, null);
@@ -279,6 +281,18 @@ public class PdfExtractionJob {
             return true;
         }
         return status == PdfExtractionStatus.UPLOADING && !now.isAfter(uploadExpiresAt.plusSeconds(60));
+    }
+
+    public Instant retentionStart() {
+        return Objects.requireNonNullElse(finishedAt, createdAt);
+    }
+
+    public void cancelUnconfirmedCopy(Instant now) {
+        if (!isActorProfile() || uploadedAt != null || isDeleted()) {
+            throw new IllegalStateException("확정 전 배우 가져오기만 취소할 수 있습니다.");
+        }
+        markDeleted(now);
+        copyCleanupPending = true;
     }
 
     public void markDeleted(Instant now) {

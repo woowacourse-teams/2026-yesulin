@@ -39,11 +39,15 @@ const POLL_INTERVAL_MS = 3_000;
  * 한다. 창을 닫아도 서버는 계속 읽고, 결과는 지우기 전까지(최대 24시간) 다시 열어 볼 수 있다.
  */
 export function ProfileImport({
+  expectedMemberId,
+  onAccountChanged,
   values,
   photoCount,
   onApply,
   onPhotoAdded,
 }: {
+  readonly expectedMemberId?: number;
+  readonly onAccountChanged?: () => void;
   readonly values: DraftValues;
   readonly photoCount: number;
   readonly onApply: (updates: DraftValues, needsCareerInput: boolean) => void;
@@ -56,11 +60,19 @@ export function ProfileImport({
   /** 같은 후보를 다시 넣으면 서버가 사진을 또 복사하므로, 창을 다시 열어도 넣은 후보를 기억한다. */
   const [addedPhotos, setAddedPhotos] = useState<ReadonlySet<string>>(new Set());
 
+  const [attempt, setAttempt] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const accountChanged = useEffectEvent(() => onAccountChanged?.());
+  const reload = () => {
+    setLoadFailed(false);
+    setAttempt(value => value + 1);
+  };
+
   useEffect(() => {
-    let active = true;
-    getProfileImportOverview()
+    const controller = new AbortController();
+    getProfileImportOverview(expectedMemberId, controller.signal)
       .then((result) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setOverview(result);
         setCurrent(result?.current ?? null);
         if (result && window.location.hash === "#pdf-import") {
@@ -69,22 +81,15 @@ export function ProfileImport({
         }
       })
       .catch((cause) => {
-        console.error("[PDF로 채우기 상태 조회 실패]", cause);
-        if (active) setOverview(null);
+        if (controller.signal.aborted) return;
+        if (cause instanceof ApplicantRequestError && cause.code === "AUTH_MEMBER_CHANGED") {
+          accountChanged();
+          return;
+        }
+        setLoadFailed(true);
       });
-    return () => { active = false; };
-  }, []);
-
-  /** 오늘 횟수와 남은 결과는 서버가 정하므로, 지우거나 올리기에 실패하면 다시 읽는다. */
-  const reload = () => {
-    getProfileImportOverview()
-      .then((result) => {
-        if (!result) return;
-        setOverview(result);
-        setCurrent(result.current);
-      })
-      .catch((cause) => console.error("[PDF로 채우기 상태 조회 실패]", cause));
-  };
+    return () => controller.abort();
+  }, [attempt, expectedMemberId]);
 
   const reading = current !== null && isProfileImportReading(current.status);
   const jobId = current?.jobId;
@@ -121,6 +126,10 @@ export function ProfileImport({
     return () => { active = false; window.clearTimeout(timer); };
   }, [reading, jobId]);
 
+  if (loadFailed) return <div className="text-sm">
+    <p role="alert" className="text-fail">PDF 가져오기 현황을 불러오지 못했어요.</p>
+    <SecondaryButton onClick={reload} className="mt-2">PDF 현황 다시 확인하기</SecondaryButton>
+  </div>;
   if (!overview) return null;
   const closed = () => {
     setAddedPhotos(new Set());

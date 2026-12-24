@@ -20,6 +20,11 @@ public class ProfileImportCleanupScheduler {
     @Scheduled(cron = "0 */30 * * * *", zone = "Asia/Seoul")
     @SchedulerLock(name = "profileImportCleanup", lockAtLeastFor = "PT1M")
     public void cleanUp() {
+        deleteExpired();
+        profileImportService.retryCopyCleanup();
+    }
+
+    private void deleteExpired() {
         try {
             int deleted = profileImportService.deleteExpired();
             if (deleted > 0) {
