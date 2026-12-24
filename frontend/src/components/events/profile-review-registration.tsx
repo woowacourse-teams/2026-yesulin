@@ -11,6 +11,7 @@ import { eventAuthLink } from "@/features/auth/return-to";
 import { AUTH_UNAUTHORIZED_EVENT } from "@/features/auth/unauthorized";
 import { toKoreaLocalInput } from "@/features/events/korea-time";
 import { getMyProfileReviewRegistration, type ProfileReviewReceipt } from "@/features/events/profile-review";
+import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 import { eventRoutes, profileReviewOpen, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
 import { ProfileReviewForm } from "./profile-review-form";
 import { reviewBlock, type ReviewOutcome } from "./use-profile-review-submission";
@@ -78,8 +79,9 @@ function MemberRegistration({ event, role, expectedMemberId }: MemberProps) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
-    getMyProfileReviewRegistration({ eventId: event.id, expectedMemberId }, signal).then((result) => {
+    const review = { eventId: event.id, expectedMemberId };
+    const lookup = withReviewDeadline(controller.signal, "lookup", (signal) => getMyProfileReviewRegistration(review, signal));
+    lookup.then((result) => {
       if (controller.signal.aborted) return;
       if (result.id !== null) return setState(result);
       setState("ready");

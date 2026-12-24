@@ -17,6 +17,12 @@ import { AdminActionButton, AdminActionLink, AdminEmptyState, AdminShell } from 
 
 type Phase = "loading" | "ready" | "unauthorized" | "failed";
 
+function capacityLabel(event: AdminEvent) {
+  if (!event.registrationEnabled && event.registrationType !== "PROFILE_REVIEW") return "";
+  if (event.registrationCapacity === null) return " / 정원 제한 없음";
+  return ` / 총 ${event.registrationCapacity}명`;
+}
+
 function managementRoute(event: AdminEvent) {
   if (event.registrationType === "PROFILE_REVIEW" && event.registrationCount === 0) return adminEventRoutes.settings(event.id);
   return adminEventRoutes.detail(event.id);
@@ -80,7 +86,7 @@ export function AdminEvents() {
           </div>
           <div className="text-sm sm:text-right">
             <p className="font-semibold">{EVENT_REGISTRATION_STATUS_LABELS[event.registrationStatus]}</p>
-            <p className="num mt-1 text-muted-strong">{event.registrationCount}명 접수{event.registrationEnabled ? event.registrationCapacity === null ? " / 정원 제한 없음" : ` / 총 ${event.registrationCapacity}명` : ""}</p>
+            <p className="num mt-1 text-muted-strong">{event.registrationCount}명 접수{capacityLabel(event)}</p>
           </div>
           <AdminActionLink href={managementRoute(event)}>관리하기<span className="sr-only">: {event.title}</span></AdminActionLink>
         </article>)}

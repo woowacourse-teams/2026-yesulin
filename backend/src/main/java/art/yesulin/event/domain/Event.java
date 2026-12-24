@@ -20,6 +20,7 @@ import jakarta.persistence.Table;
 import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -155,9 +156,8 @@ public class Event {
     /** 내용·배너 설정·이미지를 통째로 바꾼다. 비운 항목은 지운다. 규칙에 맞지 않으면 아무것도 바꾸지 않는다. */
     public void write(EventContent content, EventBannerSetting banner, EventImages images, Instant now) {
         EventImages keys = images == null ? EventImages.none() : images;
-        requirePublishable(getRegistrationType(), status);
         EventContent normalized = normalizeContent(content);
-        requirePublishable(normalized.registrationType(), status);
+        requireEditableType(normalized.registrationType());
         final EventBannerSetting setting = normalize(banner == null ? EventBannerSetting.disabled() : banner, keys);
         this.title = normalized.title();
         this.summary = normalized.summary();
@@ -169,7 +169,7 @@ public class Event {
         this.endsOn = normalized.endsOn();
         this.applyUrl = normalized.applyUrl();
         this.applyLabel = normalized.applyLabel();
-        this.registrationType = normalized.registrationType().draftType();
+        this.registrationType = normalized.registrationType().storedType();
         this.registrationEnabled = normalized.registrationType() == EventRegistrationType.GENERAL;
         this.registrationCapacity = normalized.registrationCapacity();
         this.registrationNotice = normalized.registrationNotice();
@@ -184,7 +184,7 @@ public class Event {
         this.bannerAlt = setting.alt();
         this.bannerEndsOn = setting.endsOn();
         this.bannerOrder = setting.order();
-        this.updatedAt = now;
+        markUpdated(now);
     }
 
     /** 공개하거나 내린다. 공개 여부를 정한 글을 검토 전으로 되돌리지는 않는다. */
@@ -195,10 +195,26 @@ public class Event {
         if (status == EventStatus.PENDING && this.status != EventStatus.PENDING) {
             throw invalid("공개 여부를 정한 이벤트는 검토 전으로 돌릴 수 없습니다.");
         }
-        requirePublishable(getRegistrationType(), status);
         if (this.status != status) {
             this.status = status;
-            this.updatedAt = now;
+            markUpdated(now);
+        }
+    }
+
+    private void markUpdated(Instant now) {
+        Instant timestamp = now.truncatedTo(ChronoUnit.MICROS);
+        if (updatedAt != null && !timestamp.isAfter(updatedAt)) {
+            timestamp = updatedAt.plus(1, ChronoUnit.MICROS);
+        }
+        updatedAt = timestamp;
+    }
+
+    public void requireCurrent(Instant expectedUpdatedAt) {
+        if (expectedUpdatedAt == null && getRegistrationType() != EventRegistrationType.PROFILE_REVIEW) {
+            return;
+        }
+        if (!updatedAt.equals(expectedUpdatedAt)) {
+            throw new BusinessException(EventErrorCode.CHANGED, "이벤트가 변경됐어요. 최신 상태를 확인한 뒤 다시 시도해 주세요.");
         }
     }
 
@@ -209,14 +225,14 @@ public class Event {
         return EventRegistrationType.fromLegacy(registrationEnabled);
     }
 
-    private void requirePublishable(EventRegistrationType type, EventStatus next) {
-        if (type == EventRegistrationType.PROFILE_REVIEW && next == EventStatus.PUBLISHED) {
-            throw invalid("AI 프로필 점검 리포트는 아직 공개할 수 없습니다.");
+    private void requireEditableType(EventRegistrationType next) {
+        if (isPublished() && getRegistrationType().switchesReviewMode(next)) {
+            throw invalid("AI 프로필 점검과 다른 신청 방식 사이에서 변경하려면 먼저 이벤트를 숨겨 주세요.");
         }
     }
 
     public boolean isPublished() {
-        return status == EventStatus.PUBLISHED && registrationType != EventRegistrationType.PROFILE_REVIEW;
+        return status == EventStatus.PUBLISHED;
     }
 
     /** 공개한 글이고 배너를 켰으며 노출 종료일이 지나지 않았으면 메인 배너 후보다. 메인에는 후보 중 순서대로 몇 개만 보인다. */
@@ -226,13 +242,13 @@ public class Event {
 
     /** 공개한 글이고 참가 신청서를 켰으며 종료일이 지나지 않았으면 참가 신청을 받는다. */
     public boolean isAcceptingRegistrationsOn(LocalDate today) {
-        return isPublished() && getRegistrationType() == EventRegistrationType.GENERAL
+        return isPublished() && getRegistrationType().usesForm()
                 && !registrationClosed && phaseOn(today) != EventPhase.ENDED;
     }
 
     /** 입금 여부와 무관하게 저장된 신청 수로 총정원의 남은 자리를 판단한다. */
     public EventRegistrationStatus registrationStatusOn(LocalDate today, long registrationCount) {
-        if (!isPublished() || getRegistrationType() != EventRegistrationType.GENERAL) {
+        if (!isPublished() || !getRegistrationType().usesForm()) {
             return EventRegistrationStatus.DISABLED;
         }
         if (phaseOn(today) == EventPhase.ENDED) {
@@ -249,11 +265,11 @@ public class Event {
 
     /** 신청과 안내 설정을 그대로 두고 수동 접수 마감 여부만 바꾼다. */
     public void changeRegistrationClosed(boolean closed, Instant now) {
-        if (getRegistrationType() != EventRegistrationType.GENERAL) {
+        if (!getRegistrationType().usesForm()) {
             throw invalid("참가 신청서를 사용하는 이벤트만 모집 상태를 바꿀 수 있습니다.");
         }
         this.registrationClosed = closed;
-        this.updatedAt = now;
+        markUpdated(now);
     }
 
     /** 참가 신청을 받는 동안 배우의 프로필 명함 제작 희망도 받는지. 마감 시각을 비우면 신청 기간 내내 받는다. */

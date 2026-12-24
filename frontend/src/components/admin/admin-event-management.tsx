@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AuditionPostStatusBadge } from "@/components/audition-posts/audition-post-status-badge";
@@ -33,73 +33,127 @@ function nextStatus(event: AdminEvent) {
 }
 
 function reviewRestriction(event: AdminEvent) {
+  if (event.registrationType === "PROFILE_REVIEW") {
+    if (event.registrationCount > 0) return "신청 내역이 있는 점검 이벤트는 다른 신청 방식으로 변경할 수 없어요.";
+    if (event.status === "PUBLISHED") return "다른 신청 방식으로 변경하려면 먼저 이벤트를 숨겨 주세요.";
+    return;
+  }
   if (event.registrationCount > 0) return "기존 신청자가 있어 AI 프로필 점검으로 변경할 수 없어요.";
   if (event.status === "PUBLISHED") return "AI 프로필 점검으로 변경하려면 먼저 이벤트를 숨겨 주세요.";
 }
 
 /** 한 행사의 참가자와 설정, 접속 기록을 독립된 주소에서 관리한다. */
-export function AdminEventManagement({ eventId, tab }: Props) {
+export function AdminEventManagement(props: Props) {
+  return <ManagedEvent key={props.eventId} {...props} />;
+}
+
+function ManagedEvent({ eventId, tab }: Props) {
   const router = useRouter();
   const [loadedEvent, setEvent] = useState<AdminEvent | null>(null);
   const event = loadedEvent?.id === eventId ? loadedEvent : null;
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const latestRequest = useRef<symbol | null>(null);
+  const mutating = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [deleting, setDeleting] = useState<AdminEvent | null>(null);
   const [saved, setSaved] = useState(false);
-  const refresh = useCallback(() => setReloadToken((value) => value + 1), []);
-  const unauthorized = useCallback(() => setPhase("unauthorized"), []);
-  useEffect(() => {
-    let active = true;
-    fetchAdminEvent(eventId).then((next) => {
-      if (active) { setEvent(next); setError(null); setPhase("ready"); }
+  const locked = busy || conflict;
+  const unauthorized = useCallback(() => {
+    latestRequest.current = null;
+    setPhase("unauthorized");
+  }, []);
+  const load = useCallback(() => {
+    const request = Symbol();
+    latestRequest.current = request;
+    fetchAdminEvent(eventId).then(next => {
+      if (request !== latestRequest.current) return;
+      setEvent(next);
+      setDeleting(null);
+      setConflict(false);
+      setSaved(false);
+      setError(null);
+      setPhase("ready");
     }).catch((cause: unknown) => {
-      if (!active) return;
-      if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) {
-        setPhase("unauthorized"); return;
-      }
-      setPhase(cause instanceof AdminApiError && cause.status === 404 ? "missing" : "failed");
-      setError(cause instanceof Error ? cause.message : "이벤트를 불러오지 못했습니다.");
+      if (request !== latestRequest.current) return;
+      if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) return unauthorized();
+      if (cause instanceof AdminApiError && cause.status === 404) return setPhase("missing");
+      setPhase(current => {
+        if (current === "ready") return current;
+        return "failed";
+      });
+      if (cause instanceof Error) return setError(cause.message);
+      setError("이벤트를 불러오지 못했습니다.");
     });
-    return () => { active = false; };
-  }, [eventId, reloadToken]);
+  }, [eventId, unauthorized]);
+  useEffect(() => {
+    load();
+    return () => { latestRequest.current = null; };
+  }, [load]);
+  const refresh = useCallback(() => {
+    if (mutating.current) return;
+    setReloadToken(value => value + 1);
+    load();
+  }, [load]);
 
   const review = event?.registrationType === "PROFILE_REVIEW";
   const reviewWithRegistrations = review && event.registrationCount > 0;
   const showParticipants = !review || reviewWithRegistrations;
   const settings = tab === "settings" || (review && (tab === "history" || !showParticipants));
-  const publishedReview = review && event.status === "PUBLISHED";
-  const canEdit = Boolean(event?.registrationType) && !publishedReview && !reviewWithRegistrations;
+  const canEdit = Boolean(event?.registrationType);
+  const canDelete = canEdit && !reviewWithRegistrations && !(review && event.status === "PUBLISHED");
+  const canClose = event?.registrationType === "GENERAL" || (review && event.status === "PUBLISHED");
   useEffect(() => {
     if (settings && tab !== "settings") router.replace(adminEventRoutes.settings(eventId));
   }, [settings, eventId, router, tab]);
 
-  const change = async (operation: () => Promise<AdminEvent>) => {
-    if (busy) return;
-    setBusy(true); setError(null);
-    try { setEvent(await operation()); }
-    catch (cause) {
-      if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) { unauthorized(); return; }
-      setError(cause instanceof Error ? cause.message : "변경 사항을 저장하지 못했습니다.");
-    } finally { setBusy(false); }
-  };
-  const remove = async () => {
-    setBusy(true); setError(null);
-    try { await deleteEvent(eventId); router.replace(adminEventRoutes.list); }
-    catch (cause) {
-      if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) { unauthorized(); return; }
-      setDeleting(false);
-      setError(cause instanceof Error ? cause.message : "이벤트를 지우지 못했습니다.");
-    } finally { setBusy(false); }
+  const change = async (operation: () => Promise<AdminEvent | void>, action: "save" | "status" | "delete" = "status") => {
+    if (mutating.current || conflict) return;
+    mutating.current = true;
+    const request = Symbol();
+    latestRequest.current = request;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const updated = await operation();
+      if (request !== latestRequest.current) return;
+      if (action === "delete") {
+        setDeleting(null);
+        router.replace(adminEventRoutes.list);
+        return;
+      }
+      if (!updated) return;
+      setEvent(updated);
+      setSaved(action === "save");
+      return true;
+    } catch (cause) {
+      if (request !== latestRequest.current) return;
+      setDeleting(null);
+      if (cause instanceof AdminApiError && (cause.status === 401 || cause.status === 403)) return unauthorized();
+      if (cause instanceof AdminApiError && cause.status === 409) {
+        setConflict(true);
+        setError("이벤트가 변경됐어요. 새로고침 후 최신 설정과 신청 현황을 확인해 주세요.");
+        return;
+      }
+      if (action === "save") throw cause;
+      if (cause instanceof Error) return setError(cause.message);
+      setError("변경 사항을 저장하지 못했습니다.");
+    } finally {
+      mutating.current = false;
+      setBusy(false);
+    }
   };
   if (phase === "unauthorized") return <AdminSessionEnded />;
   const cancelSettings = () => {
+    setDeleting(null);
     if (review) return router.push(adminEventRoutes.list);
     router.push(adminEventRoutes.detail(eventId));
   };
   return <AdminShell current="events" title="이벤트 관리" actions={<>
-    <AdminActionButton onClick={refresh}>새로고침</AdminActionButton>
+    <AdminActionButton disabled={busy} onClick={refresh}>새로고침</AdminActionButton>
     <AdminActionButton tone="quiet" onClick={() => void logout().catch(() => null).then(unauthorized)}>로그아웃</AdminActionButton>
   </>}>
     <Link href={adminEventRoutes.list} className="flex min-h-11 w-fit items-center rounded-control text-sm font-semibold text-muted-strong hover:underline">이벤트 목록</Link>
@@ -119,9 +173,8 @@ export function AdminEventManagement({ eventId, tab }: Props) {
           {event.registrationCapacity !== null && event.registrationCount > event.registrationCapacity ? <p className="mt-1 text-xs text-warn">정원을 낮춰도 기존 신청은 유지됩니다.</p> : null}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {publishedReview && <AdminActionButton disabled={busy} onClick={() => void change(() => changeEventStatus(event.id, "HIDDEN"))}>숨기기</AdminActionButton>}
-          {!review && event.status === "PUBLISHED" && <AdminActionLink href={eventRoutes.detail(event.id)} target="_blank" rel="noopener noreferrer">공개 화면</AdminActionLink>}
-          {event.registrationType === "GENERAL" && <AdminActionButton disabled={busy} onClick={() => void change(() => changeEventRegistrationClosed(event.id, !event.registrationClosed))} title="기존 신청과 안내를 유지합니다. 정원이 차 있으면 다시 열어도 접수되지 않습니다.">
+          {event.status === "PUBLISHED" && <AdminActionLink href={eventRoutes.detail(event.id)} target="_blank" rel="noopener noreferrer">공개 화면</AdminActionLink>}
+          {canClose && <AdminActionButton disabled={locked} onClick={() => void change(() => changeEventRegistrationClosed(event.id, !event.registrationClosed))} title="기존 신청과 안내를 유지합니다. 정원이 차 있으면 다시 열어도 접수되지 않습니다.">
             {busy && "변경 중…"}
             {!busy && event.registrationClosed && "모집 다시 열기"}
             {!busy && !event.registrationClosed && "모집 마감"}
@@ -139,26 +192,23 @@ export function AdminEventManagement({ eventId, tab }: Props) {
       {!review && tab === "history" && <AdminEventBusinessCardStats key={eventId} eventId={eventId} onUnauthorized={unauthorized} />}
       {settings && <section aria-label="이벤트 설정" className="flex max-w-4xl flex-col gap-5">
         {!event.registrationType && <p role="alert">신청 방식을 확인할 수 없어 설정 변경과 공개를 중지했어요. 잠시 후 새로고침해 주세요.</p>}
-        {publishedReview && <p role="alert">점검 이벤트가 공개 상태로 남아 있어요. 먼저 숨기기를 눌러 주세요.</p>}
-        {reviewWithRegistrations && <p role="status">기존 신청자가 있어 설정을 변경할 수 없어요. 참가자 관리에서 신청 내역을 확인해 주세요.</p>}
         {canEdit && saved && <p role="status" className="text-sm text-pass">이벤트 설정을 저장했습니다.</p>}
-        {canEdit && <AdminEventForm key={eventId + "-" + event.registrationType} initial={draftOfEvent(event)}
-          reviewRestriction={reviewRestriction(event)} submitLabel="변경 사항 저장"
-          publishAction={<AdminActionButton type="button" disabled={busy} onClick={() => void change(() => changeEventStatus(event.id, nextStatus(event)))}>
+        {canEdit && <AdminEventForm key={eventId + "-" + event.registrationType} initial={draftOfEvent(event)} disabled={locked}
+          reviewRestriction={reviewRestriction(event)} published={event.status === "PUBLISHED"} submitLabel="변경 사항 저장"
+          publishAction={<AdminActionButton type="button" disabled={locked} onClick={() => void change(() => changeEventStatus(event.id, nextStatus(event), event.updatedAt))}>
             {event.status === "PUBLISHED" && "숨기기"}
             {event.status !== "PUBLISHED" && "공개하기"}
           </AdminActionButton>}
-          onCancel={cancelSettings} onUnauthorized={unauthorized} onSave={async (write) => {
-            setSaved(false);
-            setEvent(await updateEvent(eventId, write)); setSaved(true);
-          }}
+          onCancel={cancelSettings} onUnauthorized={unauthorized} onSave={write => change(() => updateEvent(event.id, write), "save")}
         />}
-        {canEdit && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-          <p className="text-sm text-muted-strong">이벤트를 삭제하면 받은 신청과 사진도 함께 지워집니다.</p>
-          <AdminActionButton tone="destructive" disabled={busy} onClick={() => setDeleting(true)}>이벤트 삭제</AdminActionButton>
+        {canDelete && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+          <p className="text-sm text-muted-strong">이벤트를 삭제하면 받은 신청과 첨부 파일도 함께 지워집니다.</p>
+          <AdminActionButton tone="destructive" disabled={locked} onClick={() => setDeleting(event)}>이벤트 삭제</AdminActionButton>
         </div>}
       </section>}
     </> : null}
-    {deleting && event ? <ConfirmDialog title="이벤트를 지울까요?" destructive confirmLabel="이벤트 삭제" busy={busy} onClose={() => setDeleting(false)} onConfirm={() => void remove()} description={<><strong>{event.title}</strong> 글과 이미지, 받은 참가 신청과 사진을 지웁니다. 되돌릴 수 없습니다. 잠시 내리려면 숨기기를 사용해 주세요.</>} /> : null}
+    {settings && canDelete && event && deleting === event && <ConfirmDialog title="이벤트를 지울까요?" destructive confirmLabel="이벤트 삭제"
+      busy={busy} onClose={() => setDeleting(null)} onConfirm={() => void change(() => deleteEvent(event.id, event.updatedAt), "delete")}
+      description={<><strong>{event.title}</strong> 글과 이미지, 받은 참가 신청과 첨부 파일을 지웁니다. 되돌릴 수 없습니다. 잠시 내리려면 숨기기를 사용해 주세요.</>} />}
   </AdminShell>;
 }

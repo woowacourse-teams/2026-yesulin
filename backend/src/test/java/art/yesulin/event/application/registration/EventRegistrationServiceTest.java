@@ -32,7 +32,6 @@ import art.yesulin.auth.domain.memberlink.MemberLinkCodeErrorCode;
 import art.yesulin.auth.domain.memberlink.MemberLinkCodeRepository;
 import art.yesulin.event.application.AdminEventResult;
 import art.yesulin.event.application.EventService;
-import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
 import art.yesulin.event.domain.EventRegistrationStatus;
@@ -108,7 +107,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -268,7 +266,7 @@ class EventRegistrationServiceTest {
         assertTrue(submitProducer(event, request) > id);
         assertEquals(1, registrationRepository.countByEventId(event));
         verify(registrationNotifier, times(2)).notifyRegistered(any());
-        eventService.delete(ADMIN_ID, event);
+        eventService.delete(ADMIN_ID, event, null);
         assertCode(EventErrorCode.NOT_FOUND, () -> submitProducer(event, request));
     }
 
@@ -708,7 +706,7 @@ class EventRegistrationServiceTest {
         registrationService.delete(ADMIN_ID, eventId, firstId);
         assertCode(EventErrorCode.REGISTRATION_NOT_FOUND, () -> businessCardService.visit(firstKey));
         assertEquals(3, businessCardService.visitStats(eventId, 1).daily().getFirst().visits());
-        eventService.delete(ADMIN_ID, eventId);
+        eventService.delete(ADMIN_ID, eventId, null);
         assertEquals(1, visitRepository.count());
         assertEquals(1, businessCardService.visitStats(otherEventId, 1).daily().getFirst().visits());
     }
@@ -734,7 +732,7 @@ class EventRegistrationServiceTest {
         assertEquals(2, stats.daily().getLast().visits());
         assertEquals(0, businessCardService.visitStats(eventId, 7).daily().getFirst().visits());
         assertEquals(4, visitRepository.count());
-        eventService.delete(ADMIN_ID, eventId);
+        eventService.delete(ADMIN_ID, eventId, null);
         assertEquals(0, visitRepository.count());
     }
 
@@ -1104,7 +1102,7 @@ class EventRegistrationServiceTest {
         String photoKey = uploadedPhoto(eventId);
         registrationService.register(eventId, actor("010-1234-5678"), photoKey, true);
 
-        eventService.delete(ADMIN_ID, eventId);
+        eventService.delete(ADMIN_ID, eventId, null);
 
         assertEquals(0, registrationRepository.count());
         runCleanup();
@@ -1142,7 +1140,7 @@ class EventRegistrationServiceTest {
         final long previousAudits = auditLogRepository.count();
         doThrow(IllegalStateException.class).when(deletionRepository).saveAll(any());
 
-        assertThrows(IllegalStateException.class, () -> eventService.delete(ADMIN_ID, eventId));
+        assertThrows(IllegalStateException.class, () -> eventService.delete(ADMIN_ID, eventId, null));
 
         verifyNoInteractions(cleanupExecutor);
         assertTrue(eventRepository.existsById(eventId));
@@ -1161,7 +1159,7 @@ class EventRegistrationServiceTest {
         registerWithoutPhoto(eventId, "010-1234-1001");
         doThrow(IllegalStateException.class).doCallRealMethod().when(storage).delete(failed);
 
-        eventService.delete(ADMIN_ID, eventId);
+        eventService.delete(ADMIN_ID, eventId, null);
         assertEquals(2, deletionRepository.count());
         runCleanup();
 
@@ -1557,16 +1555,10 @@ class EventRegistrationServiceTest {
     }
 
     @Test
-    void profileReviewRejectsBothPublicWritesEvenIfMarkedPublished() {
+    void publishedReviewRejectsGeneralRegistrationsAndPhotoUploads() {
         long id = eventService.create(ADMIN_ID, review(), null, null).id();
-        Event corrupt = eventRepository.findById(id).orElseThrow();
-        ReflectionTestUtils.setField(corrupt, "status", EventStatus.PUBLISHED);
-        ReflectionTestUtils.setField(corrupt, "bannerEnabled", true);
-        doReturn(Optional.of(corrupt)).when(eventRepository).findById(id);
-        doReturn(Optional.of(corrupt)).when(eventRepository).findByIdForUpdate(id);
-        doReturn(List.of(corrupt)).when(eventRepository).findAllByStatusAndBannerEnabledTrue(EventStatus.PUBLISHED);
-        assertCode(EventErrorCode.NOT_FOUND, () -> eventService.findPublic(id));
-        assertTrue(eventService.findBanners().isEmpty());
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, eventService.findForAdmin(id).updatedAt());
+        assertTrue(eventService.findPublic(id).registrationOpen());
         assertCode(EventErrorCode.NOT_FOUND, () -> uploadedPhoto(id));
         assertCode(EventErrorCode.NOT_FOUND,
                 () -> registrationService.register(id, actor("010-1234-5678"), null, true));
@@ -1587,7 +1579,7 @@ class EventRegistrationServiceTest {
     void cannotRepurposeAnEventWithRegistrationsEvenWhenHidden() {
         long id = openEvent();
         registrationService.register(id, actor("010-1234-5678"), uploadedPhoto(id), true);
-        eventService.changeStatus(ADMIN_ID, id, EventStatus.HIDDEN);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.HIDDEN, null);
         assertCode(EventErrorCode.INVALID_INPUT, () -> eventService.update(ADMIN_ID, id, review(), null, null));
         assertEquals(EventRegistrationType.GENERAL, eventService.findForAdmin(id).registrationType());
         assertTrue(registrationService.findAllForAdmin(id).getFirst().businessCardRequested());
@@ -1604,7 +1596,7 @@ class EventRegistrationServiceTest {
 
     private long published(EventContent content) {
         AdminEventResult created = eventService.create(ADMIN_ID, content, null, null);
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED, null);
         return created.id();
     }
 

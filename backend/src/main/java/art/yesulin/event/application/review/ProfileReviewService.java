@@ -1,11 +1,15 @@
 package art.yesulin.event.application.review;
 
+import static art.yesulin.event.domain.EventErrorCode.PDF_UPLOAD_LIMIT;
+
+import art.yesulin.auth.domain.member.MemberRepository;
 import art.yesulin.event.domain.review.ProfileReviewForm;
 import art.yesulin.event.domain.review.ProfileReviewRegistration;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.event.domain.review.ProfileReviewUpload;
 import art.yesulin.event.domain.review.ProfileReviewUploadRepository;
 import art.yesulin.file.application.storage.PresignedUpload;
+import art.yesulin.global.exception.BusinessException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
@@ -13,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -21,22 +26,34 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class ProfileReviewService {
 
+    private static final int MAX_PENDING_UPLOADS = 5;
+
     private final ProfileReviewAdmission admission;
+    private final MemberRepository members;
     private final ProfileReviewUploadRepository uploads;
     private final ProfileReviewRegistrationRepository registrations;
     private final ProfileReviewPdfStorage storage;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public UploadTarget prepare(long eventId, long memberId, String filename, String contentType, long size) {
         admission.check(eventId, memberId);
         ProfileReviewUpload upload = new ProfileReviewUpload(eventId, memberId, filename, contentType, size);
+        requireUploadCapacity(memberId);
         PresignedUpload target = storage.prepare(upload);
         upload.issuedUntil(target.expiresAt());
         uploads.save(upload);
         return new UploadTarget(upload.getUploadKey(), target.url(), target.method(), target.headers(),
                 target.expiresAt(), ProfileReviewForm.NOTICE_VERSION);
+    }
+
+    private void requireUploadCapacity(long memberId) {
+        members.findForUpdate(memberId).orElseThrow(ProfileReviewApplicant::changed);
+        if (uploads.countByMemberIdAndCleanupAtIsNotNull(memberId) >= MAX_PENDING_UPLOADS) {
+            throw new BusinessException(PDF_UPLOAD_LIMIT,
+                    "임시 PDF 업로드 한도(%d개)에 도달했어요. 임시 파일이 정리된 뒤 다시 시도해 주세요.", MAX_PENDING_UPLOADS);
+        }
     }
 
     @Transactional(propagation = Propagation.NEVER)

@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  AdminApiError, changeEventRegistrationClosed, changeEventStatus, downloadProfileReviewArchive,
+  AdminApiError, changeEventRegistrationClosed, changeEventStatus, deleteEvent, downloadProfileReviewArchive,
   downloadProfileReviewPdf, fetchAdminEvent, fetchAdminEvents, fetchAdminProfileReviews, updateEvent,
 } from "@/features/admin/api";
 import type { AdminEvent, AdminProfileReviewSummary } from "@/features/admin/types";
@@ -47,6 +47,10 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.clearAllMocks();
+  vi.mocked(updateEvent).mockReset();
+  vi.mocked(changeEventStatus).mockReset();
+  vi.mocked(changeEventRegistrationClosed).mockReset();
+  vi.mocked(deleteEvent).mockReset();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   vi.mocked(fetchAdminEvents).mockResolvedValue([event]); vi.mocked(fetchAdminEvent).mockResolvedValue(event);
 });
@@ -76,11 +80,7 @@ it("설정 탭의 정원 변경을 같은 행사에 저장하며 안내를 유�
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
   expect(container.querySelector('[aria-label="참가 신청자"]')).toBeNull();
   expect(container.querySelector('[aria-label="명함 접속 기록"]')).toBeNull();
-  const field = container.querySelector<HTMLInputElement>("#event-registration-capacity")!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "5");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await editCapacity("5");
   vi.mocked(updateEvent).mockResolvedValue({ ...event, registrationCapacity: 5 });
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(updateEvent).toHaveBeenCalledWith(6, expect.objectContaining({ registrationCapacity: 5, registrationNotice: "보증금 안내" }));
@@ -111,7 +111,7 @@ it("기존 신청자가 있는 행사에서 점검 전환을 막고 명함 마�
   expect(container.querySelector("#event-business-card-closes-at")).not.toBeNull();
 });
 
-it("점검 초안은 공개·명함 메뉴 없이 저장하고 설정으로 다시 연다", async () => {
+it("점검 방식은 저장한 뒤에만 공개할 수 있고 명함 메뉴를 노출하지 않는다", async () => {
   const draft = { ...event, status: "PENDING" as const, registrationCount: 0, registrationStatus: "DISABLED" as const };
   vi.mocked(fetchAdminEvent).mockResolvedValue(draft);
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
@@ -124,11 +124,11 @@ it("점검 초안은 공개·명함 메뉴 없이 저장하고 설정으로 다�
   vi.mocked(updateEvent).mockResolvedValue(review);
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(updateEvent).toHaveBeenCalledWith(6, expect.objectContaining({ registrationType: "PROFILE_REVIEW" }));
-  expect(container.textContent).not.toContain("공개하기");
-  expect(container.textContent).not.toContain("모집 마감");
+  expect(button("공개하기")).toBeDefined();
+  expect(button("모집 마감")).toBeUndefined();
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
   expect(container.textContent).not.toContain("행사 6 참가자");
-  expect(container.textContent).toContain("공개 준비 중");
+  expect(container.textContent).toContain("25MB");
   expect(router.replace).toHaveBeenCalledWith("/admin/events/6?tab=settings");
 });
 
@@ -161,21 +161,68 @@ function button(text: string) {
   return [...container.querySelectorAll("button")].find((item) => item.textContent === text);
 }
 
-it("공개 상태로 남은 점검 글은 먼저 숨길 수 있고 재공개할 수 없다", async () => {
-  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, status: "PUBLISHED" });
-  vi.mocked(changeEventStatus).mockResolvedValue({ ...review, status: "HIDDEN" });
+async function editCapacity(value: string) {
+  const field = container.querySelector<HTMLInputElement>("#event-registration-capacity")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("저장 전 점검 정원으로 공개하지 않고 실패 후 다시 저장한 설정으로 공개한다", async () => {
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCapacity: null });
+  vi.mocked(updateEvent).mockRejectedValueOnce(new Error("저장 실패")).mockResolvedValueOnce({
+    ...review, registrationCapacity: 10,
+  });
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
-  expect(container.textContent).not.toContain("공개 화면");
+  await editCapacity("10");
   expect(button("공개하기")).toBeUndefined();
-  expect(button("변경 사항 저장")).toBeUndefined();
-  await act(async () => button("숨기기")!.click());
-  expect(changeEventStatus).toHaveBeenCalledWith(6, "HIDDEN");
-  expect(button("숨기기")).toBeUndefined();
+  expect(container.textContent).toContain("변경 사항을 먼저 저장");
+  await act(async () => button("변경 사항 저장")!.click());
   expect(button("공개하기")).toBeUndefined();
-  expect(button("변경 사항 저장")).toBeDefined();
+  expect(changeEventStatus).not.toHaveBeenCalled();
+  await act(async () => button("변경 사항 저장")!.click());
+  expect(updateEvent).toHaveBeenCalledWith(6, expect.objectContaining({ registrationCapacity: 10 }));
+  expect(button("공개하기")).toBeDefined();
 });
 
-it("점검 글의 기존 신청을 확인할 수 있고 신청이 남은 동안 설정은 잠긴다", async () => {
+it("편집 중인 점검 글은 저장 없이 숨길 수 있고 같은 입력으로 바로 재공개하지 않는다", async () => {
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, status: "PUBLISHED" });
+  vi.mocked(changeEventStatus).mockResolvedValueOnce({ ...review, status: "HIDDEN" });
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  await editCapacity("8");
+  await act(async () => button("숨기기")!.click());
+  expect(changeEventStatus).toHaveBeenCalledWith(6, "HIDDEN", review.updatedAt);
+  expect(container.querySelector<HTMLInputElement>("#event-registration-capacity")?.value).toBe("8");
+  expect(button("공개하기")).toBeUndefined();
+});
+
+it("점검 이벤트를 공개하고 모집만 마감·재개한 뒤 숨기고 재공개할 수 있다", async () => {
+  const published = { ...review, status: "PUBLISHED" as const, registrationStatus: "OPEN" as const };
+  vi.mocked(fetchAdminEvent).mockResolvedValue(review);
+  vi.mocked(changeEventStatus).mockResolvedValueOnce(published)
+    .mockResolvedValueOnce({ ...review, status: "HIDDEN" }).mockResolvedValueOnce(published);
+  vi.mocked(changeEventRegistrationClosed).mockResolvedValueOnce({
+    ...published, registrationClosed: true, registrationStatus: "CLOSED",
+  }).mockResolvedValueOnce(published);
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  await act(async () => button("공개하기")!.click());
+  expect(changeEventStatus).toHaveBeenCalledWith(6, "PUBLISHED", review.updatedAt);
+  expect(container.textContent).toContain("공개 화면");
+  expect(container.querySelector<HTMLInputElement>('input[value="GENERAL"]')?.disabled).toBe(true);
+  expect(button("변경 사항 저장")).toBeDefined();
+  await act(async () => button("모집 마감")!.click());
+  expect(changeEventRegistrationClosed).toHaveBeenCalledWith(6, true);
+  await act(async () => button("모집 다시 열기")!.click());
+  expect(changeEventRegistrationClosed).toHaveBeenCalledWith(6, false);
+  await act(async () => button("숨기기")!.click());
+  expect(changeEventStatus).toHaveBeenCalledWith(6, "HIDDEN", review.updatedAt);
+  expect(container.textContent).not.toContain("공개 화면");
+  await act(async () => button("공개하기")!.click());
+  expect(button("숨기기")).toBeDefined();
+});
+
+it("점검 신청이 있어도 재공개와 정원 수정이 가능하고 다른 유형으로 전환할 수 없다", async () => {
   vi.mocked(fetchAdminProfileReviews).mockResolvedValue({ registrations: [], averageSizeBytes: null });
   vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, status: "HIDDEN", registrationCount: 1 });
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
@@ -184,7 +231,11 @@ it("점검 글의 기존 신청을 확인할 수 있고 신청이 남은 동안 
   expect(container.querySelector('a[href="/admin/events/6?tab=history"]')).toBeNull();
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
   expect(container.querySelector('nav a[href="/admin/events/6"]')).not.toBeNull();
-  expect(button("변경 사항 저장")).toBeUndefined();
+  expect(button("변경 사항 저장")).toBeDefined();
+  expect(button("공개하기")).toBeDefined();
+  expect(container.querySelector<HTMLInputElement>("#event-registration-capacity")?.disabled).toBe(false);
+  expect(container.querySelector<HTMLInputElement>('input[value="GENERAL"]')?.disabled).toBe(true);
+  expect(container.querySelector<HTMLInputElement>('input[value="EXTERNAL"]')?.disabled).toBe(true);
   expect(button("이벤트 삭제")).toBeUndefined();
   vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, status: "HIDDEN" });
   await act(async () => button("새로고침")!.click());
@@ -225,6 +276,168 @@ it("방식을 바꿔 저장하는 동안 입력과 중복 전송을 막고 실�
   expect(updateEvent).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain("이벤트 설정을 저장했습니다.");
   expect(container.querySelector("#event-title:disabled")).toBeNull();
+});
+
+const publishedReview: AdminEvent = { ...review, status: "PUBLISHED", registrationStatus: "OPEN" };
+const updatedAt = "2026-10-28T06:01:00Z";
+
+async function openSettings(current: AdminEvent) {
+  vi.mocked(fetchAdminEvent).mockResolvedValue(current);
+  await act(async () => root.render(<AdminEventManagement eventId={current.id} tab="settings" />));
+}
+
+function capacity() {
+  return container.querySelector<HTMLInputElement>("#event-registration-capacity")!.value;
+}
+
+it("정원 저장 중 마감·재개와 새로고침을 막고 저장한 설정에서 다시 연다", async () => {
+  const closed: AdminEvent = { ...publishedReview, registrationClosed: true, registrationStatus: "CLOSED" };
+  const saving = Promise.withResolvers<AdminEvent>();
+  vi.mocked(updateEvent).mockReturnValueOnce(saving.promise);
+  vi.mocked(changeEventRegistrationClosed).mockResolvedValueOnce({ ...publishedReview, registrationCapacity: 10 });
+  await openSettings(closed);
+  await editCapacity("10");
+  const reopen = button("모집 다시 열기")!;
+  await act(async () => button("변경 사항 저장")!.click());
+  await act(async () => { reopen.click(); button("새로고침")!.click(); });
+  expect(changeEventRegistrationClosed).not.toHaveBeenCalled();
+  expect(fetchAdminEvent).toHaveBeenCalledTimes(1);
+  await act(async () => saving.resolve({ ...closed, registrationCapacity: 10, updatedAt }));
+  await act(async () => button("모집 다시 열기")!.click());
+  expect(button("모집 마감")).toBeDefined();
+  expect(container.textContent).toContain("총 10명");
+});
+
+it("마감 중에는 설정 저장·삭제를 차단하고 실패 시 편집과 재시도를 유지한다", async () => {
+  const closing = Promise.withResolvers<AdminEvent>();
+  vi.mocked(changeEventRegistrationClosed).mockReturnValueOnce(closing.promise)
+    .mockResolvedValueOnce({ ...event, registrationClosed: true, registrationStatus: "CLOSED", updatedAt });
+  await openSettings(event);
+  await editCapacity("7");
+  await act(async () => button("모집 마감")!.click());
+  expect(button("변경 사항 저장")?.disabled).toBe(true);
+  expect(button("이벤트 삭제")?.disabled).toBe(true);
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(updateEvent).not.toHaveBeenCalled();
+  await act(async () => closing.reject(new Error("마감 실패")));
+  expect(container.textContent).toContain("마감 실패");
+  expect(button("변경 사항 저장")?.disabled).toBe(false);
+  await act(async () => button("모집 마감")!.click());
+  expect(button("모집 다시 열기")).toBeDefined();
+  expect(capacity()).toBe("7");
+});
+
+it("변경 전에 시작한 조회가 늦게 끝나도 모집 상태와 다음 요청의 수정 시각을 되돌리지 않는다", async () => {
+  const reload = Promise.withResolvers<AdminEvent>();
+  await openSettings(publishedReview);
+  vi.mocked(fetchAdminEvent).mockReturnValueOnce(reload.promise);
+  await act(async () => button("새로고침")!.click());
+  vi.mocked(changeEventRegistrationClosed).mockResolvedValueOnce({
+    ...publishedReview, registrationClosed: true, registrationStatus: "CLOSED", updatedAt,
+  });
+  await act(async () => button("모집 마감")!.click());
+  await act(async () => reload.resolve(publishedReview));
+  expect(button("모집 다시 열기")).toBeDefined();
+  vi.mocked(changeEventStatus).mockResolvedValueOnce({ ...review, status: "HIDDEN" });
+  await act(async () => button("숨기기")!.click());
+  expect(changeEventStatus).toHaveBeenCalledWith(6, "HIDDEN", updatedAt);
+});
+
+it("공개 충돌 후 재조회한 최신 설정과 수정 시각으로만 다시 공개한다", async () => {
+  await openSettings(review);
+  vi.mocked(changeEventStatus).mockRejectedValueOnce(new AdminApiError(409, "변경됨"));
+  await act(async () => button("공개하기")!.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("새로고침");
+  await act(async () => button("공개하기")?.click());
+  expect(changeEventStatus).toHaveBeenCalledTimes(1);
+  vi.mocked(fetchAdminEvent).mockResolvedValueOnce({ ...review, registrationCapacity: 20, updatedAt });
+  await act(async () => button("새로고침")!.click());
+  expect(capacity()).toBe("20");
+  vi.mocked(changeEventStatus).mockResolvedValueOnce({ ...publishedReview, registrationCapacity: 20 });
+  await act(async () => button("공개하기")!.click());
+  expect(changeEventStatus).toHaveBeenLastCalledWith(6, "PUBLISHED", updatedAt);
+});
+
+it("숨김 충돌 후 재조회 실패에도 입력을 보존하고 최신 설정과 다르면 공개를 막는다", async () => {
+  await openSettings(publishedReview);
+  await editCapacity("8");
+  vi.mocked(changeEventStatus).mockRejectedValueOnce(new AdminApiError(409, "변경됨"));
+  await act(async () => button("숨기기")!.click());
+  vi.mocked(fetchAdminEvent).mockRejectedValueOnce(new Error("조회 실패"))
+    .mockResolvedValueOnce({ ...review, title: "수정된 제목", status: "HIDDEN", updatedAt });
+  await act(async () => button("새로고침")!.click());
+  expect(capacity()).toBe("8");
+  expect(button("변경 사항 저장")?.disabled).toBe(true);
+  await act(async () => button("새로고침")!.click());
+  expect(capacity()).toBe("8");
+  expect(container.querySelector<HTMLInputElement>("#event-title")?.value).toBe("수정된 제목");
+  expect(button("공개하기")).toBeUndefined();
+  expect(button("변경 사항 저장")?.disabled).toBe(false);
+});
+
+it("늦은 저장 응답이 다른 행사로 이동한 뒤의 화면을 덮지 않는다", async () => {
+  const saving = Promise.withResolvers<AdminEvent>();
+  vi.mocked(updateEvent).mockReturnValueOnce(saving.promise);
+  await openSettings(review);
+  await act(async () => button("변경 사항 저장")!.click());
+  await openSettings({ ...event, id: 7, title: "다음 행사" });
+  expect(button("변경 사항 저장")?.disabled).toBe(false);
+  await act(async () => saving.resolve(review));
+  expect(container.textContent).toContain("다음 행사");
+  expect(container.textContent).not.toContain("이벤트 설정을 저장했습니다.");
+});
+
+function dialogButton(text: string) {
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(item => item.textContent === text);
+}
+
+it("삭제 충돌은 확인 창을 닫고 최신 신청이 확인되면 삭제할 수 없다", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.mocked(deleteEvent).mockRejectedValueOnce(new AdminApiError(409, "변경됨"));
+  await openSettings(review);
+  await act(async () => button("이벤트 삭제")!.click());
+  await act(async () => dialogButton("이벤트 삭제")!.click());
+  expect(deleteEvent).toHaveBeenCalledExactlyOnceWith(6, review.updatedAt);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("새로고침");
+  vi.mocked(fetchAdminEvent).mockResolvedValueOnce({ ...review, registrationCount: 1, updatedAt });
+  await act(async () => button("새로고침")!.click());
+  expect(button("이벤트 삭제")).toBeUndefined();
+});
+
+it("확인 중에 새로운 버전이 조회되면 삭제하려는 행사를 다시 확인한다", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const reload = Promise.withResolvers<AdminEvent>();
+  await openSettings(review);
+  vi.mocked(fetchAdminEvent).mockReturnValueOnce(reload.promise);
+  await act(async () => button("새로고침")!.click());
+  await act(async () => button("이벤트 삭제")!.click());
+  await act(async () => reload.resolve({ ...review, title: "새 제목", updatedAt }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(deleteEvent).not.toHaveBeenCalled();
+  await act(async () => button("이벤트 삭제")!.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("새 제목");
+  await act(async () => dialogButton("이벤트 삭제")!.click());
+  expect(deleteEvent).toHaveBeenCalledExactlyOnceWith(6, updatedAt);
+  expect(router.replace).toHaveBeenCalledWith("/admin/events");
+});
+
+it("삭제 취소와 행사 이동 시 확인 창과 늦은 삭제 응답이 다른 행사에 남지 않는다", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const deleting = Promise.withResolvers<void>();
+  vi.mocked(deleteEvent).mockReturnValueOnce(deleting.promise);
+  await openSettings(review);
+  await act(async () => button("이벤트 삭제")!.click());
+  await act(async () => dialogButton("닫기")!.click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(deleteEvent).not.toHaveBeenCalled();
+  await act(async () => button("이벤트 삭제")!.click());
+  await act(async () => dialogButton("이벤트 삭제")!.click());
+  await openSettings({ ...event, id: 7 });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => deleting.resolve());
+  expect(router.replace).not.toHaveBeenCalled();
 });
 
 const applicant = {

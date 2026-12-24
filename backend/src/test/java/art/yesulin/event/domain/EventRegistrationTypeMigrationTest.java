@@ -45,6 +45,23 @@ class EventRegistrationTypeMigrationTest {
         assertTrue(enabled(4));
     }
 
+    @Test
+    void publishingMigrationKeepsDraftsHiddenAndGeneralIntakeDisabled() {
+        migrate("20261223140000");
+        insertPublished(1, "PROFILE_REVIEW", true);
+        insertPublished(2, null, true);
+        migrate("20261224153000");
+
+        assertEquals("HIDDEN", value(1, "status"));
+        assertTrue(enabled(2));
+        assertEquals(1, jdbc.update("update events set status = 'PUBLISHED' where id = 1"));
+        assertFalse(enabled(1));
+        assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("update events set registration_enabled = true where id = 1"));
+        assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("update events set registration_type = 'UNKNOWN' where id = 1"));
+    }
+
     private void migrate(String version) {
         Flyway.configure().dataSource(source).locations("classpath:db/migration")
                 .target(MigrationVersion.fromVersion(version)).load().migrate();

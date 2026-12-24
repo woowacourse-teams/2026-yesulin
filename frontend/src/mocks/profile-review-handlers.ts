@@ -1,7 +1,7 @@
 import { http, HttpResponse, passthrough } from "msw";
 import {
-  MAX_PROFILE_REVIEW_BYTES, PROFILE_REVIEW_NOTICE_VERSION,
-  type ProfileReviewRegistration,
+  MAX_PENDING_PROFILE_REVIEW_UPLOADS, MAX_PROFILE_REVIEW_BYTES, PROFILE_REVIEW_NOTICE_VERSION,
+  PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE, type ProfileReviewRegistration,
 } from "@/features/events/profile-review";
 import { formatPhoneInput } from "@/features/events/registration-draft";
 import { adminProfileReviewHandlers, type ReviewSubmission } from "./admin-profile-review-handlers";
@@ -11,6 +11,7 @@ import { validMemberId } from "./profile-member";
 
 const route = "/api/v1/events/:eventId/profile-review-registrations";
 const storage = "/mock-storage/event-profile-reviews";
+const retentionMs = 24 * 60 * 60 * 1000;
 type Upload = { owner: string; size: number; expires: number; valid?: boolean; file?: Blob };
 type ReviewEvent = {
   registrationClosed: boolean;
@@ -78,6 +79,19 @@ export function profileReviewHandlers(
   for (const { row } of receipts.values()) nextId = Math.max(nextId, row.id + 1);
   const missing = () => failure(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
 
+  function pendingUploadCount(member: number) {
+    const now = Date.now();
+    let count = 0;
+    for (const [key, upload] of uploads) {
+      if (upload.expires + retentionMs <= now) {
+        uploads.delete(key);
+        continue;
+      }
+      if (upload.owner.endsWith("/" + member)) count++;
+    }
+    return count;
+  }
+
   function admission(id: number, owner: string) {
     const event = published(id);
     if (!event) return missing();
@@ -106,8 +120,8 @@ export function profileReviewHandlers(
       if (error) return error;
       if (!/^.+\.pdf$/i.test(originalFilename) || originalFilename.length > 255 || contentType !== "application/pdf"
         || size > MAX_PROFILE_REVIEW_BYTES) return invalid();
-      for (const [key, expired] of uploads) {
-        if (expired.expires <= Date.now()) uploads.delete(key);
+      if (pendingUploadCount(member) >= MAX_PENDING_PROFILE_REVIEW_UPLOADS) {
+        return failure(429, "EVENT_PDF_UPLOAD_LIMIT", PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE);
       }
       const uploadKey = crypto.randomUUID();
       const expires = Date.now() + 600_000;

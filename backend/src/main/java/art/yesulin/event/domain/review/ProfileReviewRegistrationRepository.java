@@ -3,7 +3,6 @@ package art.yesulin.event.domain.review;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ProfileReviewRegistrationRepository extends JpaRepository<ProfileReviewRegistration, Long> {
@@ -31,10 +30,6 @@ public interface ProfileReviewRegistrationRepository extends JpaRepository<Profi
 
         ProfileReviewUpload getUpload();
     }
-
-    @Modifying
-    @Query("delete from ProfileReviewRegistration r where r.eventId = :eventId")
-    void deleteForEvent(long eventId);
 
     interface Count {
         long getEventId();

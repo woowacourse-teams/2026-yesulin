@@ -6,7 +6,7 @@ import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_DUPLICATE;
 
 import art.yesulin.event.application.EventRegistrationCounts;
 import art.yesulin.event.domain.Event;
-import art.yesulin.event.domain.EventPhase;
+import art.yesulin.event.domain.EventRegistrationStatus;
 import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
@@ -44,7 +44,7 @@ class ProfileReviewAdmission {
         requireOpen(event, memberId);
     }
 
-    void requirePublished(Event event) {
+    private void requirePublished(Event event) {
         if (event.getRegistrationType() != EventRegistrationType.PROFILE_REVIEW || !event.isPublished()) {
             throw notFound();
         }
@@ -55,14 +55,16 @@ class ProfileReviewAdmission {
             throw new BusinessException(REGISTRATION_DUPLICATE, "이미 신청한 이벤트입니다.");
         }
         LocalDate today = LocalDate.now(clock.withZone(KOREA));
-        if (event.isRegistrationClosed() || event.phaseOn(today) == EventPhase.ENDED || full(event)) {
+        if (event.registrationStatusOn(today, occupiedSeats(event)) != EventRegistrationStatus.OPEN) {
             throw new BusinessException(REGISTRATION_CLOSED, "모집이 마감되었습니다.");
         }
     }
 
-    private boolean full(Event event) {
-        Integer capacity = event.getRegistrationCapacity();
-        return capacity != null && registrationCounts.forEvent(event) >= capacity;
+    private long occupiedSeats(Event event) {
+        if (event.getRegistrationCapacity() == null) {
+            return 0;
+        }
+        return registrationCounts.forEvent(event);
     }
 
     private BusinessException notFound() {

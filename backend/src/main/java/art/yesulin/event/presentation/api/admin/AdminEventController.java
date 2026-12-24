@@ -10,6 +10,7 @@ import art.yesulin.event.application.registration.EventBusinessCardService;
 import art.yesulin.event.application.registration.EventBusinessCardVisitStats;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -110,7 +111,8 @@ public class AdminEventController {
             @PathVariable long eventId,
             @Valid @RequestBody ChangeEventStatusRequest request
     ) {
-        return ResponseEntity.ok(eventService.changeStatus(principal.memberId(), eventId, request.status()));
+        return ResponseEntity.ok(eventService.changeStatus(
+                principal.memberId(), eventId, request.status(), request.expectedUpdatedAt()));
     }
 
     @PatchMapping("/{eventId}/registration-status")
@@ -129,9 +131,10 @@ public class AdminEventController {
     @DeleteMapping("/{eventId}")
     public ResponseEntity<Void> delete(
             @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
-            @PathVariable long eventId
+            @PathVariable long eventId,
+            @RequestParam(required = false) Instant expectedUpdatedAt
     ) {
-        eventService.delete(principal.memberId(), eventId);
+        eventService.delete(principal.memberId(), eventId, expectedUpdatedAt);
         return ResponseEntity.noContent().build();
     }
 }

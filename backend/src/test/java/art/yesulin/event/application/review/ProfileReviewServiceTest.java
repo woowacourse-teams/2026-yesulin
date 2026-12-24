@@ -1,8 +1,10 @@
 package art.yesulin.event.application.review;
 
+import static art.yesulin.event.domain.EventErrorCode.CHANGED;
 import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import static art.yesulin.event.domain.EventErrorCode.PDF_UNAVAILABLE;
+import static art.yesulin.event.domain.EventErrorCode.PDF_UPLOAD_LIMIT;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_CLOSED;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,9 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import art.yesulin.event.application.EventService;
@@ -25,6 +27,7 @@ import art.yesulin.event.application.review.ProfileReviewService.UploadTarget;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
+import art.yesulin.event.domain.EventRegistrationStatus;
 import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
@@ -42,7 +45,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -55,6 +57,8 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -95,11 +99,101 @@ class ProfileReviewServiceTest {
     private JdbcTemplate jdbc;
     @MockitoSpyBean
     private FakeObjectStorage storage;
-    @MockitoSpyBean
-    private ProfileReviewAdmission admission;
+
+    @BeforeAll
+    static void createApplicants(@Autowired JdbcTemplate database) {
+        database.update("""
+                insert into members (id, type, status, created_at) values
+                (1, 'APPLICANT', 'ACTIVE', current_timestamp), (2, 'APPLICANT', 'ACTIVE', current_timestamp)
+                """);
+    }
+
+    @AfterEach
+    void clearPendingUploads() {
+        jdbc.update("delete from profile_review_uploads where cleanup_at is not null");
+    }
 
     @Test
-    void closedUntilLaunch() {
+    void pendingUploadsAreLimitedAcrossEventsButAnIssuedKeyCanStillBeClaimed() {
+        long event = accepting(2);
+        long other = accepting(2);
+        final String key = uploaded(event, 1);
+        issueFour(other);
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(event, 1));
+        verify(storage, times(5)).createUploadIfAbsent(any(), eq(PDF), eq((long) SOURCE.length));
+        assertNotNull(prepare(other, 2));
+        service.register(event, 1, form(key));
+        assertNotNull(prepare(other, 1));
+        rejected(REGISTRATION_DUPLICATE, () -> prepare(event, 1));
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(other, 1));
+    }
+
+    @Test
+    void cleanupRetriesAndExpiredKeysStillCountUntilCleanupSucceeds() {
+        long event = accepting(1);
+        String key = uploaded(event, 1);
+        issueFour(event);
+        expire(key);
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(event, 1));
+        storage.failNextDelete();
+        cleanup.sweep();
+        rejected(PDF_UPLOAD_LIMIT, () -> prepare(event, 1));
+        expire(key);
+        cleanup.sweep();
+        assertNotNull(prepare(event, 1));
+    }
+
+    @Test
+    void applicationAndInputErrorsTakePrecedenceOverUploadLimit() {
+        long event = accepting(1);
+        issueFour(event);
+        prepare(event, 1);
+        rejected(INVALID_INPUT, () -> service.prepare(event, 1, "profile.ppt", PDF, 10));
+        close(event);
+        rejected(REGISTRATION_CLOSED, () -> prepare(event, 1));
+        rejected(NOT_FOUND, () -> prepare(draft(1), 1));
+    }
+
+    @Test
+    void missingMemberCannotObtainUpload() {
+        long event = accepting(1);
+        rejected(EventErrorCode.MEMBER_CHANGED, () -> prepare(event, 9999));
+        verify(storage, never()).createUploadIfAbsent(any(), any(), eq((long) SOURCE.length));
+    }
+
+    @Test
+    void concurrentIssuesForDifferentEventsShareTheLastSlot() throws Exception {
+        long event = accepting(2);
+        final long other = accepting(2);
+        issueFour(event);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<String> first = pool.submit(() -> tryPrepare(event, start));
+            Future<String> second = pool.submit(() -> tryPrepare(other, start));
+            List<String> results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertTrue(results.containsAll(List.of("issued", PDF_UPLOAD_LIMIT.code())), results::toString);
+        }
+        verify(storage, times(5)).createUploadIfAbsent(any(), eq(PDF), eq((long) SOURCE.length));
+    }
+
+    private void issueFour(long event) {
+        for (int issued = 0; issued < 4; issued++) {
+            prepare(event, 1);
+        }
+    }
+
+    private String tryPrepare(long event, CyclicBarrier start) throws Exception {
+        start.await(5, TimeUnit.SECONDS);
+        try {
+            prepare(event, 1);
+            return "issued";
+        } catch (BusinessException exception) {
+            return exception.getErrorCode().code();
+        }
+    }
+
+    @Test
+    void draftDoesNotAcceptApplications() {
         long event = draft(5);
         rejected(NOT_FOUND, () -> prepare(event, 1));
         rejected(NOT_FOUND, () -> service.register(event, 1, form("unknown")));
@@ -110,7 +204,7 @@ class ProfileReviewServiceTest {
     @Test
     void onlyOwnerCanClaimOnceAndReadReceiptAfterClose() {
         long event = accepting(3);
-        long other = draft(3);
+        long other = accepting(3);
         String key = uploaded(event, 1);
         assertNull(service.mine(event, 1).id());
         rejected(INVALID_INPUT, () -> service.register(event, 2, form(key)));
@@ -122,6 +216,35 @@ class ProfileReviewServiceTest {
         rejected(REGISTRATION_DUPLICATE, () -> service.register(event, 1, form(key)));
         assertEquals(1, registrations.countByEventId(event));
         assertSaved(event, key);
+    }
+
+    @Test
+    void publicationCapacityAndClosingPreserveReceiptsAndPreventConversion() {
+        long id = accepting(1);
+        final Receipt receipt = service.register(id, 1, form(uploaded(id, 1)));
+        assertEquals(EventRegistrationStatus.FULL, admin.findPublic(id).registrationStatus());
+        assertEquals(EventRegistrationStatus.FULL, admin.findPublished().stream().filter(row -> row.id() == id)
+                .findFirst().orElseThrow().registrationStatus());
+        close(id);
+        assertEquals(EventRegistrationStatus.CLOSED, admin.findPublic(id).registrationStatus());
+        admin.changeRegistrationClosed(1, id, false);
+        rejected(REGISTRATION_CLOSED, () -> prepare(id, 2));
+        admin.update(1, id, content(2), null, null);
+        assertTrue(admin.findPublic(id).registrationOpen());
+        hideAndReopen(id, receipt);
+    }
+
+    private void hideAndReopen(long id, Receipt receipt) {
+        admin.changeStatus(1, id, EventStatus.HIDDEN, admin.findForAdmin(id).updatedAt());
+        rejected(NOT_FOUND, () -> prepare(id, 2));
+        rejected(NOT_FOUND, () -> service.mine(id, 2));
+        assertEquals(receipt.id(), service.mine(id, 1).id());
+        EventContent general = new EventContent("명함", null, "안내", null, null, null, null, true,
+                null, null, null, false, null, 3, null, EventRegistrationType.GENERAL);
+        rejected(INVALID_INPUT, () -> admin.update(1, id, general, null, null));
+        admin.changeStatus(1, id, EventStatus.PUBLISHED, admin.findForAdmin(id).updatedAt());
+        assertEquals(1, admin.findPublic(id).registrationCount());
+        assertNotNull(prepare(id, 2));
     }
 
     private void assertSaved(long event, String key) {
@@ -255,6 +378,17 @@ class ProfileReviewServiceTest {
     }
 
     @Test
+    void hiddenReviewWithOnlyLegacyRegistrationsCannotBeDeleted() {
+        long event = accepting(1);
+        insertLegacyRegistration(event);
+        Instant published = admin.findForAdmin(event).updatedAt();
+        Instant hidden = admin.changeStatus(1, event, EventStatus.HIDDEN, published).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, hidden));
+        assertEquals(1, admin.findForAdmin(event).registrationCount());
+        assertEquals(0, registrations.countByEventId(event));
+    }
+
+    @Test
     void legacyAndProfileRegistrationsCompeteForTheSameCapacity() throws Exception {
         long event = accepting(2);
         insertLegacyRegistration(event);
@@ -311,17 +445,34 @@ class ProfileReviewServiceTest {
         service.register(event, 1, form(key));
         assertEquals(1, admin.findAllForAdmin().stream().filter(row -> row.id() == event)
                 .findFirst().orElseThrow().registrationCount());
-        rejected(INVALID_INPUT, () -> admin.update(1, event, content(2), null, null));
+        assertEquals(1, admin.update(1, event, content(2), null, null).registrationCount());
         cleanup.sweep();
         assertTrue(storage.contains(object));
     }
 
     @Test
-    void eventDeletionSchedulesOnlyItsOwnPdf() {
+    void deletionNeverReleasesRegisteredPdfEvenAfterHiding() {
         long event = accepting(1);
-        ProfileReviewUpload released = registeredPdf(event);
-        final ProfileReviewUpload retained = registeredPdf(draft(1));
-        Instant due = deleteAndCheckSchedule(event, released.getUploadKey());
+        Instant published = admin.findForAdmin(event).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, published));
+        ProfileReviewUpload retained = registeredPdf(event);
+        Instant hidden = admin.changeStatus(1, event, EventStatus.HIDDEN, published).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, published));
+        rejected(CHANGED, () -> admin.delete(1, event, hidden));
+        assertStillRegistered(retained);
+    }
+
+    @Test
+    void deletingAnEmptyHiddenReviewPreservesTemporaryPdfExpiry() {
+        long event = accepting(1);
+        String key = uploaded(event, 1);
+        ProfileReviewUpload released = uploads.findById(key).orElseThrow();
+        final ProfileReviewUpload retained = registeredPdf(accepting(1));
+        Instant due = released.getCleanupAt();
+        Instant published = admin.findForAdmin(event).updatedAt();
+        Instant hidden = admin.changeStatus(1, event, EventStatus.HIDDEN, published).updatedAt();
+        admin.delete(1, event, hidden);
+        assertFalse(events.existsById(event));
         sweepAt(due.minusSeconds(1));
         assertTrue(storage.contains(released.objectKey()));
         sweepAt(due);
@@ -342,20 +493,9 @@ class ProfileReviewServiceTest {
         return uploads.findById(key).orElseThrow();
     }
 
-    private Instant deleteAndCheckSchedule(long event, String key) {
-        final Instant earliest = Instant.now().plus(Duration.ofHours(1)).minusSeconds(1);
-        admin.delete(1, event);
-        assertEquals(0, registrations.countByEventId(event));
-        Instant due = uploads.findById(key).orElseThrow().getCleanupAt();
-        assertNotNull(due);
-        assertTrue(due.isAfter(earliest));
-        assertTrue(due.isBefore(Instant.now().plus(Duration.ofHours(1)).plusSeconds(1)));
-        return due;
-    }
-
     private void sweepAt(Instant instant) {
         Clock clock = Clock.fixed(instant, ZoneOffset.UTC);
-        new ProfileReviewCleanup(registrations, uploads, storage, clock).sweep();
+        new ProfileReviewCleanup(uploads, storage, clock).sweep();
     }
 
     @Test
@@ -380,12 +520,13 @@ class ProfileReviewServiceTest {
     }
 
     private void close(long event) {
-        jdbc.update("update events set registration_closed = true where id = ?", event);
+        admin.changeRegistrationClosed(1, event, true);
     }
 
     private long accepting(int capacity) {
-        doNothing().when(admission).requirePublished(any());
-        return draft(capacity);
+        long id = draft(capacity);
+        admin.changeStatus(1, id, EventStatus.PUBLISHED, admin.findForAdmin(id).updatedAt());
+        return id;
     }
 
     private long draft(int capacity) {

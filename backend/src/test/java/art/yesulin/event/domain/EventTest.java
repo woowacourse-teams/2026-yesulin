@@ -33,6 +33,17 @@ class EventTest {
     }
 
     @Test
+    void eachEditAdvancesTheDatabaseTimestampEvenWithinOneMicrosecond() {
+        EventContent initial = content("제목", "본문", null, null);
+        Event event = new Event(initial, null, null, 1L, NOW.plusNanos(999));
+        assertEquals(NOW, event.getUpdatedAt());
+        event.write(initial, null, null, NOW);
+        assertEquals(NOW.plusNanos(1000), event.getUpdatedAt());
+        event.changeStatus(EventStatus.PUBLISHED, NOW);
+        assertEquals(NOW.plusNanos(2000), event.getUpdatedAt());
+    }
+
+    @Test
     void rejectsMissingTitleOrBodyAndReversedPeriod() {
         assertThrows(BusinessException.class, () -> event(content(" ", "본문", null, null)));
         assertThrows(BusinessException.class, () -> event(content("제목", " ", null, null)));

@@ -13,17 +13,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface ProfileReviewUploadRepository extends JpaRepository<ProfileReviewUpload, String> {
 
+    long countByMemberIdAndCleanupAtIsNotNull(long memberId);
+
     Optional<ProfileReviewUpload> findByUploadKeyAndEventIdAndMemberId(String uploadKey, long eventId, long memberId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from ProfileReviewUpload u where u.uploadKey = :key "
             + "and u.eventId = :eventId and u.memberId = :memberId")
     Optional<ProfileReviewUpload> lockOwned(String key, long eventId, long memberId);
-
-    @Modifying
-    @Query("update ProfileReviewUpload u set u.cleanupAt = :after where u.eventId = :eventId "
-            + "and u.cleanupAt is null")
-    void releaseForEvent(long eventId, Instant after);
 
     @Query("select u from ProfileReviewUpload u where u.cleanupAt <= :now and u.expiresAt <= :now "
             + "order by u.cleanupAt, u.uploadKey")
