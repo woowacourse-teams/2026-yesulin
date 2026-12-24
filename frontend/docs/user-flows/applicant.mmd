@@ -23,6 +23,9 @@ flowchart TD
     PATCH --> OVERFLOW["추가하지 못한 경력 수 안내"]
     OVERFLOW --> DONE
     DONE --> HISTORY["GET /api/v1/applicants/me/submissions"]
+    REVIEW_RECEIPT["배우의 점검 신청 완료·재조회"] -->|제출한 PDF로 프로필 채우기 선택| REVIEW_COPY["본인 접수 PDF 사본으로 가져오기"]
+    REVIEW_COPY -->|시작 또는 기존 작업 확인| PDF_OPEN
+    REVIEW_COPY -->|실패 시 접수 유지| REVIEW_RECEIPT
     PDF_OPEN["/applicants/profile PDF로 채우기: GET profile-imports, 404면 버튼 숨김"] --> PDF_STATE{"지우지 않은 결과?"}
     PDF_STATE -- 아니오 --> PDF_LIMIT{"오늘 이미 씀?"}
     PDF_LIMIT -- 예 --> PDF_TOMORROW["내일 다시 쓸 수 있다는 안내"]

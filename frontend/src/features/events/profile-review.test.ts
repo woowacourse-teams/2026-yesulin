@@ -1,3 +1,4 @@
+import { startReviewProfileImport } from "@/features/applicants/profile-import";
 import { unzipSync } from "fflate";
 import { fetchAdminProfileReviews, downloadProfileReviewArchive, downloadProfileReviewPdf } from "@/features/admin/api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -324,4 +325,23 @@ it("전송 중 잘린 PDF나 ZIP, 로그인 HTML을 파일로 저장하지 않�
   await expect(downloadProfileReviewArchive(7, signal)).rejects.toThrow("ZIP 전송");
   server.use(http.get(path + "/archive", () => HttpResponse.html("로그인")));
   await expect(downloadProfileReviewArchive(7, signal)).rejects.toThrow("파일 형식");
+});
+
+it("본인이 접수한 PDF만 배우 가져오기로 연결하고 점검 접수는 그대로 유지한다", async () => {
+  const start = (member = 10) => startReviewProfileImport(7, member, new AbortController().signal);
+  await expect(start()).rejects.toMatchObject({ status: 404 });
+  const key = await uploadProfileReviewPdf(review, pdf);
+  await expect(start()).rejects.toMatchObject({ status: 404 });
+  const saved = await registerForProfileReview(review, { ...form, uploadKey: key });
+  session.memberId = 11;
+  await expect(start()).rejects.toMatchObject({ status: 409, code: "EVENT_MEMBER_CHANGED" });
+  await expect(start(11)).rejects.toMatchObject({ status: 404 });
+  session.memberId = 10;
+  session.role = "PRODUCER";
+  await expect(start()).rejects.toMatchObject({ status: 403 });
+  session.role = "APPLICANT";
+  event.registrationClosed = true;
+  await expect(start()).resolves.toMatchObject({ status: "QUEUED" });
+  await expect(start()).rejects.toMatchObject({ code: "PROFILE_IMPORT_IN_PROGRESS" });
+  await expect(getMyProfileReviewRegistration(review)).resolves.toEqual(saved);
 });

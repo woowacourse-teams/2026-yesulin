@@ -1,6 +1,7 @@
 package art.yesulin.event.application.review;
 
 import static art.yesulin.event.domain.EventErrorCode.PDF_UPLOAD_LIMIT;
+import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_NOT_FOUND;
 
 import art.yesulin.auth.domain.member.MemberRepository;
 import art.yesulin.event.domain.review.ProfileReviewForm;
@@ -82,6 +83,18 @@ public class ProfileReviewService {
             admission.published(eventId);
             return new Receipt(null, null);
         });
+    }
+
+    @Transactional(readOnly = true)
+    public SubmittedPdf submittedPdf(long eventId, long memberId) {
+        return registrations.findByEventIdAndMemberId(eventId, memberId)
+                .flatMap(row -> uploads.findByUploadKeyAndEventIdAndMemberId(row.getUploadKey(), eventId, memberId))
+                .filter(upload -> upload.getCleanupAt() == null)
+                .map(upload -> new SubmittedPdf(upload.objectKey(), upload.getSizeBytes()))
+                .orElseThrow(() -> new BusinessException(REGISTRATION_NOT_FOUND, "본인이 제출한 점검 PDF를 찾을 수 없습니다."));
+    }
+
+    public record SubmittedPdf(String objectKey, long size) {
     }
 
     public record UploadTarget(

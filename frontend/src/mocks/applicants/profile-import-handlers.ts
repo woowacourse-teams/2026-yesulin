@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse } from "msw";
 import type { ProfileImport, ProfileImportProposals, ProfileImportStatus } from "@/features/applicants/profile-import";
 import { MAX_PROFILE_IMPORT_BYTES } from "@/features/applicants/profile-import";
+import { mockCurrentSession } from "../auth-handlers";
 import { addApplicantLibraryPhoto } from "./store";
 
 /**
@@ -39,11 +40,20 @@ const PROPOSALS: ProfileImportProposals = {
   ],
 };
 
-let current: MockImport | null = null;
-let usedToday = false;
+type ImportState = { current: MockImport | null; usedToday: boolean; appliedSeed?: string };
+const imports = new Map<number, ImportState>();
+
+function account() {
+  const id = mockCurrentSession()?.memberId ?? 0;
+  const existing = imports.get(id);
+  if (existing) return existing;
+  const state: ImportState = { current: null, usedToday: false };
+  imports.set(id, state);
+  return state;
+}
+
 let nextJob = 1;
 let nextPhoto = 1;
-let appliedSeed: string | null = null;
 
 const apiError = (status: number, code: string, message: string) => HttpResponse.json({ code, message }, { status });
 const notFound = () => apiError(404, "PROFILE_IMPORT_NOT_FOUND", "PDF로 채우기 결과를 찾을 수 없습니다.");
@@ -56,25 +66,26 @@ function newImport(originalFilename: string, outcome: MockImport["outcome"], rea
 
 /** 주소에서 온 값이라 정해 둔 이름만 받는다. */
 function applySeed() {
+  const state = account();
   const seed = new URLSearchParams(globalThis.location?.search ?? "").get("mockProfileImport");
-  if (!seed || seed === appliedSeed) return;
+  if (!seed || seed === state.appliedSeed) return;
   switch (seed) {
     case "used":
-      current = null;
-      usedToday = true;
+      state.current = null;
+      state.usedToday = true;
       break;
     case "failed":
-      current = newImport("김하린_스캔본.pdf", "FAILED", Date.now());
-      usedToday = false;
+      state.current = newImport("김하린_스캔본.pdf", "FAILED", Date.now());
+      state.usedToday = false;
       break;
     case "result":
-      current = newImport("김하린_프로필.pdf", "COMPLETED", Date.now());
-      usedToday = true;
+      state.current = newImport("김하린_프로필.pdf", "COMPLETED", Date.now());
+      state.usedToday = true;
       break;
     default:
       return;
   }
-  appliedSeed = seed;
+  state.appliedSeed = seed;
 }
 
 function status(job: MockImport): ProfileImportStatus {
@@ -86,7 +97,7 @@ function status(job: MockImport): ProfileImportStatus {
 function view(job: MockImport): ProfileImport {
   const jobStatus = status(job);
   const finished = jobStatus === "COMPLETED" || jobStatus === "FAILED";
-  if (jobStatus === "COMPLETED") usedToday = true;
+  if (jobStatus === "COMPLETED") account().usedToday = true;
   const finishedAt = job.readyAt === null ? Date.parse(job.createdAt) : job.readyAt;
   return {
     jobId: job.jobId,
@@ -100,26 +111,48 @@ function view(job: MockImport): ProfileImport {
   };
 }
 
-const owned = (jobId: unknown) => current !== null && current.jobId === String(jobId) ? current : null;
+function owned(jobId: unknown) {
+  const { current } = account();
+  if (current?.jobId === String(jobId)) return current;
+  return null;
+}
 const reading = (job: MockImport) => status(job) === "UPLOADING" || status(job) === "QUEUED";
+
+function blocked(state: ImportState) {
+  if (state.current && reading(state.current)) return apiError(409, "PROFILE_IMPORT_IN_PROGRESS", "PDF를 읽고 있어요. 끝난 뒤 다시 시도해 주세요.");
+  if (state.current && status(state.current) === "COMPLETED") state.usedToday = true;
+  if (state.usedToday) return apiError(409, "PROFILE_IMPORT_DAILY_LIMIT", "PDF로 채우기는 하루에 한 번 쓸 수 있습니다. 내일 다시 시도해 주세요.");
+}
+
+export function importSubmittedReview() {
+  applySeed();
+  const state = account();
+  const error = blocked(state);
+  if (error) return error;
+  if (state.current) return apiError(409, "PROFILE_IMPORT_RESULT_EXISTS", "기존 결과를 확인하고 지운 뒤 다시 시도해 주세요.");
+  state.current = newImport("프로필 점검 신청서.pdf", "COMPLETED", Date.now() + READ_DELAY_MS);
+  return HttpResponse.json(view(state.current), { status: 201, headers: { "Cache-Control": "no-store" } });
+}
 
 export const profileImportHandlers = [
   http.get(BASE, async () => {
     applySeed();
     await delay(160);
+    const { current } = account();
     const job = current ? view(current) : null;
-    return HttpResponse.json({ usedToday, current: job });
+    return HttpResponse.json({ usedToday: account().usedToday, current: job });
   }),
 
   http.post(`${BASE}/uploads`, async ({ request }) => {
     applySeed();
     await delay(200);
     const body = (await request.json()) as { originalFilename?: string; size?: number };
-    if (current && reading(current)) return apiError(409, "PROFILE_IMPORT_IN_PROGRESS", "PDF를 읽고 있어요. 끝난 뒤 다시 시도해 주세요.");
-    if (usedToday) return apiError(409, "PROFILE_IMPORT_DAILY_LIMIT", "PDF로 채우기는 하루에 한 번 쓸 수 있습니다. 내일 다시 시도해 주세요.");
+    const error = blocked(account());
+    if (error) return error;
     if (!body.originalFilename?.toLowerCase().endsWith(".pdf")) return apiError(400, "INVALID_PDF", "PDF 파일만 올릴 수 있습니다.");
     if (!body.size || body.size > MAX_PROFILE_IMPORT_BYTES) return apiError(400, "INVALID_PDF", "PDF는 25MB 이하만 올릴 수 있습니다.");
-    current = newImport(body.originalFilename, "COMPLETED", null);
+    const current = newImport(body.originalFilename, "COMPLETED", null);
+    account().current = current;
     return HttpResponse.json({
       jobId: current.jobId,
       upload: { url: `/mock-uploads/profile-imports/${current.jobId}`, method: "PUT", expiresAt: new Date(Date.now() + 600_000).toISOString(), headers: {} },
@@ -172,7 +205,8 @@ export const profileImportHandlers = [
     const job = owned(params.jobId);
     if (!job) return new HttpResponse(null, { status: 204 });
     if (reading(job)) return apiError(409, "PROFILE_IMPORT_IN_PROGRESS", "PDF를 읽고 있어 지금은 닫을 수 없습니다. 끝난 뒤 닫아 주세요.");
-    current = null;
+    view(job);
+    account().current = null;
     return new HttpResponse(null, { status: 204 });
   }),
 ];

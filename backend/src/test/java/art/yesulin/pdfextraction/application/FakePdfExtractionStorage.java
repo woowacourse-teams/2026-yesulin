@@ -10,6 +10,7 @@ import java.util.Optional;
 
 public class FakePdfExtractionStorage implements PdfExtractionStorage {
 
+    private String copiedFrom;
     private int verifications;
     private int signedUrls;
     private boolean rejectUpload;
@@ -44,6 +45,15 @@ public class FakePdfExtractionStorage implements PdfExtractionStorage {
     @Override
     public UploadTarget prepare(PdfExtractionJob job) {
         return new UploadTarget("http://localhost/upload", "PUT", Instant.parse("2026-10-23T00:10:00Z"), Map.of());
+    }
+
+    @Override
+    public void copyActorProfile(PdfExtractionJob job, String sourceKey) {
+        copiedFrom = sourceKey;
+    }
+
+    public String copiedFrom() {
+        return copiedFrom;
     }
 
     @Override

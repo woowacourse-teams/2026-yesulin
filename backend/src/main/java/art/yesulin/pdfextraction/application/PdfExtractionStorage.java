@@ -10,6 +10,8 @@ public interface PdfExtractionStorage {
 
     UploadTarget prepare(PdfExtractionJob job);
 
+    void copyActorProfile(PdfExtractionJob job, String sourceKey);
+
     void verifySource(PdfExtractionJob job);
 
     String sourceFileKey(PdfExtractionJob job);

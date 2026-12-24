@@ -2,9 +2,11 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { trackPdfStep } from "@/features/analytics/pdf-analytics";
 import { getProfileImportOverview, type ProfileImport as ImportResult } from "@/features/applicants/profile-import";
 import { ProfileImport } from "./profile-import";
 
+vi.mock("@/features/analytics/pdf-analytics", () => ({ trackPdfStep: vi.fn(), markPdfApplied: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
 vi.mock("@/features/applicants/profile-import", async (importOriginal) => ({
@@ -107,4 +109,19 @@ it("오늘 횟수를 썼으면 새 업로드를 막고, 기능이 꺼져 있으�
   vi.mocked(getProfileImportOverview).mockResolvedValue(null);
   await render();
   expect(container.textContent).toBe("");
+});
+
+it("점검 접수증에서 넘어오면 기존 값을 자동 선택하지 않고 결과 창만 연다", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  window.history.replaceState({}, "", "/applicants/profile#pdf-import");
+  vi.mocked(getProfileImportOverview).mockResolvedValue({ usedToday: true, current: result });
+  await render({ NAME: "기존 배우" });
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("김하린");
+  expect(window.location.hash).toBe("");
+  expect(trackPdfStep).toHaveBeenCalledExactlyOnceWith({
+    workflow: "actor_pdf", operation_id: "profile-job", step: "extract", outcome: "success",
+    extraction_status: "COMPLETED", duration_ms: expect.any(Number), missing_field_count: 3,
+  }, true);
+  expect(button("고른 값 입력란에 넣기").disabled).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
 });

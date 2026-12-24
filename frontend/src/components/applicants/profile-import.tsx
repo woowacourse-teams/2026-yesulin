@@ -63,6 +63,10 @@ export function ProfileImport({
         if (!active) return;
         setOverview(result);
         setCurrent(result?.current ?? null);
+        if (result && window.location.hash === "#pdf-import") {
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          setOpen(true);
+        }
       })
       .catch((cause) => {
         console.error("[PDF로 채우기 상태 조회 실패]", cause);
@@ -261,7 +265,7 @@ function ImportProgress({
     {confirming ? (
       <ConfirmDialog
         title="결과를 지울까요?"
-        description="올린 PDF와 읽은 내용을 지금 지워요. 입력란에 넣은 값과 보관함에 넣은 사진은 그대로 남아요. 오늘 쓴 횟수는 돌아오지 않아요."
+        description="이 작업의 PDF와 읽은 내용을 지워요. 점검 이벤트에 제출한 원본, 입력란에 넣은 값과 보관함 사진은 남아요. 오늘 쓴 횟수는 돌아오지 않아요."
         confirmLabel="지우기"
         destructive
         busy={busy}

@@ -76,6 +76,15 @@ export async function startProfileImport(file: File): Promise<ProfileImport> {
   return job;
 }
 
+export async function startReviewProfileImport(eventId: number, expectedMemberId: number, signal: AbortSignal) {
+  const job = await applicantRequest<ProfileImport>(`${BASE_PATH}/from-profile-review`, {
+    method: "POST", body: JSON.stringify({ eventId }), signal, cache: "no-store",
+    headers: { "X-Expected-Member-Id": String(expectedMemberId) },
+  });
+  if (!job?.jobId || !job.status) throw new Error("프로필 가져오기 결과를 확인하지 못했어요.");
+  return job;
+}
+
 export const getProfileImport = (jobId: string) =>
   applicantRequest<ProfileImport>(`${BASE_PATH}/${encodeURIComponent(jobId)}`);
 

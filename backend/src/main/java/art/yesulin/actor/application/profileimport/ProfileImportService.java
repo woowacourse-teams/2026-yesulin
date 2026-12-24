@@ -6,6 +6,7 @@ import static art.yesulin.actor.domain.profileimport.ProfileImportErrorCode.PROF
 import static art.yesulin.actor.domain.profileimport.ProfileImportErrorCode.PROFILE_IMPORT_NOT_FINISHED;
 import static art.yesulin.actor.domain.profileimport.ProfileImportErrorCode.PROFILE_IMPORT_NOT_FOUND;
 import static art.yesulin.actor.domain.profileimport.ProfileImportErrorCode.PROFILE_IMPORT_PHOTO_NOT_FOUND;
+import static art.yesulin.actor.domain.profileimport.ProfileImportErrorCode.PROFILE_IMPORT_RESULT_EXISTS;
 
 import art.yesulin.actor.application.photolibrary.AddPhotoToLibraryCommand;
 import art.yesulin.actor.application.photolibrary.PhotoLibraryItemResult;
@@ -35,6 +36,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -77,12 +79,31 @@ public class ProfileImportService {
     }
 
     /** 진행 중인 가져오기가 있거나 오늘 이미 썼으면 새로 올리지 못한다. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PreparedProfileImport prepare(long ownerId, String filename, long size) {
+        PdfExtractionJob job = reserve(ownerId, filename, size, false);
+        return new PreparedProfileImport(job.getId(), storage.prepare(job));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PdfExtractionJob reserveFromReview(long ownerId, long size) {
+        return reserve(ownerId, "프로필 점검 신청서.pdf", size, true);
+    }
+
+    private PdfExtractionJob reserve(long ownerId, String filename, long size, boolean preserveResult) {
         members.findForUpdate(ownerId)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND, "회원을 찾을 수 없습니다."));
         Instant now = clock.instant();
         List<PdfExtractionJob> recent = recent(ownerId, now);
+        requireAvailable(recent, now, preserveResult);
+        PdfExtractionJob job = jobs.save(
+                PdfExtractionJob.forActorProfile(ownerId, filename, size, now, now.plus(UPLOAD_WINDOW))
+        );
+        job.identifySource(storage.sourceFileKey(job));
+        return job;
+    }
+
+    private void requireAvailable(List<PdfExtractionJob> recent, Instant now, boolean preserveResult) {
         if (recent.stream().anyMatch(job -> !job.isDeleted() && job.isInProgress(now))) {
             throw inProgress("PDF를 읽고 있어요. 끝난 뒤 다시 시도해 주세요.");
         }
@@ -90,11 +111,18 @@ public class ProfileImportService {
             throw new BusinessException(PROFILE_IMPORT_DAILY_LIMIT,
                     "PDF로 채우기는 하루에 한 번 쓸 수 있습니다. 내일 다시 시도해 주세요.");
         }
-        PdfExtractionJob job = jobs.save(
-                PdfExtractionJob.forActorProfile(ownerId, filename, size, now, now.plus(UPLOAD_WINDOW))
-        );
-        job.identifySource(storage.sourceFileKey(job));
-        return new PreparedProfileImport(job.getId(), storage.prepare(job));
+        if (preserveResult && recent.stream().anyMatch(job -> !job.isDeleted())) {
+            throw new BusinessException(PROFILE_IMPORT_RESULT_EXISTS, "기존 결과를 확인하고 지운 뒤 다시 시도해 주세요.");
+        }
+    }
+
+    @Transactional
+    public void cancelUnconfirmedCopy(long ownerId, String jobId) {
+        PdfExtractionJob job = ownedForUpdate(ownerId, jobId);
+        if (job.getUploadedAt() == null) {
+            storage.deleteAll(job);
+            job.markDeleted(clock.instant());
+        }
     }
 
     /** 브라우저가 올린 PDF를 확인한다. 이미 확인했거나 결과가 먼저 왔으면 그대로 둔다. */

@@ -13,6 +13,7 @@ import { toKoreaLocalInput } from "@/features/events/korea-time";
 import { getMyProfileReviewRegistration, type ProfileReviewReceipt } from "@/features/events/profile-review";
 import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 import { eventRoutes, profileReviewOpen, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
+import { ReviewProfileImport } from "./review-profile-import";
 import { ProfileReviewForm } from "./profile-review-form";
 import { reviewBlock, type ReviewOutcome } from "./use-profile-review-submission";
 
@@ -99,7 +100,7 @@ function MemberRegistration({ event, role, expectedMemberId }: MemberProps) {
   if (state === "error") return <ContentState headingLevel={1} title="신청 내역을 불러오지 못했어요"
     description="중복 신청을 방지하기 위해 먼저 접수 내역을 확인합니다."
     action={<SecondaryButton onClick={() => { setState("loading"); setAttempt(attempt + 1); }}>다시 확인하기</SecondaryButton>} />;
-  if (typeof state === "object") return <Receipt event={event} receipt={state} />;
+  if (typeof state === "object") return <Receipt event={event} receipt={state} role={role} expectedMemberId={expectedMemberId} />;
   if (state === "ready" && profileReviewOpen(event)) {
     return <ProfileReviewForm event={event} role={role} expectedMemberId={expectedMemberId} finish={setState} />;
   }
@@ -115,13 +116,14 @@ function Unavailable({ event, reason }: EventProps & { readonly reason: string }
     action={<SecondaryLink href={eventRoutes.detail(event.id)}>이벤트 글 보기</SecondaryLink>} />;
 }
 
-function Receipt({ event, receipt }: EventProps & { readonly receipt: ProfileReviewReceipt }) {
+function Receipt({ event, receipt, role, expectedMemberId }: MemberProps & { readonly receipt: ProfileReviewReceipt }) {
   return <section role="status" className="mx-auto mt-3 max-w-[680px] rounded-card border border-border bg-card px-5 py-12 text-center">
     <FiCheckCircle aria-hidden className="mx-auto size-10 text-brand" />
     <p className="mt-5 wrap-anywhere text-sm font-semibold text-brand">{event.title}</p>
     <h1 className="mt-2 text-2xl font-bold">무료 점검 신청이 접수됐어요</h1>
     <p className="mt-3 text-sm text-muted-strong">접수 번호 {receipt.id} · <time dateTime={receipt.createdAt}>{toKoreaLocalInput(receipt.createdAt).replace("T", " ")}</time></p>
     <p className="mt-5 text-sm leading-6 text-muted-strong">신청서에 적은 연락처로 점검 결과를 안내해 드릴게요.</p>
+    {role === "APPLICANT" && <ReviewProfileImport eventId={event.id} expectedMemberId={expectedMemberId} />}
     <SecondaryLink href={eventRoutes.detail(event.id)} className="mt-7">이벤트 글로 돌아가기</SecondaryLink>
   </section>;
 }

@@ -80,7 +80,7 @@ UNKNOWN은 자동 재전송하지 않는다. FAILED 중 code=RETRIED는 후속 �
 `YESULIN_PDF_EXTRACTION_ENABLED=true`일 때만 아래 mapping을 등록한다. `/api/v1/**` 요청은 Active Producer를 요구하며,
 본인 작업이 아니거나 없는 UUID에는 동일하게 `404 PDF_EXTRACTION_NOT_FOUND`를 반환한다. 쓰기는 CSRF가 필요하다.
 이 API는 공연사 심사 작업(`PDF_REVIEW`)만 다룬다. 배우의 PDF로 프로필 채우기 작업은
-[별도 API](#pdf로-프로필-채우기배우용--6개)가 다룬다.
+[별도 API](#pdf로-프로필-채우기배우용--7개)가 다룬다.
 전체 응답은 `Cache-Control: no-store`다. 제목·배역 기반 심사 등록과 선택적 AI 정보 정리(v1/v2 프로필)와 `PATCH /api/v1/pdf-reviews/{id}/role-assignments`는
 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/title`은 Active Producer가 자기 지원서의 표시 제목만 수정한다. `{title}`과 EntryView 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
@@ -1300,7 +1300,7 @@ Slack 실패 알림의 같은 실패 세대를 사용한다. 타인·없는 작�
 409 UNAVAILABLE은 완료·삭제·이전 실패 세대·유효하지 않은 원본, 409 DISABLED는 AI 비활성 상태다.
 이미지를 다시 추출하거나 수동 심사 정보를 변경하지 않는다. 배우 가져오기 작업은 이 API로 재분석할 수 없다.
 
-## PDF로 프로필 채우기(배우용) — 6개
+## PDF로 프로필 채우기(배우용) — 7개
 
 
 `YESULIN_PDF_EXTRACTION_ENABLED=true`일 때만 등록한다. 모두 Applicant 세션이 필요하고 쓰기는 기존 CSRF 규칙을 따른다.
@@ -1312,6 +1312,7 @@ Slack 실패 알림의 같은 실패 세대를 사용한다. 타인·없는 작�
 | --- | --- | --- | --- |
 | GET | `/api/v1/applicants/me/profile-imports` | 없음 | `200 {usedToday, current}` |
 | POST | `/api/v1/applicants/me/profile-imports/uploads` | `{originalFilename,size}` | `201 {jobId,upload:{url,method,expiresAt,headers}}` |
+| POST | `/api/v1/applicants/me/profile-imports/from-profile-review` | `{eventId}`, 헤더 `X-Expected-Member-Id` | `201 ProfileImportResult` |
 | POST | `/api/v1/applicants/me/profile-imports/{jobId}/completion` | 없음 | `200 ProfileImportResult` |
 | GET | `/api/v1/applicants/me/profile-imports/{jobId}` | 없음 | `200 ProfileImportResult` |
 | POST | `/api/v1/applicants/me/profile-imports/{jobId}/photos` | `{fileKey}` | `201 PhotoLibraryItemResult` |
@@ -1323,6 +1324,11 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
            careers[{title, part, genre, period, venue, company, evidence}], photos[{fileKey, url}]
 ```
 
+- `from-profile-review`는 신청을 확인한 배우의 회원 번호와 양수 행사 번호가 필요하다. 세션과 회원 번호가 다르면
+  `409 EVENT_MEMBER_CHANGED`, 본인의 확정된 점검 PDF가 없으면 `404 EVENT_REGISTRATION_NOT_FOUND`다.
+  서버가 새 작업으로 복사하고 업로드 확인까지 처리한다. 복사·확인 실패는 `502 PROFILE_IMPORT_COPY_FAILED`다.
+  직접 업로드와 진행 중 작업·하루 한도를 공유한다. 지우지 않은 이전 결과도 `409 PROFILE_IMPORT_RESULT_EXISTS`로 보호한다.
+  응답이 유실되면 목록의 `current`에서 확인한다. 프로필 저장과 공개는 별도다.
 - `current`는 아직 지우지 않은 가장 최근 가져오기이고 없으면 null이다. `usedToday`는 오늘(한국 날짜) 제안 값이 나온
   가져오기를 했는지다.
 - status는 PDF 추출 확인과 같다(`UPLOADING`, `UPLOAD_EXPIRED`, `QUEUED`, `DELAYED`, `COMPLETED`, `PARTIAL`, `FAILED`).

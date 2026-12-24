@@ -100,6 +100,18 @@ public class PdfExtractionStorageService implements PdfExtractionStorage, Docume
     }
 
     @Override
+    public void copyActorProfile(PdfExtractionJob job, String source) {
+        if (!job.isActorProfile()) {
+            throw new IllegalArgumentException("배우 프로필 작업만 PDF를 복사할 수 있습니다.");
+        }
+        String etag = objects.inspect(source)
+                .filter(meta -> meta.size() == job.getSize() && "application/pdf".equals(meta.contentType()))
+                .map(S3PrivateObjects.VerifiedMetadata::etag).filter(value -> !value.isBlank())
+                .orElseThrow(() -> new BusinessException(INVALID_PDF, "점검 PDF를 확인할 수 없습니다."));
+        objects.copyOnce(source, sourceKey(job), etag);
+    }
+
+    @Override
     public void verifySource(PdfExtractionJob job) {
         String key = originalKey(job);
         if (job.getFileKey() != null && !canonicalOriginalKey(job).equals(job.getFileKey())) {

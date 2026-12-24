@@ -28,6 +28,7 @@ import art.yesulin.actor.domain.photolibrary.PhotoVisibility;
 import art.yesulin.actor.domain.profileimport.ProfileImportErrorCode;
 import art.yesulin.auth.domain.member.Member;
 import art.yesulin.auth.domain.member.MemberRepository;
+import art.yesulin.event.application.review.ProfileReviewService;
 import art.yesulin.file.application.FileService;
 import art.yesulin.global.exception.BusinessException;
 import art.yesulin.global.exception.ErrorCode;
@@ -101,6 +102,70 @@ class ProfileImportServiceTest {
         service = new ProfileImportService(repository, payloads, storage, extraction, files, photos, clock,
                 members, aiJobs);
         when(photos.findPhotos(ACTOR)).thenReturn(new PhotoLibraryResult(List.of()));
+    }
+
+    @Test
+    void reviewCopyUsesTheActorPipelineAndPreservesQuotaAfterClosing() {
+        ProfileReviewImportService importer = reviewImporter(storage);
+        ProfileImportResult result = importer.start(ACTOR, 17);
+        assertEquals("private/event-profile-reviews/test.pdf", storage.copiedFrom());
+        assertEquals("QUEUED", result.status());
+        assertEquals(PdfExtractionPurpose.ACTOR_PROFILE, jobs.get(result.jobId()).getPurpose());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_IN_PROGRESS, prepareError());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_IN_PROGRESS, errorOf(() -> importer.start(ACTOR, 17)));
+        receive(result.jobId(), true);
+        assertTrue(service.findCurrent(ACTOR).usedToday());
+        service.close(ACTOR, result.jobId());
+        assertEquals(List.of(result.jobId()), storage.deletedJobs());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_DAILY_LIMIT, errorOf(() -> importer.start(ACTOR, 17)));
+        assertEquals(1, jobs.size());
+    }
+
+    @Test
+    void ordinaryUploadAndItsUnclearedResultCannotBeReplacedFromReceipt() {
+        ProfileReviewImportService importer = reviewImporter(storage);
+        String jobId = uploaded();
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_IN_PROGRESS, errorOf(() -> importer.start(ACTOR, 17)));
+        receive(jobId, false);
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_RESULT_EXISTS, errorOf(() -> importer.start(ACTOR, 17)));
+        assertEquals(jobId, service.findCurrent(ACTOR).current().jobId());
+        assertNull(storage.copiedFrom());
+    }
+
+    @Test
+    void copyFailureReleasesOnlyTheReservationAndAllowsRetry() {
+        FakePdfExtractionStorage failed = new FakePdfExtractionStorage() {
+            @Override
+            public void copyActorProfile(PdfExtractionJob job, String sourceKey) {
+                throw new IllegalStateException("copy unavailable");
+            }
+        };
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
+                errorOf(() -> reviewImporter(failed).start(ACTOR, 17)));
+        assertNull(service.findCurrent(ACTOR).current());
+        assertFalse(service.findCurrent(ACTOR).usedToday());
+        assertEquals("QUEUED", reviewImporter(storage).start(ACTOR, 17).status());
+    }
+
+    @Test
+    void callbackBeforeCopyResponseDoesNotResetTheResult() {
+        FakePdfExtractionStorage fast = new FakePdfExtractionStorage() {
+            @Override
+            public void copyActorProfile(PdfExtractionJob job, String sourceKey) {
+                receive(job.getId(), true);
+            }
+        };
+        ProfileImportResult result = reviewImporter(fast).start(ACTOR, 17);
+        assertEquals("COMPLETED", result.status());
+        assertTrue(service.findCurrent(ACTOR).usedToday());
+        assertEquals(0, storage.verifications());
+    }
+
+    private ProfileReviewImportService reviewImporter(FakePdfExtractionStorage destination) {
+        ProfileReviewService reviews = mock(ProfileReviewService.class);
+        when(reviews.submittedPdf(17, ACTOR)).thenReturn(
+                new ProfileReviewService.SubmittedPdf("private/event-profile-reviews/test.pdf", 1000));
+        return new ProfileReviewImportService(reviews, service, destination);
     }
 
     @Test
