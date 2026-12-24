@@ -9,6 +9,7 @@
 - [참가 신청 재전송·사진 처리 통합 검증](reviews/2026-12-22-event-registration-integration.md)
 - [관리자 프로필 점검 신청자 조회와 PDF 다운로드](reviews/2026-12-24-event-profile-review-admin.md)
 - [관리자 명단의 브라우저 호환성과 ZIP 중단 처리 검증](reviews/2026-12-24-event-admin-download-review.md)
+- [점검 자료 다운로드 분리와 동의 상세·오류 진단 검증](reviews/2026-12-24-event-review-export.md)
 - [회원 프로필 점검 신청 화면과 인증 복귀](reviews/2026-12-23-event-profile-review-application.md)
 - [점검 신청의 계정 전환·로그인 재시도·PDF 읽기 지연 검증](reviews/2026-12-23-event-profile-application-pr695-review.md)
 - [점검 신청 연락처 자동 입력의 회원 일치 검증](reviews/2026-12-24-event-profile-review-contact.md)

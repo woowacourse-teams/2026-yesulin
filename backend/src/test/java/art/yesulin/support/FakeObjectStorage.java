@@ -50,7 +50,12 @@ public class FakeObjectStorage implements ObjectStorage {
 
     @Override
     public Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout) {
-        return readPrefix(key, expected, Math.toIntExact(expected.size()), timeout);
+        return copyRange(key, expected, Math.toIntExact(expected.size()));
+    }
+
+    @Override
+    public Optional<byte[]> downloadExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        return copyRange(key, expected, Math.toIntExact(expected.size()));
     }
 
     @Override
@@ -97,6 +102,10 @@ public class FakeObjectStorage implements ObjectStorage {
     public Optional<byte[]> readPrefix(
             String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
     ) {
+        return copyRange(objectKey, expected, maxBytes);
+    }
+
+    private Optional<byte[]> copyRange(String objectKey, StoredObjectMetadata expected, int maxBytes) {
         return Optional.ofNullable(objects.get(objectKey))
                 .filter(object -> maxBytes > 0 && expected.size() > 0 && expected.size() == object.bytes().length)
                 .filter(object -> expected.contentType().equalsIgnoreCase(object.contentType()))

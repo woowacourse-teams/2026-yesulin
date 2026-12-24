@@ -16,6 +16,8 @@ public interface ObjectStorage {
 
     Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout);
 
+    Optional<byte[]> downloadExact(String key, StoredObjectMetadata expected, Duration timeout);
+
     /** 서버가 외부에서 받은 파일을 그대로 올린다. 키마다 내용이 바뀌지 않는 객체에만 쓴다. */
     void put(String objectKey, ObjectUpload upload);
 

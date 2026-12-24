@@ -32,7 +32,7 @@ public class ProfileReviewDownloads {
         ProfileReviewUpload upload = document.upload();
         StoredObjectMetadata metadata = new StoredObjectMetadata(ProfileReviewUpload.PDF, upload.getSizeBytes());
         try {
-            return storage.readExact(upload.objectKey(), metadata, READ_TIMEOUT)
+            return storage.downloadExact(upload.objectKey(), metadata, READ_TIMEOUT)
                     .filter(bytes -> bytes.length == metadata.size())
                     .orElseThrow(this::unavailable);
         } catch (StorageReadException | TemporaryStorageException | StoragePoolTimeoutException exception) {

@@ -5,8 +5,10 @@ import { FiCheckCircle, FiDownload, FiFileText } from "react-icons/fi";
 import { FieldInput } from "@/components/ui/controls";
 import {
   AdminApiError, downloadProfileReviewArchive, downloadProfileReviewPdf, fetchAdminProfileReviews,
+  ProfileReviewDownloadValidationError,
 } from "@/features/admin/api";
 import type { AdminProfileReview, AdminProfileReviewSummary } from "@/features/admin/types";
+import { reportError } from "@/features/monitoring/report-error";
 import { AdminEventRegistrations } from "./admin-event-registrations";
 import { formatDateTime } from "./admin-format";
 import { AdminActionButton, AdminEmptyState } from "./admin-shell";
@@ -50,6 +52,11 @@ function useDownloads({ eventId, onUnauthorized }: Props) {
       if (controller.signal.aborted) return;
       if (unauthorized(cause)) return onUnauthorized();
       if (cause instanceof AdminApiError) return setError(cause.message);
+      if (cause instanceof ProfileReviewDownloadValidationError) {
+        reportError(new Error("Admin profile review download validation failed"), {
+          feature: "admin", operation: "validate_profile_review_download",
+        });
+      }
       setError("다운로드를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
       active.current = null;
@@ -75,6 +82,11 @@ export function AdminProfileReviews(props: Props) {
     }).catch((cause) => {
       if (controller.signal.aborted) return;
       if (unauthorized(cause)) return onUnauthorized();
+      if (cause instanceof SyntaxError) {
+        reportError(new Error("Admin profile review list JSON parsing failed"), {
+          feature: "admin", operation: "parse_profile_review_list",
+        });
+      }
       setError("점검 신청자를 불러오지 못했어요.");
     }).finally(() => clearTimeout(timer));
     return () => {
@@ -158,7 +170,7 @@ function ReviewRow({ row, downloads }: {
       <p className="num">{row.phone}</p><p className="mt-1 text-muted-strong">{row.email}</p>
     </div>
     <details className="min-w-0">
-      <summary className="cursor-pointer rounded-control font-semibold">
+      <summary className="min-h-11 cursor-pointer rounded-control py-3 font-semibold leading-5">
         <FiCheckCircle aria-hidden className="mr-1 inline text-pass" />개인정보·AI 점검 동의
       </summary>
       <dl className="mt-2 grid gap-1 text-xs leading-5 text-muted-strong">

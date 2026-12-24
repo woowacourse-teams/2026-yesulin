@@ -180,9 +180,18 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     }
 
     @Override
+    public Optional<byte[]> downloadExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        return readExact(s3Client, key, expected, timeout);
+    }
+
+    @Override
     public Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout) {
+        return readExact(verificationClient, key, expected, timeout);
+    }
+
+    private Optional<byte[]> readExact(S3Client client, String key, StoredObjectMetadata expected, Duration timeout) {
         try {
-            return readPrefix(key, expected, Math.toIntExact(expected.size()), timeout);
+            return readPrefix(client, key, expected, Math.toIntExact(expected.size()), timeout);
         } catch (S3Exception exception) {
             throw new StorageReadException(exception.statusCode(), exception);
         } catch (SdkException exception) {
@@ -194,6 +203,12 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
     public Optional<byte[]> readPrefix(
             String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
     ) {
+        return readPrefix(verificationClient, objectKey, expected, maxBytes, timeout);
+    }
+
+    private Optional<byte[]> readPrefix(
+            S3Client client, String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout
+    ) {
         if (maxBytes <= 0 || expected.size() <= 0) {
             return Optional.empty();
         }
@@ -202,13 +217,14 @@ public class S3ObjectStorage implements ObjectStorage, AutoCloseable {
                 .range("bytes=0-" + (maxBytes - 1))
                 .overrideConfiguration(config -> config.apiCallTimeout(timeout)).build();
         int length = (int) Math.min(expected.size(), maxBytes);
-        return S3ReadAttempt.execute(() -> fetchPrefix(request, expected, length));
+        return S3ReadAttempt.execute(() -> fetchPrefix(client, request, expected, length));
     }
 
-    private Optional<byte[]> fetchPrefix(GetObjectRequest request, StoredObjectMetadata expected, int length) {
+    private Optional<byte[]> fetchPrefix(
+            S3Client client, GetObjectRequest request, StoredObjectMetadata expected, int length
+    ) {
         try {
-            return verificationClient.getObject(request,
-                    (response, input) -> readRange(response, input, expected, length));
+            return client.getObject(request, (response, input) -> readRange(response, input, expected, length));
         } catch (S3Exception exception) {
             if (exception.statusCode() == 404 || exception.statusCode() == 416) {
                 return Optional.empty();

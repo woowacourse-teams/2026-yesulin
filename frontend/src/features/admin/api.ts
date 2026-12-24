@@ -695,10 +695,12 @@ export async function fetchAdminProfileReviews(eventId: number, signal: AbortSig
   return response.json();
 }
 
+export class ProfileReviewDownloadValidationError extends Error {}
+
 async function reviewFile(path: string, type: string, signal: AbortSignal) {
   const response = await requestReview(path, signal);
   if (response.status !== 200 || response.headers.get("Content-Type")?.split(";")[0] !== type) {
-    throw new Error("파일 형식을 확인할 수 없습니다. 다시 시도해 주세요.");
+    throw new ProfileReviewDownloadValidationError("파일 형식을 확인할 수 없습니다. 다시 시도해 주세요.");
   }
   return response.blob();
 }
@@ -707,7 +709,7 @@ export async function downloadProfileReviewPdf(eventId: number, row: AdminProfil
   const path = `${reviewAdminPath(eventId)}/${row.id}/pdf`;
   const blob = await reviewFile(path, "application/pdf", signal);
   signal.throwIfAborted();
-  if (blob.size !== row.sizeBytes) throw new Error("PDF 전송이 중단됐어요. 다시 시도해 주세요.");
+  if (blob.size !== row.sizeBytes) throw new ProfileReviewDownloadValidationError("PDF 전송이 중단됐어요. 다시 시도해 주세요.");
   saveAdminFile(blob, `profile-${row.id}.pdf`);
 }
 
@@ -716,7 +718,7 @@ export async function downloadProfileReviewArchive(eventId: number, signal: Abor
   const end = new DataView(await blob.slice(-22).arrayBuffer());
   signal.throwIfAborted();
   if (end.byteLength !== 22 || end.getUint32(0, true) !== 0x06054b50 || end.getUint16(10, true) === 0) {
-    throw new Error("ZIP 전송이 중단됐어요. 다시 시도해 주세요.");
+    throw new ProfileReviewDownloadValidationError("ZIP 전송이 중단됐어요. 다시 시도해 주세요.");
   }
   saveAdminFile(blob, `profiles-event-${eventId}.zip`);
 }

@@ -8,13 +8,15 @@ import {
 } from "@/features/admin/api";
 import type { AdminEvent, AdminProfileReviewSummary } from "@/features/admin/types";
 import { emptyEventDraft, writeOfEvent } from "@/features/events/draft";
+import { reportError } from "@/features/monitoring/report-error";
 import { AdminEventManagement } from "./admin-event-management";
 import { AdminEvents } from "./admin-events";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@/features/admin/api", () => ({
-  AdminApiError: class extends Error { constructor(readonly status: number, message: string) { super(message); } },
+vi.mock("@/features/monitoring/report-error", () => ({ reportError: vi.fn() }));
+vi.mock("@/features/admin/api", async original => ({
+  ...await original<typeof import("@/features/admin/api")>(),
   fetchAdminProfileReviews: vi.fn(), downloadProfileReviewArchive: vi.fn(), downloadProfileReviewPdf: vi.fn(),
   fetchAdminEvent: vi.fn(), fetchAdminEvents: vi.fn(), createEvent: vi.fn(), updateEvent: vi.fn(),
   changeEventStatus: vi.fn(), changeEventRegistrationClosed: vi.fn(), deleteEvent: vi.fn(), uploadEventImage: vi.fn(),
@@ -265,6 +267,7 @@ it("점검 명단 조회가 15초를 넘기면 기존 명단을 열고 늦은 �
   expect(container.textContent).toContain(applicant.email);
   expect(button("다시 시도")).toBeUndefined();
   expect(vi.getTimerCount()).toBe(0);
+  expect(reportError).not.toHaveBeenCalled();
 });
 
 it("점검 명단 조회 중 설정 탭을 열면 요청과 타이머를 취소하고 이전 요청의 오류를 무시한다", async () => {
@@ -292,6 +295,10 @@ it("점검 신청은 전용 목록에서 동의 내역과 평균을 확인하고
   expect(container.textContent).toContain(applicant.phone);
   expect(container.querySelector("details")?.textContent).toContain(applicant.noticeVersion);
   expect(container.querySelector("details")?.textContent).toContain("AI 프로필 점검 동의");
+  const consent = container.querySelector("details")!;
+  expect(consent.querySelector("summary")?.classList.contains("min-h-11")).toBe(true);
+  await act(async () => consent.querySelector("summary")!.click());
+  expect(consent.open).toBe(true);
   const download = container.querySelector<HTMLButtonElement>('[aria-label="접수 11 PDF 내려받기"]')!;
   vi.mocked(downloadProfileReviewPdf).mockRejectedValueOnce(new Error());
   await act(async () => download.click());
@@ -305,6 +312,65 @@ it("점검 신청은 전용 목록에서 동의 내역과 평균을 확인하고
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
   expect(signal.aborted).toBe(true);
   expect(container.textContent).not.toContain(applicant.email);
+  expect(reportError).not.toHaveBeenCalled();
+});
+
+it("잘못된 점검 명단 JSON은 응답 원문과 원인 예외 없이 한 번만 기록한다", async () => {
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 1 });
+  const failure = new SyntaxError(applicant.email, { cause: new Error(applicant.phone) });
+  vi.mocked(fetchAdminProfileReviews).mockRejectedValueOnce(failure);
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  expect(container.textContent).toContain("점검 신청자를 불러오지 못했어요.");
+  expect(reportError).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ message: "Admin profile review list JSON parsing failed" }),
+    { feature: "admin", operation: "parse_profile_review_list" },
+  );
+  expect(vi.mocked(reportError).mock.calls[0][0]).not.toHaveProperty("cause");
+});
+
+it.each([
+  ["PDF", "application/pdf"],
+  ["ZIP", "application/zip"],
+  ["ZIP", "text/html"],
+])("점검 %s 전송 검증 실패(%s)는 원문 없이 한 번만 기록한다", async (kind, contentType) => {
+  const api = await vi.importActual<typeof import("@/features/admin/api")>("@/features/admin/api");
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 1 });
+  vi.mocked(fetchAdminProfileReviews).mockResolvedValue({ registrations: [applicant], averageSizeBytes: applicant.sizeBytes });
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(applicant.email, { headers: { "Content-Type": contentType } })));
+  if (kind === "PDF") {
+    vi.mocked(downloadProfileReviewPdf).mockImplementationOnce(api.downloadProfileReviewPdf);
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="접수 11 PDF 내려받기"]')!.click());
+  }
+  if (kind === "ZIP") {
+    vi.mocked(downloadProfileReviewArchive).mockImplementationOnce(api.downloadProfileReviewArchive);
+    await act(async () => button("전체 PDF 내려받기 (ZIP)")!.click());
+  }
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("다시 시도");
+  expect(reportError).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ message: "Admin profile review download validation failed" }),
+    { feature: "admin", operation: "validate_profile_review_download" },
+  );
+  expect(vi.mocked(reportError).mock.calls[0][0]).not.toHaveProperty("cause");
+});
+
+it("점검 자료 다운로드 성공·네트워크·HTTP 오류와 취소 후 늦은 검증 실패는 별도 기록하지 않는다", async () => {
+  const { ProfileReviewDownloadValidationError } = await vi.importActual<typeof import("@/features/admin/api")>("@/features/admin/api");
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 1 });
+  vi.mocked(fetchAdminProfileReviews).mockResolvedValue({ registrations: [applicant], averageSizeBytes: applicant.sizeBytes });
+  const pending = Promise.withResolvers<void>();
+  vi.mocked(downloadProfileReviewArchive).mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockRejectedValueOnce(new AdminApiError(404, "신청 없음"))
+    .mockRejectedValueOnce(new AdminApiError(502, "전송 실패"))
+    .mockReturnValueOnce(pending.promise);
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await act(async () => button("전체 PDF 내려받기 (ZIP)")!.click());
+  }
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="settings" />));
+  await act(async () => pending.reject(new ProfileReviewDownloadValidationError(applicant.email)));
+  expect(reportError).not.toHaveBeenCalled();
 });
 
 it("점검 명단 재조회 후 혼재한 일반 신청은 따로 표시하고 검색해도 전체 평균이 유지된다", async () => {
@@ -351,4 +417,5 @@ it("점검 API가 없는 서버에서도 기존 명단을 보존하고 재시도
   await act(async () => button("다시 시도")!.click());
   expect(container.textContent).toContain("관리자 세션 종료");
   expect(container.textContent).not.toContain("행사 6 참가자");
+  expect(reportError).not.toHaveBeenCalled();
 });
