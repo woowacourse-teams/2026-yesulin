@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
+import type { UpdateProfileRequest } from "@/features/applicants/types";
 import { mockCurrentSession } from "./auth-handlers";
 import { handlers } from "./handlers";
 
@@ -68,15 +69,39 @@ describe.each([
   });
 });
 
-it("다른 계정으로 바뀐 경우 목 프로필도 저장 전에 거부한다", async () => {
-  session.mockReturnValue({ role: "APPLICANT", memberId: 12, status: "ACTIVE" });
+describe("배우 프로필 수정", () => {
   const path = origin + "/api/me/profile";
-  const before = await (await fetch(path)).json();
-  const response = await fetch(path, {
-    method: "PATCH",
-    headers: { "X-Expected-Member-Id": "11", "Content-Type": "application/json" },
-    body: JSON.stringify({ answers: [{ key: "NAME", label: "이름", value: "이전 계정" }] }),
+  const name = { key: "NAME", value: "배우 수정" };
+  const update = (body: UpdateProfileRequest, memberId?: string) => {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    if (memberId !== undefined) headers.set("X-Expected-Member-Id", memberId);
+    return fetch(path, { method: "PATCH", headers, body: JSON.stringify(body) });
+  };
+
+  it.each([
+    { reason: "회원 헤더가 없는 정보 변경", body: { answers: [name] }, memberId: undefined, status: 400, code: "INVALID_REQUEST" },
+    { reason: "회원 헤더가 없는 정보 삭제와 사진 변경", body: { removeKeys: ["NAME"], photoLibrary: [] }, memberId: undefined, status: 400, code: "INVALID_REQUEST" },
+    { reason: "잘못된 회원 번호", body: { answers: [name] }, memberId: "012", status: 400, code: "INVALID_REQUEST" },
+    { reason: "다른 계정", body: { answers: [name] }, memberId: "11", status: 409, code: "AUTH_MEMBER_CHANGED" },
+  ])("$reason 요청을 거부하고 저장값을 유지한다", async ({ body, memberId, status, code }) => {
+    session.mockReturnValue({ role: "APPLICANT", memberId: 12, status: "ACTIVE" });
+    const before = await (await fetch(path)).json();
+    const response = await update(body, memberId);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ code });
+    expect(await (await fetch(path)).json()).toEqual(before);
   });
-  expect(response.status).toBe(409);
-  expect(await (await fetch(path)).json()).toEqual(before);
+
+  it("로그인한 회원 번호로 정보를 수정한다", async () => {
+    session.mockReturnValue({ role: "APPLICANT", memberId: 12, status: "ACTIVE" });
+    const response = await update({ answers: [name] }, "12");
+    expect(response.status).toBe(200);
+    expect((await (await fetch(path)).json()).answers).toContainEqual(expect.objectContaining(name));
+  });
+
+  it.each(["photoLibrary", "videoLibrary"])("%s 전용 요청은 회원 헤더 없이도 처리한다", async (key) => {
+    const response = await update({ [key]: [] });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ [key]: [] });
+  });
 });

@@ -23,7 +23,11 @@ export const applicantHandlers = [
   http.patch(`${apiPath}/me/profile`, async ({ request }) => {
     await delay(240);
     const body = (await request.json()) as UpdateProfileRequest;
-    if (!(body.answers?.length || body.removeKeys?.length || body.photoLibrary || body.videoLibrary)) return apiError(400, "NOTHING_TO_UPDATE", "변경할 프로필 항목이 없습니다.");
+    const updatesInformation = Boolean(body.answers?.length || body.removeKeys?.length);
+    if (updatesInformation && !request.headers.has("X-Expected-Member-Id")) {
+      return apiError(400, "INVALID_REQUEST", "요청 값을 확인해 주세요.");
+    }
+    if (!updatesInformation && !body.photoLibrary && !body.videoLibrary) return apiError(400, "NOTHING_TO_UPDATE", "변경할 프로필 항목이 없습니다.");
     const careers = body.answers?.find((answer) => answer.key === "CAREER");
     const careerError = careers ? profileCareersError(careers.value, (applicantProfile().answers.find((answer) => answer.key === "CAREER")?.value ?? []) as readonly CareerEntry[]) : null;
     if (careerError) return apiError(400, "PROFILE_INVALID", careerError);
