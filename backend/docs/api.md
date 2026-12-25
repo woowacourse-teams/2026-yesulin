@@ -80,7 +80,7 @@ UNKNOWN은 자동 재전송하지 않는다. FAILED 중 code=RETRIED는 후속 �
 `YESULIN_PDF_EXTRACTION_ENABLED=true`일 때만 아래 mapping을 등록한다. `/api/v1/**` 요청은 Active Producer를 요구하며,
 본인 작업이 아니거나 없는 UUID에는 동일하게 `404 PDF_EXTRACTION_NOT_FOUND`를 반환한다. 쓰기는 CSRF가 필요하다.
 이 API는 공연사 심사 작업(`PDF_REVIEW`)만 다룬다. 배우의 PDF로 프로필 채우기 작업은
-[별도 API](#pdf로-프로필-채우기배우용--6개)가 다룬다.
+[별도 API](#pdf로-프로필-채우기배우용--7개)가 다룬다.
 전체 응답은 `Cache-Control: no-store`다. 제목·배역 기반 심사 등록과 선택적 AI 정보 정리(v1/v2 프로필)와 `PATCH /api/v1/pdf-reviews/{id}/role-assignments`는
 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/title`은 Active Producer가 자기 지원서의 표시 제목만 수정한다. `{title}`과 EntryView 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
@@ -252,6 +252,10 @@ GET 링크로 검증할 수 없다. 신규 메일에는 URL이나 `redirectUri`�
 헤더가 중복되면 400 `INVALID_REQUEST`, 세션 회원과 다르면 조회 전에 409 `AUTH_MEMBER_CHANGED`를 반환한다.
 조회에는 세션 회원 번호만 사용한다. 헤더를 보낸 요청이 성공하면 해당 번호를 `X-Verified-Member-Id`에 담고
 `Cache-Control: no-store`를 설정한다. 응답 본문은 동일하다.
+
+배우 프로필 PATCH에는 편집을 시작한 회원 번호가 필수다. 지원서 제출 후 선택 저장도 제출 시점의 회원 번호를 보낸다.
+누락·형식 오류·중복은 400 `INVALID_REQUEST`, 세션과 불일치는 409 `AUTH_MEMBER_CHANGED`로 저장 전에 거부한다.
+배우 PDF 가져오기 현황 GET은 회원 번호를 보낸 경우 같은 규칙으로 조회 전에 검증한다.
 
 ## 공연 — 10개
 
@@ -1021,7 +1025,7 @@ PASS 변경 또는 연락처 previous 불일치는 409 TIMETABLE_ASSIGNMENT_CONF
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/applicants/me/profile` | Applicant | [회원 확인 헤더](#프로필-조회-회원-확인) 선택 | `200 ApplicantProfileResult` |
-| PATCH | `/api/v1/applicants/me/profile` | Applicant | `UpdateApplicantProfileRequest` | `200 ApplicantProfileResult` |
+| PATCH | `/api/v1/applicants/me/profile` | Applicant | `UpdateApplicantProfileRequest`, 필수 헤더 `X-Expected-Member-Id` | `200 ApplicantProfileResult` |
 | POST | `/api/v1/actor-photos/upload-requests` | Applicant | `ActorPhotoUploadRequest` | `201 FileUploadResult` |
 | PATCH | `/api/v1/actor-photos/{fileId}/completion` | Applicant | 없음 | `204` |
 | GET | `/api/v1/applicants/me/photo-library/photos` | Applicant | 없음 | `200 PhotoLibraryResult` |
@@ -1300,7 +1304,7 @@ Slack 실패 알림의 같은 실패 세대를 사용한다. 타인·없는 작�
 409 UNAVAILABLE은 완료·삭제·이전 실패 세대·유효하지 않은 원본, 409 DISABLED는 AI 비활성 상태다.
 이미지를 다시 추출하거나 수동 심사 정보를 변경하지 않는다. 배우 가져오기 작업은 이 API로 재분석할 수 없다.
 
-## PDF로 프로필 채우기(배우용) — 6개
+## PDF로 프로필 채우기(배우용) — 7개
 
 
 `YESULIN_PDF_EXTRACTION_ENABLED=true`일 때만 등록한다. 모두 Applicant 세션이 필요하고 쓰기는 기존 CSRF 규칙을 따른다.
@@ -1310,8 +1314,9 @@ Slack 실패 알림의 같은 실패 세대를 사용한다. 타인·없는 작�
 
 | Method | URL | Request | Response |
 | --- | --- | --- | --- |
-| GET | `/api/v1/applicants/me/profile-imports` | 없음 | `200 {usedToday, current}` |
+| GET | `/api/v1/applicants/me/profile-imports` | 선택 헤더 `X-Expected-Member-Id` | `200 {usedToday, current}` |
 | POST | `/api/v1/applicants/me/profile-imports/uploads` | `{originalFilename,size}` | `201 {jobId,upload:{url,method,expiresAt,headers}}` |
+| POST | `/api/v1/applicants/me/profile-imports/from-profile-review` | `{eventId}`, 헤더 `X-Expected-Member-Id` | `201 ProfileImportResult` |
 | POST | `/api/v1/applicants/me/profile-imports/{jobId}/completion` | 없음 | `200 ProfileImportResult` |
 | GET | `/api/v1/applicants/me/profile-imports/{jobId}` | 없음 | `200 ProfileImportResult` |
 | POST | `/api/v1/applicants/me/profile-imports/{jobId}/photos` | `{fileKey}` | `201 PhotoLibraryItemResult` |
@@ -1323,8 +1328,15 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
            careers[{title, part, genre, period, venue, company, evidence}], photos[{fileKey, url}]
 ```
 
-- `current`는 아직 지우지 않은 가장 최근 가져오기이고 없으면 null이다. `usedToday`는 오늘(한국 날짜) 제안 값이 나온
-  가져오기를 했는지다.
+- `from-profile-review`는 신청을 확인한 배우의 회원 번호와 양수 행사 번호가 필요하다. 세션과 회원 번호가 다르면
+  `409 EVENT_MEMBER_CHANGED`, 본인의 확정된 점검 PDF가 없으면 `404 EVENT_REGISTRATION_NOT_FOUND`다.
+  서버가 새 작업으로 복사하고 업로드 확인까지 처리한다. 복사 응답 유실 시에도 콜백으로 이미 확인된 작업은 그대로 반환한다.
+  미확정 작업은 예약을 취소하고 `502 PROFILE_IMPORT_COPY_FAILED`로 응답한다. 사본 삭제가 지연돼도 다시 시도할 수 있다.
+  직접 업로드와 진행 중 작업·하루 한도를 공유한다. 지우지 않은 이전 결과도 `409 PROFILE_IMPORT_RESULT_EXISTS`로 보호한다.
+  업로드 기한과 60초 유예가 모두 지난 미확정 예약(`UPLOAD_EXPIRED`)은 지우지 않아도 접수한 PDF를 가져올 수 있다.
+  응답이 유실되면 목록의 `current`에서 확인한다. 프로필 저장과 공개는 별도다.
+- `current`는 완료 후 24시간 이내(미완료 시 생성 후 24시간 이내)의 지우지 않은 가장 최근 작업이고 없으면 null이다.
+  `usedToday`는 오늘(한국 날짜)에 시작한 작업 중 제안 값이 나온 적이 있는지다.
 - status는 PDF 추출 확인과 같다(`UPLOADING`, `UPLOAD_EXPIRED`, `QUEUED`, `DELAYED`, `COMPLETED`, `PARTIAL`, `FAILED`).
   proposals는 결과가 나왔을 때만 있다. 화면은 몇 초 간격으로 상태를 다시 읽으며, 공연사 완료 알림(SSE)은 쓰지 않는다.
 - 제안 값은 Spring AI가 원문에서 옮겨 적고 근거를 검증한 문자열이며 근거 구절을 함께 준다. 날짜·키 단위·장르를 바꾸거나 추정하지 않는다.
@@ -1333,10 +1345,13 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
 - 하루 1회(한국 날짜)다. 실패와 제안 값이 하나도 없는 결과는 세지 않고, 일부만 나온 결과는 1회로 센다. 닫거나 지운 작업도
   센다. 이미 썼으면 업로드 준비가 `409 PROFILE_IMPORT_DAILY_LIMIT`이다. 올리는 중이거나 읽는 중인 작업이 있으면 새 업로드와
   닫기가 `409 PROFILE_IMPORT_IN_PROGRESS`다. 업로드 준비는 회원 행을 잠가 순서대로 처리하므로 첫 업로드가 겹쳐도 작업은 하나만 만든다.
+  직접 업로드나 점검 PDF 가져오기를 새로 예약하면 유예가 끝난 미확정 작업을 함께 취소한다. 취소된 작업의 완료 요청은
+  `404 PROFILE_IMPORT_NOT_FOUND`이며 늦게 도착한 추출 결과는 저장하거나 사용 횟수에 포함하지 않는다.
+  새 예약보다 먼저 확정된 작업에는 기존 진행 중·하루 제한을 적용한다.
 - 사진 추가는 결과의 사진 후보 키만 받는다(아니면 `404 PROFILE_IMPORT_PHOTO_NOT_FOUND`, 결과 전이면
   `409 PROFILE_IMPORT_NOT_FINISHED`). 이미지를 새 비공개 배우 사진 파일로 복사해 사진 보관함 맨 뒤에 넣으며, 보관함 한도는
   기존 `409 PHOTO_LIBRARY_LIMIT_EXCEEDED`다. 넣은 사진은 추출 결과를 지워도 남는다.
-- 닫으면 원본 PDF·추출 본문·이미지를 바로 지우고, 이미 지운 작업을 다시 닫아도 `204`다. 닫지 않아도 결과가 나온 뒤(결과가
+- 결과를 지우면 해당 작업의 PDF·추출 본문·이미지를 바로 지운다. 점검 행사에 접수한 원본은 유지한다. 이미 지운 작업을 다시 닫아도 `204`다. 닫지 않아도 결과가 나온 뒤(결과가
   없으면 올린 뒤) 24시간이 지나면 30분마다 도는 정리 작업이 지운다. `deletesAt`은 정리 대상이 되는 시각이다. 지운 뒤 늦게 온 워커 결과는
   저장하지 않고 워커가 남긴 객체를 다시 지운다.
 

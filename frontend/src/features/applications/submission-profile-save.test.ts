@@ -19,7 +19,11 @@ describe("프로필 저장 요청", () => {
     request.mockResolvedValue(current);
     const submitted: ApplicantInformation = { basicInformation: current.basicInformation, additionalInformation: { ...current.additionalInformation,
       careers: [...current.additionalInformation.careers.slice(0, 9).map(({ year, month, title, roleName }) => ({ year, month, title, roleName })), { year: 2025, month: 3, title: "새 작품", roleName: "조연" }] } };
-    expect(await saveSubmissionInformationToProfile(submitted)).toEqual({ skippedCareerCount: 1 });
+    expect(await saveSubmissionInformationToProfile(submitted, 17)).toEqual({ skippedCareerCount: 1 });
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [, init] of request.mock.calls) {
+      expect(init.headers).toEqual({ "X-Expected-Member-Id": "17" });
+    }
     const body = JSON.parse(request.mock.calls[1]![1].body);
     expect(body.additionalInformation.careers).toEqual(current.additionalInformation.careers);
     expect(body.additionalInformation.careers).toHaveLength(30);
@@ -27,7 +31,7 @@ describe("프로필 저장 요청", () => {
 
   it("비어 있는 지원서 경력 때문에 기존 프로필 경력을 지우지 않는다", async () => {
     request.mockResolvedValue(current);
-    await saveSubmissionInformationToProfile({ basicInformation: current.basicInformation, additionalInformation: { ...current.additionalInformation, careers: [] } });
+    await saveSubmissionInformationToProfile({ basicInformation: current.basicInformation, additionalInformation: { ...current.additionalInformation, careers: [] } }, 17);
     expect(JSON.parse(request.mock.calls[1]![1].body).additionalInformation.careers).toEqual(current.additionalInformation.careers);
   });
 });

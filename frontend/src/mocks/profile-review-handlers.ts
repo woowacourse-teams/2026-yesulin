@@ -5,6 +5,7 @@ import {
 } from "@/features/events/profile-review";
 import { formatPhoneInput } from "@/features/events/registration-draft";
 import { adminProfileReviewHandlers, type ReviewSubmission } from "./admin-profile-review-handlers";
+import { importSubmittedReview } from "./applicants/profile-import-handlers";
 import { mockCurrentSession } from "./auth-handlers";
 import { realMemberLinkEnabled } from "./member-link-codes";
 import { validMemberId } from "./profile-member";
@@ -163,6 +164,17 @@ export function profileReviewHandlers(
         privacyAgreedAt: receipt.createdAt, aiReviewAgreedAt: receipt.createdAt };
       receipts.set(owner, { row, eventId: Number(params.eventId), file: pdf.file });
       return HttpResponse.json(receipt, { status: 201 });
+    }),
+    http.post("/api/v1/applicants/me/profile-imports/from-profile-review", async ({ request }) => {
+      if (realMemberLinkEnabled) return passthrough();
+      const body = await request.json().catch(() => null) as { eventId?: number } | null;
+      const member = currentMember(request);
+      if (typeof member !== "number") return member;
+      if (mockCurrentSession()?.role !== "APPLICANT") return failure(403, "AUTH_FORBIDDEN", "권한이 없습니다.");
+      if (!body?.eventId || body.eventId < 1 || !Number.isSafeInteger(body.eventId)) return malformed();
+      const receipt = receipts.get(body.eventId + "/" + member);
+      if (!receipt?.file) return failure(404, "EVENT_REGISTRATION_NOT_FOUND", "본인이 제출한 점검 PDF를 찾을 수 없습니다.");
+      return importSubmittedReview();
     }),
     http.get(route + "/me", ({ request, params }) => {
       const member = currentMember(request);

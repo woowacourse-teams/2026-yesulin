@@ -53,6 +53,7 @@ class ApplicantProfileControllerTest {
     @Test
     void savesPartiallyFilledBasicInformation() throws Exception {
         mockMvc.perform(patch(PROFILE_PATH)
+                        .header("X-Expected-Member-Id", APPLICANT.memberId())
                         .with(csrf())
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, APPLICANT)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -67,6 +68,7 @@ class ApplicantProfileControllerTest {
     @Test
     void replacesOnlyProvidedSection() throws Exception {
         mockMvc.perform(patch(PROFILE_PATH)
+                        .header("X-Expected-Member-Id", APPLICANT.memberId())
                         .with(csrf())
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, APPLICANT)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -74,6 +76,7 @@ class ApplicantProfileControllerTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(patch(PROFILE_PATH)
+                        .header("X-Expected-Member-Id", APPLICANT.memberId())
                         .with(csrf())
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, APPLICANT)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -90,6 +93,7 @@ class ApplicantProfileControllerTest {
     @Test
     void rejectsRequestWithoutProfileSection() throws Exception {
         mockMvc.perform(patch(PROFILE_PATH)
+                        .header("X-Expected-Member-Id", APPLICANT.memberId())
                         .with(csrf())
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, APPLICANT)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -101,6 +105,7 @@ class ApplicantProfileControllerTest {
     @Test
     void rejectsInvalidProfileInput() throws Exception {
         mockMvc.perform(patch(PROFILE_PATH)
+                        .header("X-Expected-Member-Id", APPLICANT.memberId())
                         .with(csrf())
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, APPLICANT)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -125,6 +130,7 @@ class ApplicantProfileControllerTest {
     void separatesProfilesByAuthenticatedMember() throws Exception {
         MemberPrincipal anotherApplicant = new MemberPrincipal(2L, MemberType.APPLICANT, MemberStatus.ACTIVE);
         mockMvc.perform(patch(PROFILE_PATH)
+                        .header("X-Expected-Member-Id", APPLICANT.memberId())
                         .with(csrf())
                         .sessionAttr(MemberPrincipal.SESSION_ATTRIBUTE, APPLICANT)
                         .contentType(MediaType.APPLICATION_JSON)

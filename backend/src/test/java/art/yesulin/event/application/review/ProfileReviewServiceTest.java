@@ -202,6 +202,33 @@ class ProfileReviewServiceTest {
     }
 
     @Test
+    void onlyTheOwnerCanReuseAnAcceptedPdfEvenAfterClosing() {
+        long event = accepting(2);
+        String key = uploaded(event, 1);
+        rejected(EventErrorCode.REGISTRATION_NOT_FOUND, () -> service.submittedPdf(event, 1));
+        service.register(event, 1, form(key));
+        close(event);
+        rejected(EventErrorCode.REGISTRATION_NOT_FOUND, () -> service.submittedPdf(event, 2));
+        rejected(EventErrorCode.REGISTRATION_NOT_FOUND, () -> service.submittedPdf(accepting(1), 1));
+        assertEquals("private/event-profile-reviews/" + key + ".pdf", service.submittedPdf(event, 1).objectKey());
+        assertEquals(SOURCE.length, service.submittedPdf(event, 1).size());
+        assertSaved(event, key);
+    }
+
+    @Test
+    void unconfirmedOrMismatchedFilesCannotBeCopied() {
+        long event = accepting(1);
+        String key = uploaded(event, 1);
+        service.register(event, 1, form(key));
+        jdbc.update("update profile_review_uploads set member_id = 2 where upload_key = ?", key);
+        rejected(EventErrorCode.REGISTRATION_NOT_FOUND, () -> service.submittedPdf(event, 1));
+        jdbc.update("update profile_review_uploads set member_id = 1, cleanup_at = ? where upload_key = ?",
+                Instant.now(), key);
+        rejected(EventErrorCode.REGISTRATION_NOT_FOUND, () -> service.submittedPdf(event, 1));
+        jdbc.update("update profile_review_uploads set cleanup_at = null where upload_key = ?", key);
+    }
+
+    @Test
     void onlyOwnerCanClaimOnceAndReadReceiptAfterClose() {
         long event = accepting(3);
         long other = accepting(3);

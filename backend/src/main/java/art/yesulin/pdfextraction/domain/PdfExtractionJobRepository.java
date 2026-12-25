@@ -72,17 +72,49 @@ public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJ
             """)
     Optional<PdfExtractionJob> findOwnedForUpdate(String id, long ownerId, PdfExtractionPurpose purpose);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select job from PdfExtractionJob job
+            where job.ownerId = :ownerId
+              and job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.ACTOR_PROFILE
+              and job.status = art.yesulin.pdfextraction.domain.PdfExtractionStatus.UPLOADING
+              and job.uploadedAt is null and job.deletedAt is null
+            """)
+    List<PdfExtractionJob> findUnconfirmedActorImportsForUpdate(long ownerId);
+
     /** 배우 가져오기의 진행 중 작업과 하루 1회 집계에 쓴다. 지운 작업도 하루 1회에는 그대로 센다. */
-    List<PdfExtractionJob> findAllByOwnerIdAndPurposeAndCreatedAtGreaterThanEqual(
-            long ownerId, PdfExtractionPurpose purpose, Instant from
-    );
+    @Query("""
+            select job from PdfExtractionJob job
+            where job.ownerId = :ownerId and job.purpose = :purpose
+              and coalesce(job.finishedAt, job.createdAt) >= :fromTime
+            """)
+    List<PdfExtractionJob> findWithinRetention(long ownerId, PdfExtractionPurpose purpose, Instant fromTime);
+
+    @Query("""
+            select job from PdfExtractionJob job
+            where job.copyCleanupPending = true and job.deletedAt is not null
+              and job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.ACTOR_PROFILE
+              and (job.nextCopyCleanupAt is null or job.nextCopyCleanupAt <= :now)
+            order by job.nextCopyCleanupAt, job.id
+            """)
+    List<PdfExtractionJob> findPendingCopyCleanups(Instant now, Pageable pageable);
+
+    @Transactional
+    @Modifying
+    @Query("""
+            update PdfExtractionJob job
+            set job.nextCopyCleanupAt = :next, job.copyCleanupRecheck = :recheck, job.copyCleanupPending = :pending
+            where job.id = :jobId and job.copyCleanupPending = true and job.deletedAt is not null
+              and job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.ACTOR_PROFILE
+              and (job.nextCopyCleanupAt = :observed or (job.nextCopyCleanupAt is null and :observed is null))
+            """)
+    void updateCopyCleanup(String jobId, Instant observed, Instant next, boolean recheck, boolean pending);
 
     /** 정리 후보는 ID만 읽어 AI → 원본 행 순서로 잠그기 전의 오래된 엔티티를 보관하지 않는다. */
     @Query("""
             select job.id from PdfExtractionJob job
             where job.purpose = :purpose and job.deletedAt is null
-              and ((job.finishedAt is not null and job.finishedAt < :before)
-                or (job.finishedAt is null and job.createdAt < :before))
+              and coalesce(job.finishedAt, job.createdAt) < :before
             order by job.createdAt
             """)
     List<String> findExpiredIds(PdfExtractionPurpose purpose, Instant before, Pageable pageable);

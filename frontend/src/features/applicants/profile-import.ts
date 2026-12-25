@@ -3,6 +3,7 @@ import { putPdf } from "@/features/pdf-extractions/api";
 import type { PreparedPdfUpload } from "@/features/pdf-extractions/types";
 import { PROFILE_CAREER_GENRES, type ProfileCareerGenre } from "./career-genre";
 import { careerIdentity } from "./career-identity";
+import { profileMemberHeaders } from "./profile-contract";
 import { ApplicantRequestError, applicantRequest } from "./request";
 import type { CareerEntry } from "./types";
 
@@ -55,9 +56,11 @@ export const MAX_PROFILE_IMPORT_BYTES = 25 * 1024 * 1024;
 const BASE_PATH = "/v1/applicants/me/profile-imports";
 
 /** PDF 추출이 꺼진 환경은 API가 없어 404다. 그때는 null이고 화면이 버튼을 숨긴다. */
-export async function getProfileImportOverview(): Promise<ProfileImportOverview | null> {
+export async function getProfileImportOverview(expectedMemberId?: number, signal?: AbortSignal): Promise<ProfileImportOverview | null> {
   try {
-    return await applicantRequest<ProfileImportOverview>(BASE_PATH);
+    return await applicantRequest<ProfileImportOverview>(BASE_PATH, {
+      headers: profileMemberHeaders(expectedMemberId), signal, cache: "no-store",
+    });
   } catch (cause) {
     if (cause instanceof ApplicantRequestError && cause.status === 404) return null;
     throw cause;
@@ -73,6 +76,15 @@ export async function startProfileImport(file: File): Promise<ProfileImport> {
   await putPdf(file, prepared.upload);
   const job = await applicantRequest<ProfileImport>(`${BASE_PATH}/${encodeURIComponent(prepared.jobId)}/completion`, { method: "POST" });
   void trackPdfStep({ workflow: "actor_pdf", operation_id: job.jobId, step: "upload", outcome: "success" }, true);
+  return job;
+}
+
+export async function startReviewProfileImport(eventId: number, expectedMemberId: number, signal: AbortSignal) {
+  const job = await applicantRequest<ProfileImport>(`${BASE_PATH}/from-profile-review`, {
+    method: "POST", body: JSON.stringify({ eventId }), signal, cache: "no-store",
+    headers: profileMemberHeaders(expectedMemberId),
+  });
+  if (!job?.jobId || !job.status) throw new Error("프로필 가져오기 결과를 확인하지 못했어요.");
   return job;
 }
 

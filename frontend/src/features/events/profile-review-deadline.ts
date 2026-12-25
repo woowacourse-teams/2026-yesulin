@@ -1,4 +1,4 @@
-const deadlineMs = { lookup: 15_000, contact: 10_000, upload: 180_000, submit: 60_000 };
+const deadlineMs = { lookup: 15_000, contact: 10_000, upload: 180_000, submit: 60_000, profileImport: 60_000 };
 
 function abortReason(signal: AbortSignal) {
   return signal.reason ?? new DOMException("신청 요청 중단", "AbortError");

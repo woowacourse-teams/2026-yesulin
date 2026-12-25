@@ -23,6 +23,7 @@ type CreateApplicationSubmissionInput = {
   readonly privacyConsent: boolean;
   readonly thirdPartyConsent: boolean;
   readonly saveToProfile: boolean;
+  readonly expectedMemberId: number | undefined;
 };
 
 export type ApplicationSubmissionResult = Omit<V1SubmissionReceipt, "submissionId"> & {
@@ -50,7 +51,7 @@ export async function createApplicationSubmission(input: CreateApplicationSubmis
     }, input.photos);
     const result = { ...receipt, submissionId: String(receipt.submissionId) };
     if (!input.saveToProfile) return result;
-    const profileSave = await saveSubmissionInformationToProfile(information).then(
+    const profileSave = await saveSubmissionInformationToProfile(information, input.expectedMemberId).then(
       ({ skippedCareerCount }) => ({ profileSaved: true, profileCareerOverflowCount: skippedCareerCount }),
       () => ({ profileSaved: false }),
     );
@@ -71,7 +72,7 @@ export async function createApplicationSubmission(input: CreateApplicationSubmis
       thirdPartyConsent: input.thirdPartyConsent,
     });
     if (!input.saveToProfile) return receipt;
-    const profileSave = await saveSubmissionInformationToProfile(applicantInformation(input)).then(
+    const profileSave = await saveSubmissionInformationToProfile(applicantInformation(input), input.expectedMemberId).then(
       ({ skippedCareerCount }) => ({ profileSaved: true, profileCareerOverflowCount: skippedCareerCount }),
       () => ({ profileSaved: false }),
     );

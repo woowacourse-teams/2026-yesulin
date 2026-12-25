@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FrontendAuthSession } from "@/components/auth/auth-session";
+import { startReviewProfileImport } from "@/features/applicants/profile-import";
+import { ApplicantRequestError } from "@/features/applicants/request";
 import { AuditionRequestError, request } from "@/features/auditions/api-client";
 import { getMyProfileReviewRegistration, registerForProfileReview, uploadProfileReviewPdf } from "@/features/events/profile-review";
 import type { PublicEvent } from "@/features/events/types";
@@ -11,13 +13,14 @@ import { SafeUploadError } from "@/features/files/safe-upload";
 import { EventRoute } from "./event-detail";
 import { EventRegistrationRoute } from "./event-registration";
 
-const auth = vi.hoisted(() => ({ sessionReady: true, session: null as FrontendAuthSession | null, setSession: vi.fn(), replace: vi.fn() }));
+const auth = vi.hoisted(() => ({ sessionReady: true, session: null as FrontendAuthSession | null, setSession: vi.fn(), replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => auth }));
 vi.mock("@sentry/nextjs", () => ({ captureEvent: vi.fn() }));
 vi.mock("@/components/auth/auth-session", () => ({ useAuthSession: () => auth }));
 vi.mock("./event-screen", () => ({
   EventScreen: ({ children }: { children: React.ReactNode }) => children, EventPhaseBadge: () => null,
 }));
+vi.mock("@/features/applicants/profile-import", () => ({ startReviewProfileImport: vi.fn() }));
 vi.mock("@/features/applicants/profile-mode", () => ({ applicantProfileApiEnabled: true }));
 vi.mock("@/features/auditions/api-client", async (original) => ({
   ...await original<typeof import("@/features/auditions/api-client")>(), request: vi.fn(),
@@ -561,4 +564,74 @@ it("PDF 읽기 지연은 180초 후 잠금을 풀고 파일 교체 후 늦은 �
   await act(async () => stalled.resolve("late"));
   expect(register).toHaveBeenCalledExactlyOnceWith(review, expect.objectContaining({ uploadKey: "key" }), expect.anything());
   expect(container.textContent).toContain("접수 번호 13");
+});
+
+function reviewImportButton() {
+  return [...container.querySelectorAll("button")].find(item => item.textContent?.includes("제출한 PDF로 프로필 채우기"));
+}
+
+it("접수 뒤 배우가 선택할 때만 PDF를 가져오며 중복 클릭해도 한 번만 시작한다", async () => {
+  await ready();
+  await submit();
+  expect(startReviewProfileImport).not.toHaveBeenCalled();
+  const button = reviewImportButton()!;
+  await act(async () => { button.click(); button.click(); });
+  expect(startReviewProfileImport).toHaveBeenCalledExactlyOnceWith(7, 1, expect.any(AbortSignal));
+  expect(auth.push).toHaveBeenCalledWith("/applicants/profile#pdf-import");
+});
+
+it("공연사 접수증에는 프로필 가져오기를 제공하지 않는다", async () => {
+  auth.session = { memberId: 2, credential: "p", role: "PRODUCER", displayName: "극단", producerStatus: "ACTIVE" };
+  lookup.mockResolvedValue(receipt);
+  await open();
+  expect(container.textContent).toContain("접수 번호 13");
+  expect(reviewImportButton()).toBeUndefined();
+});
+
+it.each([
+  [409, "PROFILE_IMPORT_IN_PROGRESS", "PDF로 채우기 현황 보기"],
+  [409, "PROFILE_IMPORT_DAILY_LIMIT", "PDF로 채우기 현황 보기"],
+  [409, "PROFILE_IMPORT_RESULT_EXISTS", "PDF로 채우기 현황 보기"],
+  [409, "EVENT_MEMBER_CHANGED", "계정 다시 확인하기"],
+  [404, "EVENT_REGISTRATION_NOT_FOUND", "내 프로필 작성하기"],
+  [502, "PROFILE_IMPORT_COPY_FAILED", "다시 시도"],
+] as const)("접수 기록 재방문 시 %s %s 오류 뒤에도 신청서를 다시 보내지 않는다", async (status, code, message) => {
+  lookup.mockResolvedValue(receipt);
+  vi.mocked(startReviewProfileImport).mockRejectedValue(new ApplicantRequestError("안내", status, code, {}, ""));
+  await open({ registrationOpen: false, registrationStatus: "CLOSED" });
+  await act(async () => reviewImportButton()!.click());
+  expect(container.textContent).toContain(message);
+  expect(container.textContent).toContain("접수 번호 13");
+  expect(register).not.toHaveBeenCalled();
+  expect(auth.push).not.toHaveBeenCalled();
+});
+
+async function pendingReviewImport() {
+  emulateOlderBrowser();
+  lookup.mockResolvedValue(receipt);
+  vi.mocked(startReviewProfileImport).mockReturnValue(new Promise(() => {}));
+  await open();
+  await act(async () => reviewImportButton()!.click());
+  return vi.mocked(startReviewProfileImport).mock.calls[0]![2];
+}
+
+it("가져오는 중 계정을 바꾸면 요청을 중단하고 이전 계정의 프로필로 이동하지 않는다", async () => {
+  const signal = await pendingReviewImport();
+  auth.session = { role: "APPLICANT", memberId: 3, credential: "member-3", displayName: "다른 배우" };
+  lookup.mockResolvedValue(empty);
+  await open();
+  expect(signal.aborted).toBe(true);
+  expect(auth.push).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("접수 번호 13");
+  await expectNoTimersAfterIdle();
+});
+
+it("가져오기 응답이 없으면 60초 후 접수증에서 다시 시도할 수 있다", async () => {
+  const signal = await pendingReviewImport();
+  await advance(60_000);
+  expect(signal.aborted).toBe(true);
+  expect(reviewImportButton()?.disabled).toBe(false);
+  expect(container.textContent).toContain("접수 번호 13");
+  expect(auth.push).not.toHaveBeenCalled();
+  await expectNoTimersAfterIdle();
 });
