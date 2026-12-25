@@ -49,19 +49,27 @@ describe("배너 방향 전환과 입력 잠금", () => {
   });
 });
 
-describe("이벤트 배너 우선 노출", () => {
-  it("고정 배너 앞에 이벤트 상세로 가는 배너를 서버 순서대로 넣는다", () => {
-    const banners = homeBanners([
-      { eventId: 7, title: "2기 서포터즈", alt: "2기 서포터즈 모집", desktopImageUrl: "https://cdn.test/d.webp", mobileImageUrl: "https://cdn.test/m.webp" },
-      { eventId: 3, title: "여름 이벤트", alt: "여름 이벤트", desktopImageUrl: "https://cdn.test/d2.webp", mobileImageUrl: "https://cdn.test/m2.webp" },
-    ]);
+describe("홈 배너 노출 순서", () => {
+  const events = [
+    { eventId: 7, title: "2기 서포터즈", alt: "2기 서포터즈 모집", desktopImageUrl: "https://cdn.test/d.webp", mobileImageUrl: "https://cdn.test/m.webp" },
+    { eventId: 3, title: "여름 이벤트", alt: "여름 이벤트", desktopImageUrl: "https://cdn.test/d2.webp", mobileImageUrl: "https://cdn.test/m2.webp" },
+  ];
 
+  it("UNSEEN은 이벤트와 기존 고정 배너보다 앞에 한 번만 나온다", () => {
+    const banners = homeBanners(events, true);
+    expect(banners.map((banner) => banner.id)).toEqual(["actlas-unseen", "event-7", "event-3", "audition-alert", "producer-partnership"]);
+    expect(banners[0]).toMatchObject({ href: "https://yesulin.art/posts/482", external: false, remote: false });
+    expect(homeBanners([], true).map((banner) => banner.id)).toEqual(["actlas-unseen", "audition-alert", "producer-partnership"]);
+  });
+
+  it("마감 후에는 이벤트 상세로 가는 배너가 서버 순서대로 먼저 보인다", () => {
+    const banners = homeBanners(events, false);
     expect(banners.map((banner) => banner.id)).toEqual(["event-7", "event-3", "audition-alert", "producer-partnership"]);
     expect(banners[0]).toMatchObject({ href: "/events/7", external: false, remote: true, alt: "2기 서포터즈 모집" });
   });
 
   it("이벤트가 없으면 오디션 알림 다음에 공연 제작팀 모집 배너가 보인다", () => {
-    const banners = homeBanners([]);
+    const banners = homeBanners([], false);
     expect(banners.map((banner) => banner.id)).toEqual(["audition-alert", "producer-partnership"]);
     expect(banners[1]).toMatchObject({
       href: "https://open.kakao.com/o/sKRpDXOi", external: true, remote: false,
