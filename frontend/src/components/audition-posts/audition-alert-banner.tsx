@@ -7,7 +7,7 @@ import { trackAnalyticsEvent } from "@/features/analytics/events";
 import { trackProductEvent } from "@/features/analytics/product-analytics";
 import { getEventBanners } from "@/features/events/api";
 import type { EventBanner } from "@/features/events/types";
-import { bannerSlideReducer, bannerSwipeDirection, homeBanners, INITIAL_BANNER_SLIDE, type HomeBanner } from "@/features/landing/home-banners";
+import { bannerSlideReducer, bannerSwipeDirection, homeBanners, INITIAL_BANNER_SLIDE, isUnseenOpen, UNSEEN_END, type HomeBanner } from "@/features/landing/home-banners";
 import { SiteIcon } from "@/components/ui/site-icon";
 
 const MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -24,13 +24,39 @@ function subscribeVisibility(onChange: () => void) {
   return () => document.removeEventListener("visibilitychange", onChange);
 }
 
-/**
- * 배너별 링크와 기존 공고 알림 집계를 유지하는 방향성 슬라이드. 고정 배너 앞에 노출 중인 이벤트 배너를 넣는다.
- * 서버가 이벤트 배너를 읽지 않았으면(null) 브라우저에서 읽고, 실패하면 고정 배너만 보인다.
- */
-export function AuditionAlertBanner({ initialEventBanners = null }: { readonly initialEventBanners?: readonly EventBanner[] | null }) {
+function subscribeUnseenExpiry(onChange: () => void) {
+  const remaining = UNSEEN_END - Date.now();
+  if (remaining <= 0) return () => {};
+  const timer = window.setTimeout(onChange, remaining);
+  const unsubscribe = subscribeVisibility(onChange);
+  return () => {
+    window.clearTimeout(timer);
+    unsubscribe();
+  };
+}
+
+export function AuditionAlertBanner({ initialEventBanners = null, initialUnseenVisible }: {
+  readonly initialEventBanners?: readonly EventBanner[] | null;
+  readonly initialUnseenVisible: boolean;
+}) {
   const [eventBanners, setEventBanners] = useState<readonly EventBanner[]>(initialEventBanners ?? []);
-  const banners = useMemo(() => homeBanners(eventBanners), [eventBanners]);
+  const open = useSyncExternalStore(subscribeUnseenExpiry, isUnseenOpen, () => initialUnseenVisible);
+  const showUnseen = initialUnseenVisible && open;
+  const banners = useMemo(() => homeBanners(eventBanners, showUnseen), [eventBanners, showUnseen]);
+
+  useEffect(() => {
+    if (initialEventBanners) return;
+    let current = true;
+    getEventBanners()
+      .then((loaded) => { if (current) setEventBanners(loaded); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [initialEventBanners]);
+
+  return <BannerCarousel key={banners[0].id} banners={banners} />;
+}
+
+function BannerCarousel({ banners }: { readonly banners: readonly HomeBanner[] }) {
   const [state, dispatch] = useReducer(bannerSlideReducer, INITIAL_BANNER_SLIDE);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -43,15 +69,6 @@ export function AuditionAlertBanner({ initialEventBanners = null }: { readonly i
   const finish = useCallback(() => dispatch({ type: "finish" }), []);
   const playing = !hovered && !focused && !dragging && !reducedMotion && visible;
   const active = banners[Math.min(state.active, banners.length - 1)];
-
-  useEffect(() => {
-    if (initialEventBanners) return;
-    let current = true;
-    getEventBanners()
-      .then((loaded) => { if (current) setEventBanners(loaded); })
-      .catch(() => {});
-    return () => { current = false; };
-  }, [initialEventBanners]);
 
   useEffect(() => {
     if (!playing || state.previous !== null) return;

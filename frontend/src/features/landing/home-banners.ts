@@ -7,7 +7,6 @@ export type HomeBanner = {
   readonly id: string;
   readonly title: string;
   readonly href: string;
-  /** 외부 주소는 새 창으로 연다. 이벤트 배너는 같은 창에서 이벤트 상세로 간다. */
   readonly external: boolean;
   /** 저장소에서 내려온 이미지는 Next 이미지 최적화를 거치지 않는다. */
   readonly remote: boolean;
@@ -15,6 +14,21 @@ export type HomeBanner = {
   readonly alt: string;
   readonly desktop: BannerImage;
   readonly mobile: BannerImage;
+};
+
+export const UNSEEN_END = Date.parse("2026-12-28T00:00:00+09:00");
+
+export function isUnseenOpen() {
+  return Date.now() < UNSEEN_END;
+}
+
+const UNSEEN_BANNER: HomeBanner = {
+  id: "actlas-unseen", title: "UNSEEN 신인 배우 발굴 프로젝트",
+  href: "https://yesulin.art/posts/482", external: false, remote: false,
+  linkLabel: "UNSEEN 〈그곳에 우리가 살았다〉 전 배역 오디션 공고 보기",
+  alt: "액틀라스 UNSEEN 신인 배우 발굴 프로젝트 · 〈그곳에 우리가 살았다〉 전 배역 모집 · 제작 협력 예술in",
+  desktop: { src: "/images/banners/unseen-desktop.webp", width: 2160, height: 675 },
+  mobile: { src: "/images/banners/unseen-mobile.webp", width: 1440, height: 1080 },
 };
 
 export const AUDITION_ALERT_BANNER: HomeBanner = {
@@ -39,9 +53,10 @@ const PRODUCER_PARTNERSHIP_BANNER: HomeBanner = {
 const EVENT_DESKTOP_SIZE = { width: 2160, height: 675 } as const;
 const EVENT_MOBILE_SIZE = { width: 1440, height: 1080 } as const;
 
-/** 노출 중인 이벤트 배너를 서버가 준 순서대로 고정 배너 앞에 넣는다. */
-export function homeBanners(events: readonly EventBanner[]): readonly HomeBanner[] {
-  return [...events.map(eventHomeBanner), AUDITION_ALERT_BANNER, PRODUCER_PARTNERSHIP_BANNER];
+export function homeBanners(events: readonly EventBanner[], showUnseen: boolean): readonly HomeBanner[] {
+  const banners = [...events.map(eventHomeBanner), AUDITION_ALERT_BANNER, PRODUCER_PARTNERSHIP_BANNER];
+  if (showUnseen) banners.unshift(UNSEEN_BANNER);
+  return banners;
 }
 
 function eventHomeBanner(event: EventBanner): HomeBanner {

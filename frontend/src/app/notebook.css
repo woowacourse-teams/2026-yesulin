@@ -774,7 +774,7 @@
   .notebook-banner-direction svg { filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff); }
   .notebook-banner-direction.is-previous { left:2px; }
   .notebook-banner-direction.is-next { right:2px; }
-  .notebook-banner-pagination { bottom:0; }
+  .notebook-banner-pagination { bottom:0; max-width:calc(100% - 16px); }
   .notebook-section {
     padding-block:29px;
     scroll-margin-top:96px;
@@ -883,7 +883,12 @@
     scroll-behavior:auto!important;
   }
 }
+@media(min-width:641px) and (max-width:960px) {
+  .notebook-banner-pagination { bottom:clamp(-10px, 18% - 44px, 4px); }
+  .notebook-banner-pagination:before { inset-block:12px; }
+}
 @media(max-width:640px) {
+  .notebook-banner-direction { top:min(50%, 57% - 22px); }
   .notebook-banner-viewport {
     aspect-ratio:4 / 3;
   }
