@@ -129,6 +129,7 @@ function ReviewList(props: Props & { readonly summary: AdminProfileReviewSummary
         {downloads.busy !== "archive" && "전체 PDF 내려받기 (ZIP)"}
       </AdminActionButton>
     </div>
+    <p className="text-sm leading-6 text-muted-strong">전체 ZIP에는 선택 동의와 관계없이 모든 신청자의 PDF가 포함돼요. 품질 개선에는 별도로 동의한 신청자의 PDF만 사용해 주세요.</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <FieldInput type="search" aria-label="점검 신청자 검색" className="sm:max-w-sm" value={query}
         placeholder="접수 번호, 이름, 전화번호, 이메일 검색" onChange={(event) => { setQuery(event.target.value); setPage(1); }} />
@@ -157,6 +158,33 @@ function matches(row: AdminProfileReview, query: string) {
     .some((value) => value.toLowerCase().includes(term));
 }
 
+function consentTime(value: string | null) {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return null;
+  return formatDateTime(value);
+}
+
+function ReviewConsents({ row }: { readonly row: AdminProfileReview }) {
+  const transfer = consentTime(row.overseasTransferAgreedAt);
+  const improvement = consentTime(row.improvementAgreedAt);
+  return <details className="min-w-0">
+    <summary className="min-h-11 cursor-pointer rounded-control py-3 font-semibold leading-5">
+      {transfer && <><FiCheckCircle aria-hidden className="mr-1 inline text-pass" />개인정보·AI 점검·국외 이전 동의</>}
+      {!transfer && <span className="text-warn">국외 이전 동의 기록 없음</span>}
+      {improvement && <span className="mt-1 block text-xs text-pass">PDF 인식·점검 품질 개선 동의</span>}
+      {!improvement && <span className="mt-1 block text-xs text-warn">품질 개선용 사용 불가</span>}
+    </summary>
+    <dl className="mt-2 grid gap-1 text-xs leading-5 text-muted-strong">
+      <div><dt>개인정보 수집·이용 동의</dt><dd>{formatDateTime(row.privacyAgreedAt)}</dd></div>
+      <div><dt>AI 프로필 점검 동의</dt><dd>{formatDateTime(row.aiReviewAgreedAt)}</dd></div>
+      <div><dt>개인정보 국외 이전 동의</dt><dd>{transfer ?? "기록 없음"}</dd></div>
+      <div><dt>PDF 인식·점검 품질 개선 동의(선택)</dt><dd>{improvement ?? "기록 없음"}</dd></div>
+      <div><dt>기본 자료 파기 기준</dt><dd>{consentTime(row.retentionExpiresAt) ?? "기록 없음"}</dd></div>
+      {improvement && <div><dt>품질 개선용 PDF 파기 기준</dt><dd>{consentTime(row.improvementExpiresAt) ?? "기록 없음"}</dd></div>}
+      <div><dt>고지 버전</dt><dd className="wrap-anywhere">{row.noticeVersion}</dd></div>
+    </dl>
+  </details>;
+}
+
 function ReviewRow({ row, downloads }: {
   readonly row: AdminProfileReview;
   readonly downloads: ReturnType<typeof useDownloads>;
@@ -169,16 +197,7 @@ function ReviewRow({ row, downloads }: {
     <div className="min-w-0 wrap-anywhere">
       <p className="num">{row.phone}</p><p className="mt-1 text-muted-strong">{row.email}</p>
     </div>
-    <details className="min-w-0">
-      <summary className="min-h-11 cursor-pointer rounded-control py-3 font-semibold leading-5">
-        <FiCheckCircle aria-hidden className="mr-1 inline text-pass" />개인정보·AI 점검 동의
-      </summary>
-      <dl className="mt-2 grid gap-1 text-xs leading-5 text-muted-strong">
-        <div><dt>개인정보 수집·이용 동의</dt><dd>{formatDateTime(row.privacyAgreedAt)}</dd></div>
-        <div><dt>AI 프로필 점검 동의</dt><dd>{formatDateTime(row.aiReviewAgreedAt)}</dd></div>
-        <div><dt>고지 버전</dt><dd className="wrap-anywhere">{row.noticeVersion}</dd></div>
-      </dl>
-    </details>
+    <ReviewConsents row={row} />
     <AdminActionButton className="gap-2" disabled={downloads.busy !== null} onClick={() => void downloads.download(row)}
       aria-label={`접수 ${row.id} PDF 내려받기`}>
       <FiFileText aria-hidden />{downloads.busy === row.id && "받는 중…"}

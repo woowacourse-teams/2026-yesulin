@@ -647,8 +647,8 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 | Method | 하위 경로 | Request | Response |
 | --- | --- | --- | --- |
-| POST | `/pdf-uploads` | `originalFilename`, `contentType`, `size` | 201 · `uploadKey`, `url`, `method`, `headers`, `expiresAt`, `noticeVersion` |
-| POST | 기본 경로 | `uploadKey`, `name`, `phone`, `email`, `noticeVersion`, `privacyAgreed`, `aiReviewAgreed` | 201 · `id`, `createdAt` |
+| POST | `/pdf-uploads` | `originalFilename`, `contentType`, `size`, `noticeVersion`, `noticeEndsOn`, `noticeTransfer`, `privacyAgreed`, `aiReviewAgreed`, `overseasTransferAgreed` | 201 · `uploadKey`, `url`, `method`, `headers`, `expiresAt`, `noticeVersion` |
+| POST | 기본 경로 | `uploadKey`, `name`, `phone`, `email`, `noticeVersion`, `noticeEndsOn`, `noticeTransfer`, `privacyAgreed`, `aiReviewAgreed`, `overseasTransferAgreed`, 선택 `improvementAgreed` | 201 · `id`, `createdAt` |
 | GET | `/me` | 없음 | 200 · 본인의 `id`, `createdAt` 또는 미신청이면 두 값 모두 null |
 
 - 파일 하나의 이름(255자 이내, .pdf), `application/pdf`, 1~26,214,400바이트를 보낸다. 발급된 헤더 그대로
@@ -657,7 +657,12 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
   정리 대기 중인 키도 포함한다. 접수 확정 또는 [임시 파일 정리](storage.md#이벤트-프로필-점검-pdf)가 끝나면 한 자리가 빈다.
   한도에 도달하면 새 키 발급만 429 `EVENT_PDF_UPLOAD_LIMIT`으로 거절한다. 이미 발급받은 유효한 키로는 신청할 수 있다.
 - 이름은 50자 이내, 국내 휴대폰 번호는 하이픈 없이도 입력 가능하며 이메일은 254자 이내다.
-  고지한 버전(`profile-review-v1`)과 개인정보 및 AI 점검 동의 두 값이 모두 true여야 한다.
+  고지 버전은 `profile-review-v2`다. 개인정보 수집·이용, AI 점검, 국외 이전은 각각 JSON 불리언 true여야 한다.
+  PDF 인식·점검 품질 개선은 선택 사항이다. 명시적인 true만 동의로 기록한다. 문자열이나 숫자를 참으로 변환하지 않는다.
+- 업로드 주소 발급과 최종 신청에서 각각 세 동의와 고지 내용을 확인한다. 발급에는 연락처나 품질 개선 선택을 보내지 않는다.
+  신청자가 확인한 공개 상세의 `endsOn`(한국 날짜)과 `profileReviewTransfer`(아래 두 문자열)를 각각 `noticeEndsOn`과
+  `noticeTransfer`로 보낸다. 필수 날짜·객체 누락이나 국가·기간이 공백이면 400 `INVALID_REQUEST`, 접수 가능한 행사에서 고지한 종료일 또는
+  이전 조건이 현재 값과 다르면 409 `EVENT_CHANGED`다. 새 내용을 읽고 다시 신청한다. 이전 버전으로 새 접수를 받지 않는다.
 - 세 요청 모두 신청서 진입 당시 회원 번호를 `X-Expected-Member-Id` 헤더에 한 번 보낸다.
   값은 선행 0 없는 양의 10진 정수(최대 9223372036854775807)다. 누락·중복·형식 오류는 400 `INVALID_REQUEST`다.
   로그인·권한 확인 후 세션 회원과 다르면 발급·접수·본인 조회 전에 409 `EVENT_MEMBER_CHANGED`로 거절한다.
@@ -684,7 +689,11 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | `/archive` | `application/zip` 첨부 파일 `profiles-event-{eventId}.zip`에 같은 이름의 개별 PDF 전체 |
 
 - 각 항목은 `id`, `name`, `phone`, `email`, `createdAt`, `sizeBytes`, `noticeVersion`,
-  `privacyAgreedAt`, `aiReviewAgreedAt`을 담는다. 시각은 UTC ISO 8601이다. 회원 번호와 저장소 키는 내리지 않는다.
+  `privacyAgreedAt`, `aiReviewAgreedAt`, `overseasTransferAgreedAt`, `improvementAgreedAt`과
+  기본 자료·품질 개선용 PDF 각각의 접근 종료 시각 `retentionExpiresAt`, `improvementExpiresAt`을 담는다(UTC ISO 8601).
+  v1의 새 필드, 개선 미동의자의 개선 시각·기한은 null이다. 회원 번호와 저장소 키는 내리지 않는다.
+- [기본 보관 기간](storage.md#이벤트-프로필-점검-pdf)이 지나면 정리 작업 전에도 본인 조회·가져오기·관리자 명단·
+  개별 다운로드·전체 ZIP·평균에서 제외한다. 품질 개선 동의자도 동일하다. 이미 시작된 전송은 소급 취소하지 않는다.
 - 미인증 401, 관리자 외 403, 없는 행사·다른 행사 유형 404 `EVENT_NOT_FOUND`다.
   해당 행사에 없는 접수 번호나 0건 ZIP은 404 `EVENT_REGISTRATION_NOT_FOUND`다.
 - [저장소에서 파일을 확인](storage.md#이벤트-프로필-점검-pdf)할 수 없으면 전송 시작 전에는
@@ -734,7 +743,10 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 점검과 다른 유형 사이의 전환은 공개 중이거나 기존 신청이 있으면 양방향 모두 거절한다.
 점검 유형을 유지하면 공개 이후나 접수가 있는 상태에도 내용·정원·안내를 수정할 수 있다.
 점검 행사는 공개 후에도 `registrationEnabled=false`, `businessCardOpen=false`다. 회원 접수 가능 여부는
-`registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 점검 행사에 대한 일반 신청·명함 사진 준비는
+`registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 공개 상세의 `profileReviewTransfer`는
+점검 행사에 설정한 국외 이전 국가(`countries`)와 수령자의 보유·이용 기간(`retentionPeriod`)이다. 그 외에는 null이다.
+두 값 중 하나라도 비거나 잘못됐거나 종료일이 없거나 9998-12-30을 넘으면 공개 글은 유지하되 모집 중 상태를
+`DISABLED`로 표시하고 신규 발급과 접수를 막는다. 기존 접수 확인은 유지한다. 점검 행사에 대한 일반 신청·명함 사진 준비는
 공개 여부에 관계없이 `404 EVENT_NOT_FOUND`다.
 
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),

@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { profileReviewOpen } from "@/features/events/types";
 
 const flags = vi.hoisted(() => ({ producerLoginEnabled: false, socialLoginEnabled: false, applicantProfileApiEnabled: false }));
 vi.mock("@/config/environment", () => ({ frontendEnvironment: flags }));
@@ -138,10 +139,23 @@ it.each([
 });
 
 const reviewWrite = {
+  endsOn: "2026-11-09",
   title: "점검", body: "본문", registrationType: "PROFILE_REVIEW", registrationEnabled: false,
   registrationConfirmationEnabled: false, registrationCapacity: 4, registrationNotice: "안내", applyLabel: "점검하기",
 };
 const legacyWrite = { title: "이전 요청", body: "본문", registrationEnabled: true, registrationConfirmationEnabled: false };
+
+it("종료일이 없는 점검 글은 공개해도 관리자와 공개 화면 모두 접수 불가다", async () => {
+  await start();
+  const draft = await (await request("/admin/events/profile-review", "POST", { ...reviewWrite, endsOn: null })).json();
+  const publish = await request("/admin/events/" + draft.id + "/status", "PATCH", {
+    status: "PUBLISHED", expectedUpdatedAt: draft.updatedAt,
+  });
+  expect(await publish.json()).toMatchObject({ status: "PUBLISHED", registrationStatus: "DISABLED" });
+  const event = await (await request("/public/events/" + draft.id)).json();
+  expect(event).toMatchObject({ registrationStatus: "DISABLED", registrationOpen: false });
+  expect(profileReviewOpen({ ...event, registrationStatus: "OPEN", registrationOpen: true })).toBe(false);
+});
 
 it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진은 계속 차단한다", async () => {
   await start();
@@ -160,9 +174,15 @@ it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진�
   expect((await request(publicPath)).status).toBe(404);
   const publish = await request(path + "/status", "PATCH", { status: "PUBLISHED", expectedUpdatedAt: edited.updatedAt });
   expect(await publish.json()).toMatchObject({ status: "PUBLISHED", registrationStatus: "OPEN" });
-  expect(await (await request(publicPath)).json()).toMatchObject({
+  const detail = await (await request(publicPath)).json();
+  expect(detail).toMatchObject({
     registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationOpen: true, businessCardOpen: false,
+    profileReviewTransfer: { countries: "미국 (가상 자료 테스트용)", retentionPeriod: "테스트에서는 외부로 전송하지 않습니다." },
   });
+  expect(profileReviewOpen(detail)).toBe(true);
+  for (const profileReviewTransfer of [null, undefined, { countries: "", retentionPeriod: "7일" }, { countries: "미국", retentionPeriod: " " }]) {
+    expect(profileReviewOpen({ ...detail, profileReviewTransfer })).toBe(false);
+  }
   expect((await (await request("/public/events")).json()).events).toContainEqual(
     expect.objectContaining({ id: event.id, registrationStatus: "OPEN" }),
   );

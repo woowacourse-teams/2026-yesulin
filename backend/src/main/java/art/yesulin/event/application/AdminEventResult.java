@@ -48,7 +48,8 @@ public record AdminEventResult(
 ) {
 
     static AdminEventResult from(
-            Event event, UnaryOperator<String> urlOf, LocalDate today, boolean bannerVisible, long registrationCount
+            Event event, UnaryOperator<String> urlOf, LocalDate today, boolean bannerVisible, long registrationCount,
+            EventRegistrationPolicy policy
     ) {
         return new AdminEventResult(
                 event.getId(),
@@ -84,7 +85,7 @@ public record AdminEventResult(
                 event.getRegistrationCapacity(),
                 registrationCount,
                 event.isRegistrationClosed(),
-                event.registrationStatusOn(today, registrationCount),
+                policy.statusOn(event, today, registrationCount),
                 event.getRegistrationBankAccount()
         );
     }

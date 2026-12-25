@@ -3,12 +3,12 @@ import { AuditionRequestError } from "@/features/auditions/api-client";
 import { SafeUploadError } from "@/features/files/safe-upload";
 import {
   getMyProfileReviewRegistration, PROFILE_REVIEW_NOTICE_VERSION, PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE, registerForProfileReview,
-  uploadProfileReviewPdf, type ProfileReviewContext, type ProfileReviewReceipt,
+  uploadProfileReviewPdf, type ProfileReviewContext, type ProfileReviewReceipt, type ProfileReviewRegistration,
 } from "@/features/events/profile-review";
-import { ReviewAccountChanged, type ReviewContact } from "@/features/events/profile-review-contact";
+import { ReviewAccountChanged } from "@/features/events/profile-review-contact";
 import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 
-export type ReviewOutcome = ProfileReviewReceipt | "expired" | "forbidden" | "missing" | "closed" | "changed";
+export type ReviewOutcome = ProfileReviewReceipt | "expired" | "forbidden" | "missing" | "closed" | "changed" | "noticeChanged";
 
 export function reviewBlock(error: unknown) {
   if (error instanceof ReviewAccountChanged) return "changed";
@@ -17,10 +17,11 @@ export function reviewBlock(error: unknown) {
   if (error.status === 403) return "forbidden";
   if (error.status === 404) return "missing";
   if (error.code === "EVENT_MEMBER_CHANGED" || error.code === "AUTH_MEMBER_CHANGED") return "changed";
+  if (error.code === "EVENT_CHANGED") return "noticeChanged";
   if (error.code === "EVENT_REGISTRATION_CLOSED") return "closed";
 }
 
-type Submission = ReviewContact & { file: File; privacyAgreed: boolean; aiReviewAgreed: boolean };
+type Submission = Omit<ProfileReviewRegistration, "uploadKey" | "noticeVersion"> & { file: File };
 type Stage = "idle" | "uploading" | "submitting" | "checking" | "unconfirmed";
 export const submitLabel: Record<Stage, string> = {
   idle: "무료 점검 신청하기", uploading: "PDF 올리는 중…", submitting: "신청 접수 중…",
@@ -88,7 +89,8 @@ export function useProfileReviewSubmission(review: ProfileReviewContext, finish:
     try {
       if (uploaded.current?.file !== file) {
         setStage("uploading");
-        const key = await withReviewDeadline(signal, "upload", (child) => uploadProfileReviewPdf(review, file, child));
+        const key = await withReviewDeadline(signal, "upload", (child) =>
+          uploadProfileReviewPdf(review, file, fields, child));
         if (signal.aborted) return;
         uploaded.current = { file, key };
       }

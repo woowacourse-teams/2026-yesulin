@@ -4,6 +4,15 @@ import { mockCurrentSession } from "./auth-handlers";
 import { realMemberLinkEnabled } from "./member-link-codes";
 
 export type ReviewSubmission = { eventId: number; row: AdminProfileReview; file: Blob };
+
+export function activeReviews(submissions: Map<string, ReviewSubmission>) {
+  const now = Date.now();
+  for (const [key, { row }] of submissions) {
+    if (row.retentionExpiresAt && Date.parse(row.retentionExpiresAt) <= now) submissions.delete(key);
+  }
+  return submissions;
+}
+
 const route = "/api/v1/admin/events/:eventId/profile-review-registrations";
 const headers = { "Cache-Control": "no-store" };
 
@@ -22,7 +31,7 @@ function attachment(data: ArrayBuffer, type: string, filename: string) {
 }
 
 export function adminProfileReviewHandlers(
-  submissions: ReadonlyMap<string, ReviewSubmission>, isReview: (id: number) => boolean,
+  submissions: Map<string, ReviewSubmission>, isReview: (id: number) => boolean,
 ) {
   function entries(id: number) {
     if (realMemberLinkEnabled) return passthrough();
@@ -30,7 +39,7 @@ export function adminProfileReviewHandlers(
     if (!session) return error(401, "AUTH_UNAUTHENTICATED", "로그인이 필요합니다.");
     if (session.role !== "ADMIN") return error(403, "AUTH_FORBIDDEN", "권한이 없습니다.");
     if (!isReview(id)) return error(404, "EVENT_NOT_FOUND", "점검 이벤트를 찾을 수 없습니다.");
-    return [...submissions.values()].filter((submission) => submission.eventId === id);
+    return [...activeReviews(submissions).values()].filter((submission) => submission.eventId === id);
   }
 
   return [

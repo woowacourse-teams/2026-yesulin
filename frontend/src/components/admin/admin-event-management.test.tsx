@@ -11,6 +11,7 @@ import { emptyEventDraft, writeOfEvent } from "@/features/events/draft";
 import { reportError } from "@/features/monitoring/report-error";
 import { AdminEventManagement } from "./admin-event-management";
 import { AdminEvents } from "./admin-events";
+import { formatDateTime } from "./admin-format";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -195,6 +196,12 @@ it("편집 중인 점검 글은 저장 없이 숨길 수 있고 같은 입력으
   expect(changeEventStatus).toHaveBeenCalledWith(6, "HIDDEN", review.updatedAt);
   expect(container.querySelector<HTMLInputElement>("#event-registration-capacity")?.value).toBe("8");
   expect(button("공개하기")).toBeUndefined();
+});
+
+it("접수 조건이 부족한 점검 글은 관리자에게 종료일과 이전 안내 확인을 요청한다", async () => {
+  await openSettings({ ...review, status: "PUBLISHED", registrationStatus: "DISABLED" });
+  expect(container.textContent).toContain("국외 이전 국가·보유 기간");
+  expect(button("모집 마감")).toBeDefined();
 });
 
 it("점검 이벤트를 공개하고 모집만 마감·재개한 뒤 숨기고 재공개할 수 있다", async () => {
@@ -442,8 +449,40 @@ it("삭제 취소와 행사 이동 시 확인 창과 늦은 삭제 응답이 다
 
 const applicant = {
   id: 11, name: "홍길동", email: "actor@example.test", phone: "01012345678", createdAt: event.createdAt,
-  privacyAgreedAt: event.createdAt, aiReviewAgreedAt: event.createdAt, noticeVersion: "profile-review-v1", sizeBytes: 1048576,
+  privacyAgreedAt: event.createdAt, aiReviewAgreedAt: event.createdAt, overseasTransferAgreedAt: "2026-10-28T06:02:00Z",
+  improvementAgreedAt: "2026-10-28T06:03:00Z", noticeVersion: "profile-review-v2", sizeBytes: 1048576,
+  retentionExpiresAt: "2026-12-09T15:00:00Z", improvementExpiresAt: "2027-11-09T15:00:00Z",
 };
+
+it("기존 접수에 국외 이전 동의 시각이 없으면 목록을 펼치기 전에도 기록 없음을 알린다", async () => {
+  const legacy = {
+    ...applicant, noticeVersion: "profile-review-v1", overseasTransferAgreedAt: null, improvementAgreedAt: null,
+    retentionExpiresAt: null, improvementExpiresAt: null,
+  };
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 1 });
+  vi.mocked(fetchAdminProfileReviews).mockResolvedValue({ registrations: [legacy], averageSizeBytes: legacy.sizeBytes });
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  const consent = container.querySelector("details")!;
+  expect(consent.open).toBe(false);
+  expect(consent.querySelector("summary")?.textContent).toContain("국외 이전 동의 기록 없음");
+  expect(consent.querySelector("summary")?.textContent).toContain("품질 개선용 사용 불가");
+  await act(async () => consent.querySelector("summary")!.click());
+  expect(consent.textContent).toContain("개인정보 국외 이전 동의기록 없음");
+  expect(consent.textContent).toContain("기본 자료 파기 기준기록 없음");
+  expect(consent.textContent).not.toContain("품질 개선용 PDF 파기 기준");
+  expect(consent.textContent).toContain(legacy.noticeVersion);
+  expect(container.querySelector('[aria-label="접수 11 PDF 내려받기"]')).not.toBeNull();
+});
+
+it("필수 동의를 모두 했어도 선택 동의가 없으면 품질 개선에 쓸 수 없다고 안내한다", async () => {
+  const requiredOnly = { ...applicant, improvementAgreedAt: null, improvementExpiresAt: null };
+  vi.mocked(fetchAdminEvent).mockResolvedValue({ ...review, registrationCount: 1 });
+  vi.mocked(fetchAdminProfileReviews).mockResolvedValue({ registrations: [requiredOnly], averageSizeBytes: requiredOnly.sizeBytes });
+  await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
+  const summary = container.querySelector("details summary");
+  expect(summary?.textContent).toContain("개인정보·AI 점검·국외 이전 동의");
+  expect(summary?.textContent).toContain("품질 개선용 사용 불가");
+});
 
 it("AbortSignal의 정적 메서드가 없어도 점검 명단과 기존 일반 명단이 함께 열린다", async () => {
   vi.stubGlobal("AbortSignal", class {});
@@ -504,14 +543,21 @@ it("점검 신청은 전용 목록에서 동의 내역과 평균을 확인하고
   await act(async () => root.render(<AdminEventManagement eventId={6} tab="participants" />));
   expect(container.querySelector('[aria-label="참가 신청자"]')).toBeNull();
   expect(container.textContent).toContain("PDF 평균 1.00 MB");
+  expect(container.textContent).toContain("품질 개선에는 별도로 동의한 신청자의 PDF만 사용해 주세요.");
   expect(container.textContent).toContain(applicant.email);
   expect(container.textContent).toContain(applicant.phone);
   expect(container.querySelector("details")?.textContent).toContain(applicant.noticeVersion);
   expect(container.querySelector("details")?.textContent).toContain("AI 프로필 점검 동의");
   const consent = container.querySelector("details")!;
   expect(consent.querySelector("summary")?.classList.contains("min-h-11")).toBe(true);
+  expect(consent.querySelector("summary")?.textContent).toContain("PDF 인식·점검 품질 개선 동의");
   await act(async () => consent.querySelector("summary")!.click());
   expect(consent.open).toBe(true);
+  expect(consent.textContent).toContain("개인정보 국외 이전 동의" + formatDateTime(applicant.overseasTransferAgreedAt));
+  expect(consent.textContent).toContain("PDF 인식·점검 품질 개선 동의(선택)" + formatDateTime(applicant.improvementAgreedAt));
+  expect(consent.textContent).toContain("기본 자료 파기 기준" + formatDateTime(applicant.retentionExpiresAt));
+  expect(consent.textContent).toContain("품질 개선용 PDF 파기 기준" + formatDateTime(applicant.improvementExpiresAt));
+  expect(consent.textContent).not.toContain("기록 없음");
   const download = container.querySelector<HTMLButtonElement>('[aria-label="접수 11 PDF 내려받기"]')!;
   vi.mocked(downloadProfileReviewPdf).mockRejectedValueOnce(new Error());
   await act(async () => download.click());

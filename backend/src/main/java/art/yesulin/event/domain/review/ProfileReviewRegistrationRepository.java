@@ -1,8 +1,12 @@
 package art.yesulin.event.domain.review;
 
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ProfileReviewRegistrationRepository extends JpaRepository<ProfileReviewRegistration, Long> {
@@ -21,11 +25,22 @@ public interface ProfileReviewRegistrationRepository extends JpaRepository<Profi
             select r as registration, u as upload from ProfileReviewRegistration r
             join ProfileReviewUpload u on u.uploadKey = r.uploadKey
             where r.eventId = :eventId and (:registrationId is null or r.id = :registrationId)
+            and (r.retentionExpiresAt is null or r.retentionExpiresAt > :now)
             order by r.id
             """)
-    List<AdminEntry> adminEntries(long eventId, Long registrationId);
+    List<Entry> adminEntries(long eventId, Long registrationId, Instant now);
 
-    interface AdminEntry {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r as registration, u as upload from ProfileReviewRegistration r
+            join ProfileReviewUpload u on u.uploadKey = r.uploadKey
+            where r.retentionExpiresAt <= :now
+            and u.memberId = r.memberId and u.eventId = r.eventId and u.cleanupAt is null
+            order by r.retentionExpiresAt, r.id
+            """)
+    List<Entry> expiredEntries(Instant now, Pageable limit);
+
+    interface Entry {
         ProfileReviewRegistration getRegistration();
 
         ProfileReviewUpload getUpload();

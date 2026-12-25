@@ -30,10 +30,14 @@ public class ProfileReviewUpload {
     private String uploadKey;
 
     private long eventId;
-    private long memberId;
+    private Long memberId;
     private long sizeBytes;
     private Instant expiresAt;
     private Instant cleanupAt;
+    private Long improvementRegistrationId;
+    @Column(length = 32)
+    private String improvementNoticeVersion;
+    private Instant improvementAgreedAt;
 
     public ProfileReviewUpload(long eventId, long memberId, String filename, String contentType, long size) {
         if (!PDF.equals(contentType) || !pdfName(filename) || size < 1 || size > PdfFileMetadata.MAX_BYTES) {
@@ -61,7 +65,7 @@ public class ProfileReviewUpload {
     }
 
     public void requireAvailable(Instant now) {
-        if (cleanupAt == null || !now.isBefore(expiresAt)) {
+        if (memberId == null || cleanupAt == null || !now.isBefore(expiresAt)) {
             throw unavailable();
         }
     }
@@ -69,6 +73,29 @@ public class ProfileReviewUpload {
     void claim(Instant now) {
         requireAvailable(now);
         cleanupAt = null;
+    }
+
+    public boolean claimedBy(ProfileReviewRegistration registration) {
+        return cleanupAt == null && memberId != null && registration.getMemberId() == memberId
+                && registration.getEventId() == eventId && registration.getUploadKey().equals(uploadKey);
+    }
+
+    public void detach(ProfileReviewRegistration registration, Instant now) {
+        if (!claimedBy(registration) || registration.availableAt(now)) {
+            throw unavailable();
+        }
+        memberId = null;
+        cleanupAt = registration.getRetentionExpiresAt();
+        if (registration.getImprovementAgreedAt() != null) {
+            retainForImprovement(registration);
+        }
+    }
+
+    private void retainForImprovement(ProfileReviewRegistration registration) {
+        improvementRegistrationId = registration.getId();
+        improvementNoticeVersion = registration.getNoticeVersion();
+        improvementAgreedAt = registration.getImprovementAgreedAt();
+        cleanupAt = registration.getImprovementExpiresAt();
     }
 
     public static BusinessException unavailable() {

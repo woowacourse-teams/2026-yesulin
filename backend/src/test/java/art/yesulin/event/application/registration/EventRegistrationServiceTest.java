@@ -1586,7 +1586,8 @@ class EventRegistrationServiceTest {
     }
 
     private static EventContent review() {
-        return new EventContent("점검", null, "소개", null, null, null, null, true, null,
+        LocalDate end = LocalDate.now(ZoneId.of("Asia/Seoul")).plusDays(1);
+        return new EventContent("점검", null, "소개", null, end, null, null, true, null,
                 null, null, false, null, 5, null, EventRegistrationType.PROFILE_REVIEW);
     }
 

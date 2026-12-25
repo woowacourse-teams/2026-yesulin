@@ -8,12 +8,13 @@ import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.review.ProfileReviewRegistration;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
-import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository.AdminEntry;
+import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository.Entry;
 import art.yesulin.event.domain.review.ProfileReviewUpload;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
 import art.yesulin.global.exception.BusinessException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class AdminProfileReviewService {
     private final EventRepository events;
     private final ProfileReviewRegistrationRepository registrations;
     private final AdminAuditLogRepository audit;
+    private final Clock clock;
 
     @Transactional(readOnly = true)
     public Summary list(long eventId) {
@@ -57,24 +59,23 @@ public class AdminProfileReviewService {
     }
 
     private List<Document> documents(long eventId, Long registrationId) {
-        List<AdminEntry> entries = entries(eventId, registrationId);
+        List<Entry> entries = entries(eventId, registrationId);
         if (entries.isEmpty()) {
             throw new BusinessException(REGISTRATION_NOT_FOUND, "프로필 점검 신청을 찾을 수 없습니다.");
         }
         return entries.stream().map(entry -> new Document(entry.getRegistration().getId(), entry.getUpload())).toList();
     }
 
-    private List<AdminEntry> entries(long eventId, Long registrationId) {
+    private List<Entry> entries(long eventId, Long registrationId) {
         events.findById(eventId).filter(event -> event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW)
                 .orElseThrow(() -> new BusinessException(NOT_FOUND, "점검 이벤트를 찾을 수 없습니다."));
-        List<AdminEntry> entries = registrations.adminEntries(eventId, registrationId);
+        List<Entry> entries = registrations.adminEntries(eventId, registrationId, clock.instant());
         entries.forEach(entry -> requireClaimed(entry.getRegistration(), entry.getUpload()));
         return entries;
     }
 
     private void requireClaimed(ProfileReviewRegistration registration, ProfileReviewUpload upload) {
-        if (upload.getCleanupAt() != null || upload.getMemberId() != registration.getMemberId()
-                || upload.getEventId() != registration.getEventId()) {
+        if (!upload.claimedBy(registration)) {
             throw new BusinessException(PDF_UNAVAILABLE, "신청한 PDF 정보를 확인할 수 없습니다.");
         }
     }
@@ -84,13 +85,16 @@ public class AdminProfileReviewService {
 
     public record Applicant(
             long id, String name, String phone, String email, Instant createdAt, long sizeBytes,
-            String noticeVersion, Instant privacyAgreedAt, Instant aiReviewAgreedAt
+            String noticeVersion, Instant privacyAgreedAt, Instant aiReviewAgreedAt,
+            Instant overseasTransferAgreedAt, Instant improvementAgreedAt,
+            Instant retentionExpiresAt, Instant improvementExpiresAt
     ) {
-        static Applicant from(AdminEntry entry) {
+        static Applicant from(Entry entry) {
             ProfileReviewRegistration row = entry.getRegistration();
             return new Applicant(row.getId(), row.getName(), row.getPhone(), row.getEmail(), row.getCreatedAt(),
                     entry.getUpload().getSizeBytes(), row.getNoticeVersion(), row.getPrivacyAgreedAt(),
-                    row.getAiReviewAgreedAt());
+                    row.getAiReviewAgreedAt(), row.getOverseasTransferAgreedAt(), row.getImprovementAgreedAt(),
+                    row.getRetentionExpiresAt(), row.getImprovementExpiresAt());
         }
     }
 

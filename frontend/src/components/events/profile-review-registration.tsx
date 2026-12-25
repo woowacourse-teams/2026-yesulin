@@ -14,6 +14,7 @@ import { getMyProfileReviewRegistration, type ProfileReviewReceipt } from "@/fea
 import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 import { eventRoutes, profileReviewOpen, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
 import { ReviewProfileImport } from "./review-profile-import";
+import { WithdrawalContact } from "./profile-review-consents";
 import { ProfileReviewForm } from "./profile-review-form";
 import { reviewBlock, type ReviewOutcome } from "./use-profile-review-submission";
 
@@ -102,7 +103,9 @@ function MemberRegistration({ event, role, expectedMemberId }: MemberProps) {
     action={<SecondaryButton onClick={() => { setState("loading"); setAttempt(attempt + 1); }}>다시 확인하기</SecondaryButton>} />;
   if (typeof state === "object") return <Receipt event={event} receipt={state} role={role} expectedMemberId={expectedMemberId} />;
   if (state === "ready" && profileReviewOpen(event)) {
-    return <ProfileReviewForm event={event} role={role} expectedMemberId={expectedMemberId} finish={setState} />;
+    const { countries, retentionPeriod } = event.profileReviewTransfer;
+    const noticeKey = JSON.stringify([event.id, event.endsOn, countries, retentionPeriod]);
+    return <ProfileReviewForm key={noticeKey} event={event} role={role} expectedMemberId={expectedMemberId} finish={setState} />;
   }
   return <Unavailable event={event} reason={state} />;
 }
@@ -110,6 +113,7 @@ function MemberRegistration({ event, role, expectedMemberId }: MemberProps) {
 function Unavailable({ event, reason }: EventProps & { readonly reason: string }) {
   let title = registrationClosedMessage(event.registrationStatus);
   if (reason === "closed") title = registrationClosedMessage("CLOSED");
+  if (reason === "noticeChanged") title = "행사 안내가 바뀌었어요. 이벤트 글에서 새 안내를 확인한 뒤 다시 신청해 주세요.";
   if (reason === "missing") title = "현재 신청할 수 없는 이벤트예요";
   if (reason === "forbidden") title = "이 계정으로는 신청할 수 없어요";
   return <ContentState headingLevel={1} className="mt-3" title={title} description={event.title}
@@ -122,7 +126,8 @@ function Receipt({ event, receipt, role, expectedMemberId }: MemberProps & { rea
     <p className="mt-5 wrap-anywhere text-sm font-semibold text-brand">{event.title}</p>
     <h1 className="mt-2 text-2xl font-bold">무료 점검 신청이 접수됐어요</h1>
     <p className="mt-3 text-sm text-muted-strong">접수 번호 {receipt.id} · <time dateTime={receipt.createdAt}>{toKoreaLocalInput(receipt.createdAt).replace("T", " ")}</time></p>
-    <p className="mt-5 text-sm leading-6 text-muted-strong">신청서에 적은 연락처로 점검 결과를 안내해 드릴게요.</p>
+    <p className="mt-5 text-sm leading-6 text-muted-strong">운영자가 직접 검토한 리포트를 신청서에 적은 이메일로 보내드릴게요.</p>
+    <WithdrawalContact />
     {role === "APPLICANT" && <ReviewProfileImport eventId={event.id} expectedMemberId={expectedMemberId} />}
     <SecondaryLink href={eventRoutes.detail(event.id)} className="mt-7">이벤트 글로 돌아가기</SecondaryLink>
   </section>;

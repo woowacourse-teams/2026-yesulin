@@ -1,10 +1,12 @@
 package art.yesulin.event.application.review;
 
+import static art.yesulin.event.domain.EventErrorCode.CHANGED;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_CLOSED;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_DUPLICATE;
 
 import art.yesulin.event.application.EventRegistrationCounts;
+import art.yesulin.event.application.EventRegistrationPolicy;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventRegistrationStatus;
 import art.yesulin.event.domain.EventRegistrationType;
@@ -26,6 +28,7 @@ class ProfileReviewAdmission {
     private final EventRepository events;
     private final ProfileReviewRegistrationRepository registrations;
     private final EventRegistrationCounts registrationCounts;
+    private final EventRegistrationPolicy policy;
     private final Clock clock;
 
     Event published(long eventId) {
@@ -34,14 +37,14 @@ class ProfileReviewAdmission {
         return event;
     }
 
-    void check(long eventId, long memberId) {
-        requireOpen(published(eventId), memberId);
+    void check(long eventId, long memberId, LocalDate noticeEndsOn) {
+        requireOpen(published(eventId), memberId, noticeEndsOn);
     }
 
-    void checkForUpdate(long eventId, long memberId) {
+    void checkForUpdate(long eventId, long memberId, LocalDate noticeEndsOn) {
         Event event = events.findByIdForUpdate(eventId).orElseThrow(this::notFound);
         requirePublished(event);
-        requireOpen(event, memberId);
+        requireOpen(event, memberId, noticeEndsOn);
     }
 
     private void requirePublished(Event event) {
@@ -50,13 +53,16 @@ class ProfileReviewAdmission {
         }
     }
 
-    private void requireOpen(Event event, long memberId) {
+    private void requireOpen(Event event, long memberId, LocalDate noticeEndsOn) {
         if (registrations.existsByEventIdAndMemberId(event.getId(), memberId)) {
             throw new BusinessException(REGISTRATION_DUPLICATE, "이미 신청한 이벤트입니다.");
         }
         LocalDate today = LocalDate.now(clock.withZone(KOREA));
-        if (event.registrationStatusOn(today, occupiedSeats(event)) != EventRegistrationStatus.OPEN) {
+        if (policy.statusOn(event, today, occupiedSeats(event)) != EventRegistrationStatus.OPEN) {
             throw new BusinessException(REGISTRATION_CLOSED, "모집이 마감되었습니다.");
+        }
+        if (!noticeEndsOn.equals(event.getEndsOn())) {
+            throw new BusinessException(CHANGED, "행사 종료일이 변경됐어요. 신청서를 새로 열고 보관 기간을 확인해 주세요.");
         }
     }
 

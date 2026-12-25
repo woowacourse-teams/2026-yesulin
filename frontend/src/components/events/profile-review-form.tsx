@@ -8,19 +8,20 @@ import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 import type { PublicEvent } from "@/features/events/types";
 import { RegistrationField, RequiredMark } from "./event-registration-field";
 import { reviewBlock, submitLabel, useProfileReviewSubmission, type ReviewOutcome } from "./use-profile-review-submission";
+import { initialChoices, ProfileReviewConsents, type Choices, type ReviewNotice } from "./profile-review-consents";
 
 type Props = {
-  readonly event: PublicEvent;
+  readonly event: PublicEvent & ReviewNotice;
   readonly expectedMemberId: number;
   readonly role: FrontendAuthSession["role"];
   readonly finish: (result: ReviewOutcome) => void;
 };
-type AgreementKey = "privacy" | "ai";
-type Field = keyof ReviewContact | "file" | AgreementKey;
+type Field = keyof ReviewContact | "file" | keyof Choices;
 type Issues = Partial<Record<Field, string>>;
 const consentErrors = {
   privacy: "개인정보 수집·이용에 동의해 주세요.",
   ai: "AI 프로필 점검에 동의해 주세요.",
+  transfer: "개인정보 국외 이전에 동의해 주세요.",
 };
 
 function useContact(role: Props["role"], expectedMemberId: number, finish: Props["finish"]) {
@@ -122,34 +123,16 @@ function ProfileFile({ file, choose, issue }: {
   </section>;
 }
 
-function Agreement({ id, title, children, issue, checked, update }: {
-  readonly id: AgreementKey;
-  readonly title: string;
-  readonly children: string;
-  readonly issue?: string;
-  readonly checked: boolean;
-  readonly update: (checked: boolean) => void;
-}) {
-  return <label className="flex cursor-pointer gap-3 py-2">
-    <input type="checkbox" checked={checked} required id={"review-" + id} name={id} {...errorAttributes(id, issue)}
-      onChange={(e) => update(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-brand" />
-    <span className="text-sm leading-6">
-      <span className="block font-semibold">{title}<RequiredMark /></span>
-      <span className="mt-0.5 block text-muted-strong">{children}</span>
-      <FieldIssue field={id} message={issue} />
-    </span>
-  </label>;
-}
-
-function validate(contact: ReviewContact, file: File | null, privacy: boolean, ai: boolean): Issues {
+function validate(contact: ReviewContact, file: File | null, choices: Choices): Issues {
   const issues: Issues = {};
   for (const { key } of fields) {
     const message = contactError(key, contact[key]);
     if (message) issues[key] = message;
   }
   if (!file) issues.file = "점검받을 프로필 PDF를 선택해 주세요.";
-  if (!privacy) issues.privacy = consentErrors.privacy;
-  if (!ai) issues.ai = consentErrors.ai;
+  if (!choices.privacy) issues.privacy = consentErrors.privacy;
+  if (!choices.ai) issues.ai = consentErrors.ai;
+  if (!choices.transfer) issues.transfer = consentErrors.transfer;
   return issues;
 }
 
@@ -159,10 +142,9 @@ export function ProfileReviewForm({ event, role, expectedMemberId, finish }: Pro
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();
   const [checked, setChecked] = useState<Partial<ReviewContact>>();
-  const [privacy, setPrivacy] = useState(false);
-  const [ai, setAi] = useState(false);
+  const [choices, setChoices] = useState(initialChoices);
   const issues: Issues = {};
-  if (checked) Object.assign(issues, validate({ ...applicant.prefill, ...checked }, file, privacy, ai));
+  if (checked) Object.assign(issues, validate({ ...applicant.prefill, ...checked }, file, choices));
   if (fileError) issues.file = fileError;
 
   function check(field: keyof ReviewContact) {
@@ -184,13 +166,17 @@ export function ProfileReviewForm({ event, role, expectedMemberId, finish }: Pro
     if (submission.stage === "unconfirmed") return void submission.run();
     const { name, phone, email } = applicant.contact;
     const contact = { name: name.trim(), phone: phone.trim(), email: email.trim() };
-    const first = Object.keys(validate(contact, file, privacy, ai))[0];
+    const first = Object.keys(validate(contact, file, choices))[0];
     setChecked(applicant.edited);
     if (first || !file) {
       document.getElementById("review-" + first)?.focus();
       return;
     }
-    void submission.run({ ...contact, file, privacyAgreed: privacy, aiReviewAgreed: ai });
+    void submission.run({
+      ...contact, file, noticeEndsOn: event.endsOn, noticeTransfer: event.profileReviewTransfer,
+      privacyAgreed: choices.privacy, aiReviewAgreed: choices.ai,
+      overseasTransferAgreed: choices.transfer, improvementAgreed: choices.improvement,
+    });
   }
 
   return <article className="mx-auto mt-3 max-w-[680px] rounded-card border border-border bg-card">
@@ -203,11 +189,8 @@ export function ProfileReviewForm({ event, role, expectedMemberId, finish }: Pro
       <fieldset disabled={submission.stage !== "idle"} className="min-w-0 space-y-6">
         <ContactFields {...applicant} issues={issues} check={check} />
         <ProfileFile file={file} choose={choose} issue={issues.file} />
-        <section className="border-t border-border-soft pt-6">
-          <h2 className="mb-2 text-lg font-bold">신청 동의</h2>
-          <Agreement id="privacy" checked={privacy} issue={issues.privacy} update={setPrivacy} title="개인정보 수집·이용 동의">이름, 휴대폰 번호, 이메일과 프로필 PDF를 신청 확인과 리포트 작성·안내에 사용합니다.</Agreement>
-          <Agreement id="ai" checked={ai} issue={issues.ai} update={setAi} title="AI 프로필 점검 동의">프로필 PDF의 사진과 내용을 AI로 분석해 점검 리포트를 작성합니다.</Agreement>
-        </section>
+        <ProfileReviewConsents notice={event} choices={choices} issues={issues}
+          update={(key, checked) => setChoices((previous) => ({ ...previous, [key]: checked }))} />
       </fieldset>
       {!Object.keys(issues).length && submission.message && <p role="alert" className="mt-4 rounded-control bg-fail-bg p-3 text-sm leading-6 text-fail">{submission.message}</p>}
       <PrimaryButton type="submit" disabled={submission.busy} aria-live="polite" className="mt-6 min-h-12 w-full">{submitLabel[submission.stage]}</PrimaryButton>

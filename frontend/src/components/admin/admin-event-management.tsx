@@ -104,6 +104,7 @@ function ManagedEvent({ eventId, tab }: Props) {
   const settings = tab === "settings" || (review && (tab === "history" || !showParticipants));
   const canEdit = Boolean(event?.registrationType);
   const canDelete = canEdit && !reviewWithRegistrations && !(review && event.status === "PUBLISHED");
+  const noticeMissing = review && event.status === "PUBLISHED" && event.registrationStatus === "DISABLED";
   const canClose = event?.registrationType === "GENERAL" || (review && event.status === "PUBLISHED");
   useEffect(() => {
     if (settings && tab !== "settings") router.replace(adminEventRoutes.settings(eventId));
@@ -181,6 +182,9 @@ function ManagedEvent({ eventId, tab }: Props) {
           </AdminActionButton>}
         </div>
       </header>
+      {noticeMissing && <p role="status" className="mt-3 rounded-control bg-surface p-3 text-sm leading-6">
+        글은 공개됐지만 신청을 받고 있지 않아요. 이벤트 종료일과 서버에 설정한 국외 이전 국가·보유 기간을 확인해 주세요.
+      </p>}
       <nav aria-label="이벤트 관리 메뉴" className="flex flex-wrap gap-x-6 border-b border-border">
         {showParticipants && <Link href={adminEventRoutes.detail(eventId)} {...tabProps(tab === "participants")}>참가자 관리</Link>}
         <Link href={adminEventRoutes.settings(eventId)} {...tabProps(settings)}>이벤트 설정</Link>

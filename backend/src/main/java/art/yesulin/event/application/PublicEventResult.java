@@ -46,13 +46,16 @@ public record PublicEventResult(
         long registrationCount,
         boolean registrationClosed,
         EventRegistrationStatus registrationStatus,
-        EventBankAccount registrationBankAccount
+        EventBankAccount registrationBankAccount,
+        EventRegistrationPolicy.Transfer profileReviewTransfer
 ) {
 
     static PublicEventResult from(
-            Event event, UnaryOperator<String> urlOf, LocalDate today, Instant now, long registrationCount
+            Event event, UnaryOperator<String> urlOf, LocalDate today, Instant now, long registrationCount,
+            EventRegistrationPolicy policy
     ) {
-        boolean registrationOpen = event.registrationStatusOn(today, registrationCount) == EventRegistrationStatus.OPEN;
+        EventRegistrationStatus status = policy.statusOn(event, today, registrationCount);
+        boolean registrationOpen = status == EventRegistrationStatus.OPEN;
         return new PublicEventResult(
                 event.getId(),
                 event.getTitle(),
@@ -77,8 +80,9 @@ public record PublicEventResult(
                 event.getRegistrationCapacity(),
                 registrationCount,
                 event.isRegistrationClosed(),
-                event.registrationStatusOn(today, registrationCount),
-                event.getRegistrationBankAccount()
+                status,
+                event.getRegistrationBankAccount(),
+                policy.transferFor(event)
         );
     }
 }

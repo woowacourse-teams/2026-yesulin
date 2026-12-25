@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProfileReviewCleanup {
 
+    private static final int BATCH_SIZE = 200;
+
+    private final ProfileReviewRetention retention;
     private final ProfileReviewUploadRepository uploads;
     private final ObjectStorage storage;
     private final Clock clock;
@@ -25,17 +28,27 @@ public class ProfileReviewCleanup {
     @Transactional(propagation = Propagation.NEVER)
     public void sweep() {
         Instant now = clock.instant();
-        for (ProfileReviewUpload upload : uploads.expired(now, PageRequest.of(0, 200))) {
+        PageRequest limit = PageRequest.of(0, BATCH_SIZE);
+        expireRegistrations(now, limit);
+        for (ProfileReviewUpload upload : uploads.expired(now, limit)) {
             delete(upload, now);
+        }
+    }
+
+    private void expireRegistrations(Instant now, PageRequest limit) {
+        try {
+            retention.expire(now, limit);
+        } catch (RuntimeException exception) {
+            log.warn("보관 기간이 끝난 점검 신청 정리 재시도 예정 ({})", exception.getClass().getSimpleName());
         }
     }
 
     private void delete(ProfileReviewUpload upload, Instant now) {
         String key = upload.getUploadKey();
-        if (uploads.reserveCleanup(key, now, now.plus(Duration.ofHours(1))) == 0) {
-            return;
-        }
         try {
+            if (uploads.reserveCleanup(key, now, now.plus(Duration.ofHours(1))) == 0) {
+                return;
+            }
             storage.delete(upload.objectKey());
             uploads.deleteById(key);
         } catch (RuntimeException exception) {

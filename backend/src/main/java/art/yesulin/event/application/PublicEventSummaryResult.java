@@ -19,7 +19,8 @@ public record PublicEventSummaryResult(
 ) {
 
     static PublicEventSummaryResult from(
-            Event event, UnaryOperator<String> urlOf, LocalDate today, long registrationCount
+            Event event, UnaryOperator<String> urlOf, LocalDate today, long registrationCount,
+            EventRegistrationPolicy policy
     ) {
         return new PublicEventSummaryResult(
                 event.getId(),
@@ -29,7 +30,7 @@ public record PublicEventSummaryResult(
                 event.getEndsOn(),
                 event.phaseOn(today),
                 urlOf.apply(event.getCoverImageKey()),
-                event.registrationStatusOn(today, registrationCount)
+                policy.statusOn(event, today, registrationCount)
         );
     }
 }

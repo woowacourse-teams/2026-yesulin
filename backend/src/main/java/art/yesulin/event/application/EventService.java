@@ -57,6 +57,7 @@ public class EventService {
     private final EventImageStorage imageStorage;
     private final EventRegistrationService registrations;
     private final EventRegistrationCounts registrationCounts;
+    private final EventRegistrationPolicy policy;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -67,7 +68,7 @@ public class EventService {
         Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> AdminEventResult.from(event, this::urlOf, today, shown.contains(event.getId()),
-                        counts.getOrDefault(event.getId(), 0L)))
+                        counts.getOrDefault(event.getId(), 0L), policy))
                 .toList();
     }
 
@@ -142,7 +143,7 @@ public class EventService {
         Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> PublicEventSummaryResult.from(event, this::urlOf, today,
-                        counts.getOrDefault(event.getId(), 0L)))
+                        counts.getOrDefault(event.getId(), 0L), policy))
                 .toList();
     }
 
@@ -152,7 +153,7 @@ public class EventService {
         return repository.findById(eventId)
                 .filter(Event::isPublished)
                 .map(event -> PublicEventResult.from(
-                        event, this::urlOf, today(), clock.instant(), registrationCounts.forEvent(event)))
+                        event, this::urlOf, today(), clock.instant(), registrationCounts.forEvent(event), policy))
                 .orElseThrow(this::notFound);
     }
 
@@ -189,7 +190,7 @@ public class EventService {
     private AdminEventResult adminResult(Event event) {
         LocalDate today = today();
         return AdminEventResult.from(event, this::urlOf, today, shownBannerIds(today).contains(event.getId()),
-                registrationCounts.forEvent(event));
+                registrationCounts.forEvent(event), policy);
     }
 
     private EventImages resolve(long adminId, EventImages current, EventImageUrls urls) {

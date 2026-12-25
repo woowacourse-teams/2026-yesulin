@@ -782,6 +782,10 @@ export type AdminProfileReview = {
   readonly noticeVersion: string;
   readonly privacyAgreedAt: string;
   readonly aiReviewAgreedAt: string;
+  readonly overseasTransferAgreedAt: string | null;
+  readonly improvementAgreedAt: string | null;
+  readonly retentionExpiresAt: string | null;
+  readonly improvementExpiresAt: string | null;
 };
 
 export type AdminProfileReviewSummary = {

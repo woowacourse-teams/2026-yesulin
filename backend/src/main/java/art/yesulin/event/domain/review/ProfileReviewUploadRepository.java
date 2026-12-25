@@ -22,13 +22,20 @@ public interface ProfileReviewUploadRepository extends JpaRepository<ProfileRevi
             + "and u.eventId = :eventId and u.memberId = :memberId")
     Optional<ProfileReviewUpload> lockOwned(String key, long eventId, long memberId);
 
-    @Query("select u from ProfileReviewUpload u where u.cleanupAt <= :now and u.expiresAt <= :now "
-            + "order by u.cleanupAt, u.uploadKey")
+    @Query("""
+            select u from ProfileReviewUpload u
+            where u.cleanupAt <= :now and u.expiresAt <= :now
+            and not exists (select 1 from ProfileReviewRegistration r where r.uploadKey = u.uploadKey)
+            order by u.cleanupAt, u.uploadKey
+            """)
     List<ProfileReviewUpload> expired(Instant now, Pageable limit);
 
     @Transactional
     @Modifying
-    @Query("update ProfileReviewUpload u set u.cleanupAt = :retryAt "
-            + "where u.uploadKey = :key and u.cleanupAt <= :now and u.expiresAt <= :now")
+    @Query("""
+            update ProfileReviewUpload u set u.cleanupAt = :retryAt
+            where u.uploadKey = :key and u.cleanupAt <= :now and u.expiresAt <= :now
+            and not exists (select 1 from ProfileReviewRegistration r where r.uploadKey = u.uploadKey)
+            """)
     int reserveCleanup(String key, Instant now, Instant retryAt);
 }

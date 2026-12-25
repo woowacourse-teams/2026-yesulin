@@ -35,6 +35,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Import(ObjectStorageTestConfiguration.class)
 class AdminProfileReviewServiceTest {
 
+    private static final LocalDate END = LocalDate.of(2040, 2, 29);
     private static final Instant AT = Instant.parse("2026-12-01T03:00:00Z");
     private static final byte[] FIRST = "%PDF-a".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SECOND = "%PDF-bb".getBytes(StandardCharsets.US_ASCII);
@@ -90,7 +92,43 @@ class AdminProfileReviewServiceTest {
         assertEquals(6.5, summary.averageSizeBytes());
         assertEquals(List.of(first, second), summary.registrations().stream().map(Applicant::id).toList());
         assertEquals(new Applicant(first, "배우", "010-1234-5678", "a@example.test", AT, FIRST.length,
-                ProfileReviewForm.NOTICE_VERSION, AT, AT), summary.registrations().getFirst());
+                ProfileReviewForm.NOTICE_VERSION, AT, AT, AT, AT, Instant.parse("2040-03-30T15:00:00Z"),
+                Instant.parse("2041-02-28T15:00:00Z")), summary.registrations().getFirst());
+    }
+
+    @Test
+    void legacyRegistrationRemainsDownloadableWithoutInferringTransferConsent() {
+        long event = draft();
+        long id = register(event, 25, FIRST);
+        jdbc.update("""
+                update profile_review_registrations
+                set notice_version = 'profile-review-v1', overseas_transfer_agreed_at = null,
+                    improvement_agreed_at = null, retention_expires_at = null, improvement_expires_at = null
+                where id = ?
+                """, id);
+
+        Applicant applicant = service.list(event).registrations().getFirst();
+
+        assertEquals("profile-review-v1", applicant.noticeVersion());
+        assertNull(applicant.overseasTransferAgreedAt());
+        assertNull(applicant.improvementAgreedAt());
+        assertNull(applicant.retentionExpiresAt());
+        assertNull(applicant.improvementExpiresAt());
+        assertArrayEquals(FIRST, downloads.read(service.preparePdf(7, event, id)));
+    }
+
+    @Test
+    void expiredRegistrationsAreImmediatelyExcludedFromAllExportsAndAverages() {
+        long event = draft();
+        long expired = register(event, 31, FIRST);
+        long current = register(event, 32, SECOND);
+        jdbc.update("update profile_review_registrations set retention_expires_at = ? where id = ?", AT, expired);
+
+        Summary result = service.list(event);
+        assertEquals((double) SECOND.length, result.averageSizeBytes());
+        assertEquals(List.of(current), result.registrations().stream().map(Applicant::id).toList());
+        assertEquals(List.of(current), service.prepareArchive(7, event).stream().map(Document::id).toList());
+        rejected(REGISTRATION_NOT_FOUND, () -> service.preparePdf(7, event, expired));
     }
 
     @Test
@@ -166,15 +204,17 @@ class AdminProfileReviewServiceTest {
     }
 
     private long draft() {
-        EventContent content = new EventContent("점검", null, "안내", null, null, null, null, false, null,
+        EventContent content = new EventContent("점검", null, "안내", null, END, null, null, false, null,
                 null, null, false, null, 30, null, EventRegistrationType.PROFILE_REVIEW);
         return events.save(new Event(content, null, null, 1, AT)).getId();
     }
 
     private long register(long event, long member, byte[] file) {
         ProfileReviewUpload upload = upload(event, member, file);
+        ProfileReviewForm.Consent consent = new ProfileReviewForm.Consent(
+                ProfileReviewForm.NOTICE_VERSION, END, true, true, true, "US", "TEST ONLY");
         ProfileReviewForm form = new ProfileReviewForm(upload.getUploadKey(), "배우", "01012345678",
-                "a@example.test", ProfileReviewForm.NOTICE_VERSION, true, true);
+                "a@example.test", consent, true);
         ProfileReviewRegistration registration = new ProfileReviewRegistration(upload, form, AT);
         uploads.save(upload);
         return registrations.save(registration).getId();

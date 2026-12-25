@@ -6,8 +6,9 @@ import type { AdminEvent, AdminEventBusinessCard, AdminEventRegistration, AdminE
 import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/events/types";
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
-import type { ReviewSubmission } from "./admin-profile-review-handlers";
-import { profileReviewHandlers } from "./profile-review-handlers";
+import { activeReviews, type ReviewSubmission } from "./admin-profile-review-handlers";
+import { validProfileReviewEnd } from "@/features/events/korea-time";
+import { mockProfileReviewTransfer, profileReviewHandlers } from "./profile-review-handlers";
 import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
 import {
   invalidCareerMonth, invalidRegistration, registrationInput, sameRegistration, validRegistrationRequest, type RegistrationInput,
@@ -153,7 +154,7 @@ function toSummary(event: AdminEvent): PublicEventSummary {
 const reviews = new Map<string, ReviewSubmission>();
 
 function countOf(eventId: number): number {
-  return generalCount(eventId) + [...reviews.values()].filter((review) => review.eventId === eventId).length;
+  return generalCount(eventId) + [...activeReviews(reviews).values()].filter((review) => review.eventId === eventId).length;
 }
 
 function generalCount(eventId: number): number {
@@ -165,6 +166,7 @@ function registrationStatusOf(event: AdminEvent): EventRegistrationStatus {
   if (event.phase === "ENDED") return "ENDED";
   if (event.registrationClosed) return "CLOSED";
   if (event.registrationCapacity !== null && countOf(event.id) >= event.registrationCapacity) return "FULL";
+  if (event.registrationType === "PROFILE_REVIEW" && !validProfileReviewEnd(event.endsOn)) return "DISABLED";
   return "OPEN";
 }
 
@@ -175,6 +177,7 @@ function acceptsRegistrations(event: AdminEvent): boolean {
 function toPublic(event: AdminEvent): PublicEvent {
   return {
     ...toSummary(event),
+    ...reviewNotice(event),
     body: event.body,
     detailBody: event.detailBody,
     detailImageUrls: event.detailImageUrls,
@@ -193,6 +196,11 @@ function toPublic(event: AdminEvent): PublicEvent {
     businessCardClosesAt: event.businessCardClosesAt,
     businessCardOpen: acceptsBusinessCards(event),
   };
+}
+
+function reviewNotice(event: AdminEvent) {
+  if (event.registrationType !== "PROFILE_REVIEW") return {};
+  return { profileReviewTransfer: mockProfileReviewTransfer };
 }
 
 function acceptsBusinessCards(event: AdminEvent): boolean {

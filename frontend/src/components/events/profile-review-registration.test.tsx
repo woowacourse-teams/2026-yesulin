@@ -32,8 +32,9 @@ vi.mock("@/features/events/profile-review", async (original) => ({
 
 const event: PublicEvent = {
   id: 7, title: "프로필 점검", body: "신청 안내", summary: null, detailBody: null, detailImageUrls: [],
-  startsOn: null, endsOn: null, phase: "ONGOING", coverImageUrl: null, applyUrl: "https://example.test", applyLabel: null,
+  startsOn: null, endsOn: "2028-02-29", phase: "ONGOING", coverImageUrl: null, applyUrl: "https://example.test", applyLabel: null,
   registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationOpen: true, registrationStatus: "OPEN",
+  profileReviewTransfer: { countries: "미국", retentionPeriod: "테스트 안내" },
   registrationCapacity: 2, registrationCount: 0, registrationClosed: false, registrationNotice: "점검 안내",
   registrationConfirmationEnabled: false, registrationConfirmationMessage: null, businessCardOpen: false, businessCardClosesAt: null,
 };
@@ -112,7 +113,7 @@ async function submit() {
 async function ready() {
   await open();
   await choose();
-  await act(async () => { field("privacy").click(); field("ai").click(); });
+  await act(async () => { field("privacy").click(); field("ai").click(); field("transfer").click(); });
 }
 
 it("공개 글은 외부 링크 대신 비회원 로그인과 회원 신청 진입을 구분한다", async () => {
@@ -120,6 +121,8 @@ it("공개 글은 외부 링크 대신 비회원 로그인과 회원 신청 진�
   auth.session = null;
   await act(async () => root.render(<EventRoute eventId="7" initial={event} />));
   expect(container.textContent).toContain("무료 점검 신청하기");
+  expect(container.textContent).toContain("OpenAI");
+  expect(container.textContent).toContain("직접 검토");
   expect(container.querySelector("a")?.getAttribute("href")).toBe(login);
   auth.session = member;
   await act(async () => root.render(<EventRoute eventId="7" initial={event} />));
@@ -132,6 +135,7 @@ it("일반 명함 행사는 비로그인으로 신청서에 진입하고 외부 
   const general = { ...event, registrationType: "GENERAL", registrationEnabled: true, businessCardOpen: true } as const;
   await act(async () => root.render(<EventRoute eventId="7" initial={general} />));
   expect(container.querySelector("a")?.getAttribute("href")).toBe("/events/7/register");
+  expect(container.textContent).not.toContain("OpenAI");
   await act(async () => root.render(<EventRoute key="external" eventId="7" initial={{ ...event, registrationType: "EXTERNAL" }} />));
   expect(container.querySelector("a")?.getAttribute("href")).toBe(event.applyUrl);
   expect(container.querySelector("a")?.target).toBe("_blank");
@@ -212,6 +216,8 @@ it("늦은 회원 정보는 수동 수정과 삭제를 덮지 않고 계정 전�
   expect(field("name").value).toBe("");
   expect(field("email").value).toBe("");
   expect(field("ai").checked).toBe(false);
+  expect(field("transfer").checked).toBe(false);
+  expect(field("improvement").checked).toBe(false);
   expect(container.textContent).not.toContain(file.name);
   expect(container.textContent).toContain("직접 입력");
   expect(container.textContent).toContain("계정이 변경");
@@ -249,6 +255,7 @@ it("처음 로그인한 계정으로 돌아와도 직전 계정의 입력을 지
   auth.session = { memberId: 2, credential: "member-2", role: "APPLICANT", displayName: "다른 회원" };
   await ready();
   await edit("name", "다른 회원");
+  await act(async () => field("improvement").click());
   auth.session = initial;
   await open();
   expect(field("name").value).toBe(person.name);
@@ -264,24 +271,24 @@ it("누락된 항목 오류를 모두 연결하고 입력을 마친 항목만 �
   await open();
   await submit();
   expect(document.activeElement).toBe(field("name"));
-  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(6);
-  for (const key of ["name", "phone", "email", "file", "privacy", "ai"]) {
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(7);
+  for (const key of ["name", "phone", "email", "file", "privacy", "ai", "transfer"]) {
     expect(field(key).getAttribute("aria-invalid")).toBe("true");
     const errorId = field(key).getAttribute("aria-errormessage")!;
     expect(document.getElementById(errorId)?.textContent).toBeTruthy();
   }
   await edit("name", person.name);
   await act(async () => field("name").blur());
-  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(5);
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(6);
   expect(field("name").getAttribute("aria-invalid")).not.toBe("true");
   await act(async () => field("privacy").click());
   await choose();
-  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(3);
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(4);
   expect(field("ai").getAttribute("aria-invalid")).toBe("true");
   expect(upload).not.toHaveBeenCalled();
 });
 
-it("연락처, PDF 한 개와 두 동의를 모두 검증하기 전에는 업로드하지 않는다", async () => {
+it("연락처, PDF 한 개와 필수 동의 세 항목을 모두 검증하기 전에는 업로드하지 않는다", async () => {
   await open();
   await choose(new File(["ppt"], "profile.ppt"));
   expect(container.textContent).toContain("25MB 이하 PDF");
@@ -295,6 +302,10 @@ it("연락처, PDF 한 개와 두 동의를 모두 검증하기 전에는 업로
   await submit();
   expect(document.activeElement).toBe(field("ai"));
   await act(async () => field("ai").click());
+  await submit();
+  expect(document.activeElement).toBe(field("transfer"));
+  expect(upload).not.toHaveBeenCalled();
+  await act(async () => field("transfer").click());
   for (const [key, value] of Object.entries(person)) {
     await edit(key, " ");
     await submit();
@@ -307,6 +318,59 @@ it("연락처, PDF 한 개와 두 동의를 모두 검증하기 전에는 업로
   expect(register).not.toHaveBeenCalled();
 });
 
+it("상세보기를 열어도 동의하지 않으며 연장 보관은 별도 선택으로만 전송한다", async () => {
+  await open();
+  const details = [...container.querySelectorAll("details")];
+  expect(details).toHaveLength(4);
+  for (const panel of details) await act(async () => panel.querySelector("summary")!.click());
+  expect(container.querySelectorAll("input:checked")).toHaveLength(0);
+  expect(container.querySelectorAll('input[type="checkbox"]:required')).toHaveLength(3);
+  expect(field("improvement").required).toBe(false);
+  expect(container.textContent).toContain("2028-03-30까지");
+  expect(container.textContent).toContain("2029-02-28까지");
+  expect(container.textContent).toContain("테스트 안내");
+  expect(container.textContent).toContain("dsar@openai.com");
+  expect(container.textContent).toContain("privacykorea@openai.com");
+  expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
+  await ready();
+  await act(async () => field("improvement").click());
+  await submit();
+  expect(register.mock.calls[0][1].improvementAgreed).toBe(true);
+  expect(container.textContent).toContain("신청서에 적은 이메일");
+  expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
+});
+
+it("종료일 또는 국외 이전 조건이 비면 신규 신청은 막고 접수 내역 조회는 유지한다", async () => {
+  await open({ profileReviewTransfer: null });
+  expect(container.querySelector("form")).toBeNull();
+  expect(lookup).toHaveBeenCalledOnce();
+  await open({ endsOn: null });
+  expect(container.querySelector("form")).toBeNull();
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it("발급 전에 국외 이전 안내가 바뀌면 파일과 기존 동의를 폐기하고 접수를 중단한다", async () => {
+  const cause = new AuditionRequestError("", 409, "", "EVENT_CHANGED");
+  upload.mockRejectedValueOnce(new SafeUploadError({
+    stage: "UPLOAD_REQUEST", flow: "EVENT_PROFILE_PDF", incidentId: "changed", attempt: 1,
+    code: "UPLOAD_REQUEST_FAILED", cause,
+  }));
+  await ready();
+  await submit();
+  expect(container.textContent).toContain("행사 안내가 바뀌었어요");
+  expect(container.querySelector("form")).toBeNull();
+  expect(register).not.toHaveBeenCalled();
+});
+
+it("접수 중 안내가 변경되면 예전 동의로 재제출할 수 없다", async () => {
+  register.mockRejectedValueOnce(new AuditionRequestError("", 409, "", "EVENT_CHANGED"));
+  await ready();
+  await submit();
+  expect(container.textContent).toContain("행사 안내가 바뀌었어요");
+  expect(container.querySelector("form")).toBeNull();
+  expect(register).toHaveBeenCalledOnce();
+});
+
 it("중복 클릭은 한 번만 전송하고 PUT 후 실제 접수가 끝날 때만 완료를 표시한다", async () => {
   const delayed = Promise.withResolvers<typeof receipt>();
   register.mockReturnValueOnce(delayed.promise);
@@ -314,9 +378,14 @@ it("중복 클릭은 한 번만 전송하고 PUT 후 실제 접수가 끝날 때
   await act(async () => { send(); send(); });
   expect(upload).toHaveBeenCalledOnce();
   expect(lookup).toHaveBeenCalledWith(review, expect.anything());
-  expect(upload).toHaveBeenCalledWith(review, file, expect.anything());
+  expect(upload).toHaveBeenCalledWith(review, file, expect.objectContaining({
+    noticeEndsOn: event.endsOn, noticeTransfer: event.profileReviewTransfer,
+    privacyAgreed: true, aiReviewAgreed: true, overseasTransferAgreed: true,
+  }), expect.any(AbortSignal));
   expect(register).toHaveBeenCalledExactlyOnceWith(review, {
-    ...person, uploadKey: "key", privacyAgreed: true, aiReviewAgreed: true, noticeVersion: "profile-review-v1",
+    ...person, uploadKey: "key", privacyAgreed: true, aiReviewAgreed: true, noticeVersion: "profile-review-v2",
+    noticeEndsOn: event.endsOn, noticeTransfer: event.profileReviewTransfer,
+    overseasTransferAgreed: true, improvementAgreed: false,
   }, expect.anything());
   expect(container.textContent).not.toContain("접수됐어요");
   await act(async () => delayed.resolve(receipt));
@@ -363,7 +432,7 @@ it("임시 발급 한도에 도달하면 재시도 안내와 사용자가 입력
   expect(register).not.toHaveBeenCalled();
   expect(lookup).toHaveBeenCalledOnce();
   await submit();
-  expect(upload).toHaveBeenLastCalledWith(review, file, expect.any(AbortSignal));
+  expect(upload).toHaveBeenLastCalledWith(review, file, expect.anything(), expect.any(AbortSignal));
   expect(container.textContent).toContain("접수 번호 13");
 });
 
@@ -446,7 +515,7 @@ it("전송 도중 로그아웃하면 요청을 중단하고 최종 신청을 보
   upload.mockReturnValueOnce(delayed.promise);
   await ready();
   await submit();
-  const signal = upload.mock.calls[0][2]!;
+  const signal = upload.mock.calls[0][3]!;
   auth.session = null;
   await open();
   expect(signal.aborted).toBe(true);
@@ -497,7 +566,7 @@ it("AbortSignal 보조 메서드 없이 조회·자동 입력·PDF 업로드·�
   expect(field("email").value).toBe(person.email);
   await submit();
   const contact = vi.mocked(request).mock.calls[0][1]?.signal;
-  for (const signal of [lookup.mock.calls[0][1], contact, upload.mock.calls[0][2], register.mock.calls[0][2]]) {
+  for (const signal of [lookup.mock.calls[0][1], contact, upload.mock.calls[0][3], register.mock.calls[0][2]]) {
     expect(() => signal!.throwIfAborted()).not.toThrow();
   }
   expect(container.textContent).toContain("접수 번호 13");
@@ -552,7 +621,7 @@ it("PDF 읽기 지연은 180초 후 잠금을 풀고 파일 교체 후 늦은 �
   await advance(179_999);
   expect(field("file").matches(":disabled")).toBe(true);
   await advance(1);
-  expect(upload.mock.calls[0][2]?.aborted).toBe(true);
+  expect(upload.mock.calls[0][3]?.aborted).toBe(true);
   expect(field("file").matches(":disabled")).toBe(false);
   expect(container.textContent).toContain("시간");
   expect(field("name").value).toBe(person.name);

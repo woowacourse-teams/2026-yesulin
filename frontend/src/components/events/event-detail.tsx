@@ -63,6 +63,9 @@ function EventDetail({ event }: { readonly event: PublicEvent }) {
       {event.coverImageUrl ? <EventDetailImage key={event.coverImageUrl} src={event.coverImageUrl} title={event.title} /> : null}
       <div className="event-detail-body px-5 py-6 sm:px-8">
         <p className="whitespace-pre-line wrap-anywhere text-[15px] leading-7 text-muted-strong">{event.body}</p>
+        {review && <p className="mt-4 rounded-control bg-brand-soft p-4 text-sm leading-6">
+          예술in은 OpenAI의 AI로 프로필 문서와 사진 구도를 점검해요. 운영자가 결과를 직접 검토한 뒤 신청한 이메일로 리포트를 보내드려요.
+        </p>}
       </div>
       {hasAction ? (
         <footer className="event-detail-action border-t border-border-soft px-5 py-5 sm:px-8">
