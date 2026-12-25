@@ -32,6 +32,10 @@ ObjectCreated prefix는 `inputs/`, suffix는 `/source.pdf`다. `results/`가 다
 
 ## 멱등·실패
 
+심사 번호가 없는 입력은 항상 현재 객체를 먼저 조회한다. 이벤트에 버전이 있으면 현재 버전과 일치할 때만 처리한다.
+현재 입력이 삭제됐거나 접근할 수 없는 경우 이전 버전으로 다시 읽지 않는다. 심사 번호가 있는 입력은 기존 버전 조회를 유지한다.
+[점검 PDF 사본 정리와 롤백 절차](../../backend/docs/operations/deployment.md#점검-pdf-가져오기-중단과-사본-정리)를 따른다.
+
 동일 원본의 추출 캐시와 이미지 저장을 재사용하고, 동일 callback은 Spring이 한 번만 반영한다.
 과거에 전송한 applicant-info v1/v2 캐시가 있으면 sourceFingerprint를 확인해 같은 payload를 재전송한다.
 이 호환은 모델 재호출이나 이전 모델 문맥 조회를 요구하지 않는다.

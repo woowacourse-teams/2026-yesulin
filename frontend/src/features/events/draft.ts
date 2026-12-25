@@ -1,5 +1,5 @@
 import { fromKoreaLocalInput, toKoreaLocalInput } from "./korea-time";
-import { MAX_EVENT_DETAIL_IMAGES, type EventBankAccount } from "./types";
+import { MAX_EVENT_DETAIL_IMAGES, registrationTypeOf, type EventBankAccount, type EventRegistrationType } from "./types";
 import { eventBankAccountProblem } from "./bank-account";
 import type { AdminEvent, AdminEventWrite } from "@/features/admin/types";
 
@@ -14,7 +14,7 @@ export type EventDraft = {
   readonly endsOn: string;
   readonly applyUrl: string;
   readonly applyLabel: string;
-  readonly registrationEnabled: boolean;
+  readonly registrationType: EventRegistrationType;
   readonly registrationCapacity: string;
   readonly registrationNotice: string;
   readonly registrationConfirmationEnabled: boolean;
@@ -55,7 +55,7 @@ export function emptyEventDraft(): EventDraft {
     endsOn: "",
     applyUrl: "",
     applyLabel: "",
-    registrationEnabled: false,
+    registrationType: "EXTERNAL",
     registrationCapacity: "",
     registrationNotice: "",
     registrationConfirmationEnabled: false,
@@ -85,7 +85,7 @@ export function draftOfEvent(event: AdminEvent): EventDraft {
     endsOn: event.endsOn ?? "",
     applyUrl: event.applyUrl ?? "",
     applyLabel: event.applyLabel ?? "",
-    registrationEnabled: event.registrationEnabled,
+    registrationType: registrationTypeOf(event),
     registrationCapacity: event.registrationCapacity?.toString() ?? "",
     registrationNotice: event.registrationNotice ?? "",
     registrationConfirmationEnabled: event.registrationConfirmationEnabled ?? false,
@@ -106,7 +106,9 @@ export function draftOfEvent(event: AdminEvent): EventDraft {
 
 export function writeOfEvent(draft: EventDraft): AdminEventWrite {
   const order = Number.parseInt(draft.bannerOrder, 10);
-  return {
+  const general = draft.registrationType === "GENERAL";
+  const confirmation = general && draft.registrationConfirmationEnabled;
+  const write: AdminEventWrite = {
     title: draft.title.trim(),
     summary: blankToNull(draft.summary),
     body: draft.body.trim(),
@@ -115,15 +117,15 @@ export function writeOfEvent(draft: EventDraft): AdminEventWrite {
     startsOn: blankToNull(draft.startsOn),
     endsOn: blankToNull(draft.endsOn),
     applyUrl: blankToNull(draft.applyUrl),
+    registrationType: draft.registrationType,
     applyLabel: blankToNull(draft.applyLabel),
-    registrationEnabled: draft.registrationEnabled,
+    registrationEnabled: general,
     registrationCapacity: draft.registrationCapacity.trim() ? Number(draft.registrationCapacity) : null,
-    registrationNotice: draft.registrationEnabled ? blankToNull(draft.registrationNotice) : null,
-    registrationConfirmationEnabled: draft.registrationEnabled && draft.registrationConfirmationEnabled,
-    registrationConfirmationMessage: draft.registrationEnabled && draft.registrationConfirmationEnabled
-      ? blankToNull(draft.registrationConfirmationMessage) : null,
+    registrationNotice: blankToNull(draft.registrationNotice),
+    registrationConfirmationEnabled: confirmation,
+    registrationConfirmationMessage: blankToNull(draft.registrationConfirmationMessage),
     registrationBankAccount: bankAccountOfDraft(draft),
-    businessCardClosesAt: draft.registrationEnabled ? fromKoreaLocalInput(draft.businessCardClosesAt) : null,
+    businessCardClosesAt: fromKoreaLocalInput(draft.businessCardClosesAt),
     coverImageUrl: draft.coverImageUrl,
     banner: {
       enabled: draft.bannerEnabled,
@@ -134,6 +136,23 @@ export function writeOfEvent(draft: EventDraft): AdminEventWrite {
       order: Number.isFinite(order) ? order : 0,
     },
   };
+  return cleanRegistrationWrite(write);
+}
+
+export function cleanRegistrationWrite(write: AdminEventWrite): AdminEventWrite {
+  const registrationType = registrationTypeOf(write);
+  const result = { ...write, registrationType, registrationEnabled: registrationType === "GENERAL" };
+  if (registrationType === "PROFILE_REVIEW") result.applyUrl = null;
+  if (registrationType === "EXTERNAL") result.registrationNotice = null;
+  if (registrationType !== "GENERAL") {
+    result.businessCardClosesAt = null;
+    result.registrationConfirmationEnabled = false;
+  }
+  if (!result.registrationConfirmationEnabled) {
+    result.registrationConfirmationMessage = null;
+    result.registrationBankAccount = null;
+  }
+  return result;
 }
 
 /** 개요와 상세 설명의 최대 글자 수. 백엔드 `Event.MAX_BODY_LENGTH`와 같다. */
@@ -148,16 +167,16 @@ export function eventDraftProblem(draft: EventDraft): string | null {
   if (draft.detailImageUrls.length > MAX_EVENT_DETAIL_IMAGES) return `상세 이미지는 ${MAX_EVENT_DETAIL_IMAGES}장까지 등록할 수 있어요.`;
   if (new Set(draft.detailImageUrls).size !== draft.detailImageUrls.length) return "같은 상세 이미지를 중복 등록할 수 없어요.";
   if (draft.startsOn && draft.endsOn && draft.endsOn < draft.startsOn) return "종료일은 시작일보다 앞설 수 없어요.";
-  if (draft.applyUrl.trim() && !/^https?:\/\/\S+$/i.test(draft.applyUrl.trim())) {
+  if (draft.registrationType !== "PROFILE_REVIEW" && draft.applyUrl.trim() && !/^https?:\/\/\S+$/i.test(draft.applyUrl.trim())) {
     return "신청 링크는 http:// 또는 https://로 시작해야 해요.";
   }
   if (draft.registrationCapacity.trim() && (!/^\d+$/.test(draft.registrationCapacity.trim())
     || !Number.isSafeInteger(Number(draft.registrationCapacity)) || Number(draft.registrationCapacity) < 1
     || Number(draft.registrationCapacity) > 2147483647)) return "모집 정원은 1명 이상의 정수로 입력해 주세요.";
-  if (draft.registrationEnabled && draft.businessCardClosesAt && !fromKoreaLocalInput(draft.businessCardClosesAt)) {
+  if (draft.registrationType === "GENERAL" && draft.businessCardClosesAt && !fromKoreaLocalInput(draft.businessCardClosesAt)) {
     return "명함 제작 마감 시각을 확인해 주세요.";
   }
-  if (draft.registrationEnabled && draft.registrationConfirmationEnabled) {
+  if (draft.registrationType === "GENERAL" && draft.registrationConfirmationEnabled) {
     if (!draft.registrationConfirmationMessage.trim()) return "신청 전 팝업 안내 내용을 입력해 주세요.";
     if (draft.registrationConfirmationMessage.length > 2000) return "신청 전 팝업 안내는 2000자 이내로 입력해 주세요.";
     const bankProblem = eventBankAccountProblem(bankAccountOfDraft(draft));
@@ -172,7 +191,7 @@ export function eventDraftProblem(draft: EventDraft): string | null {
 }
 
 function bankAccountOfDraft(draft: EventDraft): EventBankAccount | null {
-  if (!draft.registrationEnabled || !draft.registrationConfirmationEnabled) return null;
+  if (draft.registrationType !== "GENERAL" || !draft.registrationConfirmationEnabled) return null;
   const account = { bankName: draft.registrationBankName.trim(), accountNumber: draft.registrationAccountNumber.trim(), accountHolder: draft.registrationAccountHolder.trim() };
   return Object.values(account).some(Boolean) ? account : null;
 }

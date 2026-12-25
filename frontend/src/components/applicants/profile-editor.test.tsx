@@ -2,16 +2,22 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { updateApplicantProfile } from "@/features/applicants/api";
+import { ApplicantRequestError } from "@/features/applicants/request";
+import { getApplicantProfile, updateApplicantProfile } from "@/features/applicants/api";
 import { toBackendProfileUpdate, toLegacyProfileUpdate, toProfileInformation } from "@/features/applicants/profile-contract";
 import type { ApplicantProfileResponse } from "@/features/applicants/types";
 import { ProfileEditor } from "./profile-editor";
+import { ApplicantProfileWorkspace } from "./profile-workspace";
 import { trackPdfProfileSaved } from "@/features/analytics/pdf-analytics";
 import { getActorPagePreview, recordActorPagePublishPrompt, type PublishedActorPage } from "@/features/actor-pages/owner-api";
 
 const publication = vi.hoisted(() => ({ refresh: vi.fn(), update: vi.fn(), result: null as unknown }));
 
-vi.mock("@/features/applicants/api", () => ({ updateApplicantProfile: vi.fn() }));
+const account = vi.hoisted(() => ({ memberId: 23 }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
+vi.mock("@/components/auth/auth-session", () => ({ useAuthSession: () => ({ session: account, serverSessionEnabled: true }) }));
+vi.mock("@/components/landing/workspace-page-heading", () => ({ WorkspaceBreadcrumb: () => null, WorkspacePageHeading: () => null }));
+vi.mock("@/features/applicants/api", () => ({ getApplicantProfile: vi.fn(), updateApplicantProfile: vi.fn() }));
 vi.mock("@/features/analytics/pdf-analytics", () => ({ clearPdfApplied: vi.fn(), trackPdfProfileSaved: vi.fn() }));
 vi.mock("@/components/auditions/toast", () => ({ useToast: () => vi.fn() }));
 vi.mock("@/components/actor-pages/actor-page-settings", () => ({
@@ -60,7 +66,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlo
 async function render() {
   function Workspace() {
     const [saved, setSaved] = useState(profile);
-    return <ProfileEditor profile={saved} onSaved={setSaved} />;
+    return <ProfileEditor expectedMemberId={23} profile={saved} onSaved={setSaved} />;
   }
   await act(async () => root.render(<Workspace />));
 }
@@ -283,4 +289,37 @@ it("공개 응답으로 완료 화면을 열고 작성 화면 복귀 시 상위 
   await act(async () => button("나중에 더 채우기 · 작성 화면으로").click());
   expect(completionChanged).toHaveBeenLastCalledWith(false);
   expect(container.querySelector("#profile-section-title")).not.toBeNull();
+});
+
+it("편집을 시작한 회원과 저장 시점의 세션이 다르면 기존 편집값을 비운다", async () => {
+  await render();
+  await type("NAME", "변경한 이름");
+  vi.mocked(updateApplicantProfile).mockRejectedValueOnce(new ApplicantRequestError("회원 변경", 409, "AUTH_MEMBER_CHANGED", {}, ""));
+  await save();
+  expect(updateApplicantProfile).toHaveBeenCalledWith(expect.anything(), profile, 23);
+  expect(input("NAME")).toBeNull();
+  expect(container.textContent).toContain("계정이 변경");
+  expect(trackPdfProfileSaved).not.toHaveBeenCalled();
+  expect(publication.refresh).not.toHaveBeenCalled();
+});
+
+it("배우가 바뀌면 새 편집기에서 다시 조회하고 이전 저장 응답은 무시한다", async () => {
+  const renderAccount = async (memberId: number) => {
+    account.memberId = memberId;
+    await act(async () => root.render(<ApplicantProfileWorkspace />));
+  };
+  vi.mocked(getApplicantProfile).mockResolvedValueOnce(profile).mockResolvedValueOnce({ ...profile, answers: [] });
+  await renderAccount(23);
+  await type("NAME", "이전 배우");
+  let finish!: (value: ApplicantProfileResponse) => void;
+  vi.mocked(updateApplicantProfile).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await act(async () => button("프로필 저장").click());
+  expect(updateApplicantProfile).toHaveBeenCalledWith(expect.anything(), profile, 23);
+  await renderAccount(24);
+  expect(getApplicantProfile).toHaveBeenLastCalledWith(24);
+  expect(input("NAME").value).toBe("");
+  await act(async () => finish(profile));
+  expect(input("NAME").value).toBe("");
+  expect(trackPdfProfileSaved).not.toHaveBeenCalled();
+  expect(publication.refresh).not.toHaveBeenCalled();
 });

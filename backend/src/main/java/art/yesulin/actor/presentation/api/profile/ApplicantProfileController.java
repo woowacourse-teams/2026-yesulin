@@ -8,10 +8,12 @@ import art.yesulin.auth.application.annotation.LoginRequired;
 import art.yesulin.auth.domain.member.MemberType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -25,16 +27,26 @@ public class ApplicantProfileController {
 
     @GetMapping
     public ResponseEntity<ApplicantProfileResult> find(
-            @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal
+            @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal,
+            @RequestHeader(value = "X-Expected-Member-Id", required = false) String expectedMemberId
     ) {
-        return ResponseEntity.ok(profileService.find(principal.memberId()));
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (expectedMemberId != null) {
+            principal.requireExpectedMember(expectedMemberId);
+            response.cacheControl(CacheControl.noStore())
+                    .header("X-Verified-Member-Id", Long.toString(principal.memberId()));
+        }
+        return response.body(profileService.find(principal.memberId()));
     }
 
     @PatchMapping
     public ResponseEntity<ApplicantProfileResult> update(
             @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal,
+            @RequestHeader("X-Expected-Member-Id") String expectedMemberId,
             @Valid @RequestBody UpdateApplicantProfileRequest request
     ) {
-        return ResponseEntity.ok(profileService.update(principal.memberId(), request.toCommand()));
+        principal.requireExpectedMember(expectedMemberId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(profileService.update(principal.memberId(), request.toCommand()));
     }
 }

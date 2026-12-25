@@ -11,7 +11,7 @@ export type ApplicationReturnTarget = {
 };
 
 export function safeAuthReturnTo(value?: string) {
-  if (!value?.startsWith("/") || value.startsWith("//")) return undefined;
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return undefined;
   try {
     const url = new URL(value, RETURN_TO_ORIGIN);
     if (url.origin !== RETURN_TO_ORIGIN || url.hash) return undefined;
@@ -19,6 +19,17 @@ export function safeAuthReturnTo(value?: string) {
   } catch {
     return undefined;
   }
+}
+
+export function eventRegistrationReturnTo(value?: string) {
+  const path = safeAuthReturnTo(value);
+  if (path && /^\/events\/[1-9]\d{0,17}\/register$/.test(path)) return path;
+}
+
+export function eventAuthLink(path: string, returnTo?: string) {
+  const target = eventRegistrationReturnTo(returnTo);
+  if (!target) return path;
+  return `${path}?returnTo=${encodeURIComponent(target)}`;
 }
 
 export function applicationReturnTarget(value?: string): ApplicationReturnTarget | null {

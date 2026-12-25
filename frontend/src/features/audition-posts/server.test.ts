@@ -153,7 +153,7 @@ describe("공고 상세 추천 조회", () => {
   const card = { id: 8, category: "연극", title: "배우 모집", deadline: null, deadlineText: "상시", thumbnailUrl: null };
 
   it("본문이나 공고 목록을 다시 읽지 않고 추천 API를 한 번만 요청한다", async () => {
-    const result = { popular: [card], deadline: [], category: "연극" };
+    const result = { popular: [card], deadline: [], category: "연극", hasMoreDeadlinePosts: false };
     const fetchMock = vi.fn().mockResolvedValue(json(result));
     vi.stubGlobal("fetch", fetchMock);
     await expect(postRecommendationsForServer(7)).resolves.toEqual(result);
@@ -163,12 +163,21 @@ describe("공고 상세 추천 조회", () => {
   });
 
   it.each([
-    { popular: [], deadline: [], category: null },
-    { popular: [card], deadline: [{ ...card, id: 9, deadline: "2026-12-25" }], category: "연극" },
+    { popular: [], deadline: [], category: null, hasMoreDeadlinePosts: false },
+    { popular: [card], deadline: [9, 10, 11].map(id => ({ ...card, id, deadline: "2026-12-25" })),
+      category: "연극", hasMoreDeadlinePosts: true },
   ])("정상 추천과 빈 결과를 서버와 브라우저에서 유지한다 %j", async result => {
     vi.stubGlobal("fetch", vi.fn(async () => json(result)));
     await expect(postRecommendationsForServer(7)).resolves.toEqual(result);
     await expect(getPostRecommendations(7)).resolves.toEqual(result);
+  });
+
+  it.each([undefined, "true"])("더보기 정보가 없거나 잘못돼도 기존 추천은 유지한다 (%s)", async hasMoreDeadlinePosts => {
+    const result = { popular: [card], deadline: [], category: null };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...result, hasMoreDeadlinePosts })));
+    const expected = { ...result, hasMoreDeadlinePosts: false };
+    await expect(postRecommendationsForServer(7)).resolves.toEqual(expected);
+    await expect(getPostRecommendations(7)).resolves.toEqual(expected);
   });
 
   it.each([

@@ -4,6 +4,7 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventPhase;
 import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventStatus;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -27,6 +28,7 @@ public record AdminEventResult(
         String applyUrl,
         String applyLabel,
         boolean registrationEnabled,
+        EventRegistrationType registrationType,
         String registrationNotice,
         Instant businessCardClosesAt,
         String coverImageUrl,
@@ -40,13 +42,15 @@ public record AdminEventResult(
         String registrationConfirmationMessage,
         Integer registrationCapacity,
         long registrationCount,
+        boolean hasRetainedImprovements,
         boolean registrationClosed,
         EventRegistrationStatus registrationStatus,
         EventBankAccount registrationBankAccount
 ) {
 
     static AdminEventResult from(
-            Event event, UnaryOperator<String> urlOf, LocalDate today, boolean bannerVisible, long registrationCount
+            Event event, UnaryOperator<String> urlOf, LocalDate today, boolean bannerVisible, long registrationCount,
+            boolean hasRetainedImprovements, EventRegistrationPolicy policy
     ) {
         return new AdminEventResult(
                 event.getId(),
@@ -60,6 +64,7 @@ public record AdminEventResult(
                 event.getApplyUrl(),
                 event.getApplyLabel(),
                 event.isRegistrationEnabled(),
+                event.getRegistrationType(),
                 event.getRegistrationNotice(),
                 event.getBusinessCardClosesAt(),
                 urlOf.apply(event.getCoverImageKey()),
@@ -80,8 +85,9 @@ public record AdminEventResult(
                 event.getRegistrationConfirmationMessage(),
                 event.getRegistrationCapacity(),
                 registrationCount,
+                hasRetainedImprovements,
                 event.isRegistrationClosed(),
-                event.registrationStatusOn(today, registrationCount),
+                policy.statusOn(event, today, registrationCount),
                 event.getRegistrationBankAccount()
         );
     }

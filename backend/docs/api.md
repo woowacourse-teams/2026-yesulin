@@ -80,7 +80,7 @@ UNKNOWN은 자동 재전송하지 않는다. FAILED 중 code=RETRIED는 후속 �
 `YESULIN_PDF_EXTRACTION_ENABLED=true`일 때만 아래 mapping을 등록한다. `/api/v1/**` 요청은 Active Producer를 요구하며,
 본인 작업이 아니거나 없는 UUID에는 동일하게 `404 PDF_EXTRACTION_NOT_FOUND`를 반환한다. 쓰기는 CSRF가 필요하다.
 이 API는 공연사 심사 작업(`PDF_REVIEW`)만 다룬다. 배우의 PDF로 프로필 채우기 작업은
-[별도 API](#pdf로-프로필-채우기배우용--6개)가 다룬다.
+[별도 API](#pdf로-프로필-채우기배우용--7개)가 다룬다.
 전체 응답은 `Cache-Control: no-store`다. 제목·배역 기반 심사 등록과 선택적 AI 정보 정리(v1/v2 프로필)와 `PATCH /api/v1/pdf-reviews/{id}/role-assignments`는
 [PDF 심사 API](pdf-reviews.md)를 따른다.
 `PATCH /api/v1/pdf-reviews/{reviewId}/entries/{entryId}/title`은 Active Producer가 자기 지원서의 표시 제목만 수정한다. `{title}`과 EntryView 계약은 [PDF 심사 API](pdf-reviews.md)를 따른다.
@@ -237,12 +237,25 @@ GET 링크로 검증할 수 없다. 신규 메일에는 URL이나 `redirectUri`�
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
 | POST | `/api/v1/producers` | 공개 | `SignUpProducerRequest` | `201 ProducerResult`, `Location` |
-| GET | `/api/v1/producers/me` | Producer | 없음 | `200 ProducerProfileResult` |
+| GET | `/api/v1/producers/me` | Producer | [회원 확인 헤더](#프로필-조회-회원-확인) 선택 | `200 ProducerProfileResult` |
 | PATCH | `/api/v1/producers/me` | Producer | `UpdateProducerProfileRequest` | `200 ProducerProfileResult` |
 | GET | `/api/v1/producers/me/navigation-tree` | Active Producer | 없음 | `200 ProducerNavigationResponse` |
 
 가입은 회사명 100자, email 320자, password 8~64자, 비밀번호 일치와 `termsAgreed=true`를 검증한다.
 프로필 PATCH는 전달한 필드만 바꾸며 회사명·담당자명은 빈 값으로 지울 수 없다.
+
+### 프로필 조회 회원 확인
+
+배우 프로필과 공연사 프로필 GET은 `X-Expected-Member-Id`를 생략하면 기존 본인 조회와 동일하다.
+점검 신청서에서 연락처를 채울 때는 신청서 진입 당시 회원 번호를 이 헤더에 한 번 보낸다.
+로그인과 역할 확인 후 값이 선행 0 없는 양의 10진 정수(최대 9223372036854775807)가 아니거나
+헤더가 중복되면 400 `INVALID_REQUEST`, 세션 회원과 다르면 조회 전에 409 `AUTH_MEMBER_CHANGED`를 반환한다.
+조회에는 세션 회원 번호만 사용한다. 헤더를 보낸 요청이 성공하면 해당 번호를 `X-Verified-Member-Id`에 담고
+`Cache-Control: no-store`를 설정한다. 응답 본문은 동일하다.
+
+배우 프로필 PATCH에는 편집을 시작한 회원 번호가 필수다. 지원서 제출 후 선택 저장도 제출 시점의 회원 번호를 보낸다.
+누락·형식 오류·중복은 400 `INVALID_REQUEST`, 세션과 불일치는 409 `AUTH_MEMBER_CHANGED`로 저장 전에 거부한다.
+배우 PDF 가져오기 현황 GET은 회원 번호를 보낸 경우 같은 규칙으로 조회 전에 검증한다.
 
 ## 공연 — 10개
 
@@ -419,9 +432,10 @@ OTR 심사는 기존 심사 화면의 계약을 사용하되 별도 경로와 �
 DB에서 1을 더하고 다시 가져와도 유지한다.
 page·size 범위 오류와 지원하지 않는 category·sort는 `400 INVALID_REQUEST`다.
 
-추천 응답은 `{ popular, deadline, category }`다. 카드는 `id, category, title, deadline, deadlineText, thumbnailUrl`을 반환한다.
+추천 응답은 `{ popular, deadline, category, hasMoreDeadlinePosts }`다. 카드는 `id, category, title, deadline, deadlineText, thumbnailUrl`을 반환한다.
 두 배열은 최대 인기 5개, 마감 임박 3개다. 추천은 공개·모집 중 공고에서 현재 공고를 제외하고, 마감 임박은 날짜가 있는
-후보만 마감일 순서로 반환하며 인기 영역에 들어간 공고를 뺀다. 마감 상세에서 같은 분야의 모집 공고가 추천에 있으면
+후보만 마감일 순서로 반환하며 인기 영역에 들어간 공고를 뺀다. 이 조건을 만족하는 마감 임박 후보가 4개 이상이면
+`hasMoreDeadlinePosts`가 `true`다. 마감 상세에서 같은 분야의 모집 공고가 추천에 있으면
 `category`로 분야를 준다. 그 외에는 `null`이다. 조회수를 증가시키지 않는다.
 
 공개 공고를 해당 탭에서 처음 열고 브라우저에서도 첫 오픈채팅 유입이면 `POST /views?src=kakao` 한 번으로
@@ -625,7 +639,77 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 이미 연결된 공고는 그대로 둔다. 이후 가져오는 공고는 기획사 자동 연결과 함께 묶음 규칙으로 공연사가 없는 공고에 공연사를 연결한다.
 `admin_audit_logs`에 `AUDITION_POST_COMPANY_AUTHOR_LINKED`·`AUDITION_POST_COMPANY_AUTHOR_UNLINKED`로 남긴다.
 
-## 이벤트 — 17개
+## 회원 프로필 점검 신청 — 3개
+
+`/api/v1/events/{eventId}/profile-review-registrations` 아래의 회원 API다. 세션의 `ACTIVE` 회원
+(`APPLICANT` 또는 `PRODUCER`)만 사용한다. 쓰기에는 CSRF 헤더가 필요하다.
+관리자가 공개한 점검 행사에서만 새 접수를 받는다. 공개 글의 상세는 로그인 없이 조회할 수 있다.
+
+| Method | 하위 경로 | Request | Response |
+| --- | --- | --- | --- |
+| POST | `/pdf-uploads` | `originalFilename`, `contentType`, `size`, `noticeVersion`, `noticeEndsOn`, `noticeTransfer`, `privacyAgreed`, `aiReviewAgreed`, `overseasTransferAgreed` | 201 · `uploadKey`, `url`, `method`, `headers`, `expiresAt`, `noticeVersion` |
+| POST | 기본 경로 | `uploadKey`, `name`, `phone`, `email`, `noticeVersion`, `noticeEndsOn`, `noticeTransfer`, `privacyAgreed`, `aiReviewAgreed`, `overseasTransferAgreed`, 선택 `improvementAgreed` | 201 · `id`, `createdAt` |
+| GET | `/me` | 없음 | 200 · 본인의 `id`, `createdAt` 또는 미신청이면 두 값 모두 null |
+
+- 파일 하나의 이름(255자 이내, .pdf), `application/pdf`, 1~26,214,400바이트를 보낸다. 발급된 헤더 그대로
+  기한 안에 비공개 URL에 PUT하고 같은 기한 안에 최종 신청한다. PUT 성공만으로 신청이 끝나지 않는다.
+- 회원당 모든 점검 행사를 합쳐 미확정 업로드 키를 최대 5개까지 보유할 수 있다. 전송 전이거나 서명이 만료된 키와
+  정리 대기 중인 키도 포함한다. 접수 확정 또는 [임시 파일 정리](storage.md#이벤트-프로필-점검-pdf)가 끝나면 한 자리가 빈다.
+  한도에 도달하면 새 키 발급만 429 `EVENT_PDF_UPLOAD_LIMIT`으로 거절한다. 이미 발급받은 유효한 키로는 신청할 수 있다.
+- 이름은 50자 이내, 국내 휴대폰 번호는 하이픈 없이도 입력 가능하며 이메일은 254자 이내다.
+  고지 버전은 `profile-review-v2`다. 개인정보 수집·이용, AI 점검, 국외 이전은 각각 JSON 불리언 true여야 한다.
+  PDF 인식·점검 품질 개선은 선택 사항이다. 명시적인 true만 동의로 기록한다. 문자열이나 숫자를 참으로 변환하지 않는다.
+- 업로드 주소 발급과 최종 신청에서 각각 세 동의와 고지 내용을 확인한다. 발급에는 연락처나 품질 개선 선택을 보내지 않는다.
+  신청자가 확인한 공개 상세의 `endsOn`(한국 날짜)과 `profileReviewTransfer`(아래 두 문자열)를 각각 `noticeEndsOn`과
+  `noticeTransfer`로 보낸다. 필수 날짜·객체 누락이나 국가·기간이 공백이면 400 `INVALID_REQUEST`, 접수 가능한 행사에서 고지한 종료일 또는
+  이전 조건이 현재 값과 다르면 409 `EVENT_CHANGED`다. 새 내용을 읽고 다시 신청한다. 이전 버전으로 새 접수를 받지 않는다.
+- 세 요청 모두 신청서 진입 당시 회원 번호를 `X-Expected-Member-Id` 헤더에 한 번 보낸다.
+  값은 선행 0 없는 양의 10진 정수(최대 9223372036854775807)다. 누락·중복·형식 오류는 400 `INVALID_REQUEST`다.
+  로그인·권한 확인 후 세션 회원과 다르면 발급·접수·본인 조회 전에 409 `EVENT_MEMBER_CHANGED`로 거절한다.
+  헤더는 일치 여부만 검증하며 실제 조회·저장에는 세션 회원 번호를 사용한다. 저장소 PUT에는 보내지 않는다.
+- 신청서 연락처를 자동 입력할 때는 [프로필 조회 회원 확인](#프로필-조회-회원-확인)을 사용한다.
+- 미인증 401, 관리자·비활성 403, 일반 행사·비공개 점검 글 404 `EVENT_NOT_FOUND`다. 접수 이력이 있는
+  본인은 마감·숨김 뒤에도 /me로 확인한다. 다른 사람의 연락처나 파일 주소는 제공하지 않는다.
+- 형식 오류는 400 `INVALID_REQUEST`, 연락처·동의·파일 검증 실패와 타인·타 행사·만료 키는 400
+  `EVENT_INVALID_INPUT`이다. 문서나 첫 페이지 구조를 열 수 없으면 신청 횟수를 차감하지 않으며
+  발급 한도 내에서 새 키로 정상 PDF를 올려 다시 신청할 수 있다. [PDF 확인](storage.md#이벤트-프로필-점검-pdf) 중 저장소 장애·
+  처리량 초과·시간 초과는 502 `EVENT_PDF_UNAVAILABLE`로 기한 내에 같은 키로 재시도할 수 있다.
+  마감·정원 초과는 409 `EVENT_REGISTRATION_CLOSED`, 기존 접수는 409 `EVENT_REGISTRATION_DUPLICATE`다.
+  최종 응답을 받지 못한 경우 본인 접수를 먼저 조회한다.
+
+## 관리자 프로필 점검 신청 — 3개
+
+`/api/v1/admin/events/{eventId}/profile-review-registrations` 아래의 `ADMIN` 전용 GET 요청이다.
+점검 유형의 초안·숨김 글도 조회할 수 있다. 성공 응답은 `Cache-Control: no-store`로 전송한다.
+
+| 경로 | 200 응답 |
+| --- | --- |
+| 기본 경로 | `registrations`(접수 번호 오름차순), `averageSizeBytes`(산술평균, 접수 0건이면 null), `improvements`(분리 보관 중인 개선 동의 배열) |
+| `/{registrationId}/pdf` | `application/pdf` 첨부 파일 `profile-{registrationId}.pdf` |
+| `/archive` | `application/zip` 첨부 파일 `profiles-event-{eventId}.zip`에 같은 이름의 개별 PDF 전체 |
+
+- `registrations`의 각 항목은 `id`, `name`, `phone`, `email`, `createdAt`, `sizeBytes`, `noticeVersion`,
+  `privacyAgreedAt`, `aiReviewAgreedAt`, `overseasTransferAgreedAt`, `improvementAgreedAt`과
+  기본 자료·품질 개선용 PDF 각각의 접근 종료 시각 `retentionExpiresAt`, `improvementExpiresAt`을 담는다(UTC ISO 8601).
+  v1의 추가 시각과 개선 미동의자의 개선 시각·기한은 null이다. 회원 번호와 저장소 키는 내리지 않는다.
+- `agreedTransfer`는 신청 당시 동의한 이전 국가(`countries`)와 수령자의 보유 기간(`retentionPeriod`)이다.
+  국외 이전 동의 시각이나 유효한 두 항목이 없으면 null이다. `transferCurrent`는 고지 버전이 현재와 같고
+  그때 동의한 두 항목이 모두 현재 유효한 운영 설정과 일치할 때만 true다. 기존 기록을 현재 설정으로 채우지 않는다.
+  불일치 시 외부 전송은 보류하며 점검용 파일을 내려받는 관리자 권한과 구분한다.
+- [기본 보관 기간](storage.md#이벤트-프로필-점검-pdf)이 지나면 정리 작업 전에도 본인 조회·가져오기·관리자 명단·
+  개별 다운로드·전체 ZIP·평균에서 제외한다. 품질 개선 동의자도 동일하다. 이미 시작된 전송은 소급 취소하지 않는다.
+- `improvements`는 분리 후 파일 파기까지 해당 행사의 `registrationId` 오름차순으로 제공한다.
+  각 항목에는 접수 번호 외에 `noticeVersion`, `improvementAgreedAt`, `improvementExpiresAt`, `usable`만 있다.
+  고지 버전·동의 시각·기한이 없거나 유효하지 않은 경우, 철회·만료·삭제 재시도 중이거나 정리 예약이 원래 기한과 다르면
+  `usable=false`다. 확인할 행이 없으면 빈 배열이다. 이 정보로 일반 신청자나 파일에 접근할 수 없다.
+- 미인증 401, 관리자 외 403, 없는 행사·다른 행사 유형 404 `EVENT_NOT_FOUND`다.
+  해당 행사에 없는 접수 번호나 0건 ZIP은 404 `EVENT_REGISTRATION_NOT_FOUND`다.
+- [저장소에서 파일을 확인](storage.md#이벤트-프로필-점검-pdf)할 수 없으면 전송 시작 전에는
+  `X-Request-Id`를 유지한 502 `EVENT_PDF_UNAVAILABLE` JSON을 반환한다. ZIP 전송이 시작된 뒤에는
+  이미 보낸 200 상태를 바꿀 수 없어 요청 로그에 같은 오류 코드를 남기고, 오류 본문과 ZIP 종료 레코드는 쓰지 않는다.
+  클라이언트는 종료 레코드가 없는 ZIP을 폐기하고 전체를 다시 요청한다.
+
+## 이벤트 — 19개
 
 운영자가 쓰는 이벤트 글(`Event`)과 메인 상단 이벤트 배너다. 공개 API는 로그인 없이, 운영 API는 `ADMIN`만 호출한다. `eventId`는 숫자 ID다.
 
@@ -636,11 +720,13 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | GET | `/api/v1/public/events/banners` | 공개 | 없음 | `200 EventBannersResponse(banners: EventBannerResult[])` |
 | POST | `/api/v1/admin/event-images/uploads` | Admin | `PrepareEventImageUploadRequest(contentType, size)` | `201 EventImageUploadResult(url, method, headers, expiresAt, imageUrl)` |
 | GET | `/api/v1/admin/events` | Admin | 없음 | `200 AdminEventsResponse(events)` |
-| POST | `/api/v1/admin/events` | Admin | `WriteEventRequest` | `201 AdminEventResult` |
+| POST | `/api/v1/admin/events` | Admin | 일반·외부 `WriteEventRequest` | `201 AdminEventResult` |
+| POST | `/api/v1/admin/events/profile-review` | Admin | 점검 `WriteEventRequest` | `201 AdminEventResult` |
 | GET | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `200 AdminEventResult` |
-| PUT | `/api/v1/admin/events/{eventId}` | Admin | `WriteEventRequest` | `200 AdminEventResult` |
-| PATCH | `/api/v1/admin/events/{eventId}/status` | Admin | `ChangeEventStatusRequest(status: PUBLISHED/HIDDEN)` | `200 AdminEventResult` |
-| DELETE | `/api/v1/admin/events/{eventId}` | Admin | 없음 | `204` |
+| PUT | `/api/v1/admin/events/{eventId}` | Admin | 일반·외부 `WriteEventRequest` | `200 AdminEventResult` |
+| PUT | `/api/v1/admin/events/{eventId}/profile-review` | Admin | 점검 `WriteEventRequest` | `200 AdminEventResult` |
+| PATCH | `/api/v1/admin/events/{eventId}/status` | Admin | `ChangeEventStatusRequest(status: PUBLISHED/HIDDEN, expectedUpdatedAt)` | `200 AdminEventResult` |
+| DELETE | `/api/v1/admin/events/{eventId}` | Admin | 쿼리 `expectedUpdatedAt` | `204` |
 | POST | `/api/v1/public/events/{eventId}/registrations/photo-uploads` | 공개 | `PreparePhotoUploadRequest(contentType, size)` | `201 EventRegistrationPhotoUploadResult(url, method, headers, expiresAt, uploadKey)` |
 | POST | `/api/v1/public/events/{eventId}/registrations` | 공개 | `RegisterRequest` | `201 CreatedResponse(id)` |
 | GET | `/api/v1/admin/events/{eventId}/registrations` | Admin | 없음 | `200 AdminEventRegistrationsResponse(registrations)` |
@@ -649,10 +735,36 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 | PATCH | `/api/v1/admin/events/{eventId}/registration-status` | Admin | `{ closed: boolean }` | `200 AdminEventResult` |
 | PATCH | `/api/v1/admin/events/{eventId}/registrations/{registrationId}/payment-status` | Admin | `{ paymentStatus: PENDING 또는 CONFIRMED }` | `200 AdminEventRegistrationResult` |
 
+`WriteEventRequest`, 운영 목록·상세와 공개 상세는 `registrationType`으로 신청 방식을 구분한다.
+
+| registrationType | registrationEnabled 응답 | 동작 |
+| --- | --- | --- |
+| `EXTERNAL` | false | 외부 링크를 열고, 주소를 비우면 신청 버튼을 숨긴다. |
+| `GENERAL` | true | 기존 비회원 참가 신청서와 선택형 무료 명함을 사용한다. |
+| `PROFILE_REVIEW` | false | 공개 후 회원 전용 경로로 접수한다. 정원·안내는 유지하고 외부 주소·명함 마감·확인 팝업·계좌는 지운다. |
+
+요청의 명시적 유형이 `registrationEnabled`보다 우선한다. 유형이 없는 기존 요청은 이 값이 true면 `GENERAL`, false면 `EXTERNAL`로 해석한다.
+점검 저장은 `/profile-review`가 붙은 두 경로에서만 가능하며 요청에 `registrationType=PROFILE_REVIEW`가 필요하다.
+점검 글을 일반·외부로 전환할 때는 일반 수정 경로에 새 유형을 명시한다. 경로와 유형이 맞지 않거나 점검 글을 수정하면서 유형을 생략하면
+`400 EVENT_INVALID_INPUT`이다. 두 불리언 `registrationEnabled`와 `registrationConfirmationEnabled` 자체가 빠지면 `400 INVALID_REQUEST`다.
+
+점검과 다른 유형 사이의 전환은 공개 중이거나 기존 신청이 있으면 양방향 모두 거절한다.
+분리 보관한 개선용 PDF가 남아 있는 점검 글의 유형 변경도 `400 EVENT_INVALID_INPUT`으로 거절한다.
+점검 유형을 유지하면 공개 이후나 접수가 있는 상태에도 내용·정원·안내를 수정할 수 있다.
+동의 v2로 접수가 확정될 때마다 해당 행사에 허용할 마지막 종료일을 현재 한도와 신청 당시 종료일 + 30일 중
+이른 날짜로 정한다. 한도를 넘긴 종료일로 점검 글을 수정하면 `400 EVENT_INVALID_INPUT`과 허용 날짜를 반환한다.
+종료일을 비우거나 숨김·재개·자료 파기를 거쳐도 한도는 남는다. 더 긴 기간은 새 행사로 접수한다.
+점검 행사는 공개 후에도 `registrationEnabled=false`, `businessCardOpen=false`다. 회원 접수 가능 여부는
+`registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 공개 상세의 `profileReviewTransfer`는
+점검 행사에 설정한 국외 이전 국가(`countries`)와 수령자의 보유·이용 기간(`retentionPeriod`)이다. 그 외에는 null이다.
+두 값 중 하나라도 비거나 잘못됐거나 종료일이 없거나 9998-12-30을 넘으면 공개 글은 유지하되 모집 중 상태를
+`DISABLED`로 표시하고 신규 발급과 접수를 막는다. 기존 접수 확인은 유지한다. 점검 행사에 대한 일반 신청·명함 사진 준비는
+공개 여부에 관계없이 `404 EVENT_NOT_FOUND`다.
+
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),
 `registrationCapacity`(관계자·배우(일반 참가자 포함) 합산 총정원, null은 무제한, 1명 이상의 정수),
 `startsOn`·`endsOn`(`YYYY-MM-DD`, 종료일이 시작일보다 앞서면 400), `applyUrl`(http·https 주소, 500자), `applyLabel`(신청 버튼 문구,
-30자, `applyUrl`도 참가 신청서도 없으면 지운다), `registrationEnabled`(켜면 신청 버튼이 외부 주소 대신 예술in 참가 신청서를 연다),
+30자, `applyUrl`도 참가 신청서도 없으면 지운다), `registrationEnabled`(기존 내부 신청서 사용 여부),
 `registrationNotice`(참가 신청서 위에 보일 보증금·계좌 같은 안내, 줄바꿈을 살린 2000자, 신청서를 끄면 지운다),
 `registrationConfirmationEnabled`(기본 false, 신청 전 확인 팝업 사용), `registrationConfirmationMessage`(팝업 안내, 줄바꿈 유지, 2000자,
 팝업을 켜면 필수이며 공백만 있는 값은 거절한다. 팝업이나 참가 신청서를 끄면 내용을 지운다),
@@ -667,14 +779,19 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 새 글은 `PENDING`이다. 상태 변경은 `PUBLISHED`와 `HIDDEN`만 받으며, 공개하거나 내린 글을 `PENDING`으로 되돌리면 400이다.
 `AdminEventResult`는 저장된 모든 항목(`detailBody`, `detailImageUrls` 포함)과 이미지 공개 주소(`coverImageUrl`, `banner.desktopImageUrl`, `banner.mobileImageUrl`),
 지금 메인 배너에 보이는지(`bannerVisible`, 아래 배너 API와 같은 기준이라 5개 제한에 밀린 글은 false), `phase`, `status`, `createdAt`, `updatedAt`을 담는다. 운영 목록은 최근 만든 200건까지 준다.
-삭제는 운영자 글이라 행을 바로 지우고(되돌릴 수 없다) 받은 참가 신청과 대표·상세·배너 이미지·신청 사진도 커밋 뒤 저장소에서 지운다. 같은 이벤트의 다른 이미지 위치에서 계속 쓰는 객체는 수정 시 지우지 않는다.
+관리자 응답의 `hasRetainedImprovements`는 해당 점검 행사에 분리된 개선용 PDF가 남아 있는지 나타낸다.
+삭제 재시도 중에도 true다. 정원과 신청 수에 더하지 않고 공개 목록·상세에는 제공하지 않는다.
+공개·숨김은 JSON 본문에, 삭제는 쿼리에 운영자가 확인한 `updatedAt`을 정밀도 손실 없이 `expectedUpdatedAt`(ISO 8601)으로 보낸다.
+기존 일반·외부 요청은 생략할 수 있다. 점검 행사에서 누락되거나 어느 유형이든 전송한 시각이 최신 값과 다르면
+`409 EVENT_CHANGED`다. 최신 값을 보내도 점검 행사가 공개 중이거나 일반·점검 신청 또는 분리 보관한 개선용 PDF가 있으면 삭제 시 같은 오류를 반환한다.
+충돌 시 최신 설정과 신청 현황을 다시 확인한다. 삭제가 허용되면 글과 일반 참가 신청을 지우고 대표·상세·배너 이미지·신청 사진은 커밋 뒤 저장소에서 지운다. 같은 이벤트의 다른 이미지 위치에서 계속 쓰는 객체는 수정 시 지우지 않는다.
 없는 글은 `404 EVENT_NOT_FOUND`다. 생성·수정·상태 변경·삭제는 `admin_audit_logs`에 `EVENT_CREATED`·`EVENT_EDITED`·
 `EVENT_STATUS_CHANGED`·`EVENT_DELETED`로 남기며 글 원문은 담지 않는다.
 
-공개 목록·상세는 `PUBLISHED`인 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
-`id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`을 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
-`registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
-`businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationEnabled`,
+공개 목록·상세는 `PUBLISHED` 글만 보여 주고, 없거나 공개 전·내린 글은 `404 EVENT_NOT_FOUND`다. 목록은 최근 만든 순으로 100건까지
+`id`, `title`, `summary`, `startsOn`, `endsOn`, `phase`, `coverImageUrl`, `registrationStatus`를 준다. 상세는 여기에 `body`(개요), `detailBody`, `detailImageUrls`(등록 순서), `applyUrl`, `applyLabel`,
+`registrationType`, `registrationEnabled`, `registrationOpen`(지금 참가 신청을 받는지), `registrationNotice`, `businessCardClosesAt`,
+`businessCardOpen`(참가 신청을 받는 중이고 명함 제작 마감 시각 전인지)을 더한다. 운영 결과도 `registrationType`, `registrationEnabled`,
 `registrationNotice`, `businessCardClosesAt`, `registrationConfirmationEnabled`, `registrationConfirmationMessage`를 준다.
 공개 상세도 팝업 설정 두 필드를 포함한다. 팝업은 입력 검사를 통과한 뒤 표시하며 최종 확인 전에는 신청을 보내지 않는다.
 `phase`는 한국 날짜로 시작일 전이면 `UPCOMING`, 종료일이 지났으면 `ENDED`, 나머지(기간을 비운 글 포함)는 `ONGOING`이다.
@@ -690,10 +807,27 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 ### 이벤트 참가 신청
 
-`registrationEnabled`를 켠 이벤트는 로그인 없이 예술in 참가 신청서로 신청을 받는다. 공개했고 참가 신청서를 켰으며 한국 날짜로
+`GENERAL` 이벤트는 로그인 없이 예술in 참가 신청서로 신청을 받는다. 신규 신청은 공개했고 참가 신청서를 켰으며 한국 날짜로
 종료일이 지나지 않은 이벤트만 받는다. 공개하지 않은 이벤트는 `404 EVENT_NOT_FOUND`, 신청서를 끄거나 종료일이 지난 이벤트는
-`409 EVENT_REGISTRATION_CLOSED`다. 명함 제작 마감 시각이 지나면 참가 신청은 계속 받되, 명함 희망 신청과 명함 사진 업로드는
+`409 EVENT_REGISTRATION_CLOSED`다. 명함 제작 마감 시각이 지나면 참가 신청은 계속 받되, 신규 명함 희망 신청과 명함 사진 업로드는
 `409 EVENT_BUSINESS_CARD_CLOSED`다. 쓰기 요청은 CSRF 헤더가 필요하다.
+명함 사진 검증 시간 초과 또는 일시적인 저장소 오류가 계속되면 해당 시도에서는 새로 저장하지 않는다.
+요청 번호가 있으면 그 사이 접수된 신청을 다시 대조한다. 같은 내용이면 최초 ID를 담은 201, 유효한 내용이 다르면
+409 충돌이다. 해당 신청이 없거나 요청 번호를 보내지 않으면 `502 EVENT_PHOTO_UNAVAILABLE`을 반환한다.
+미확정 사진이 유효하면 같은 사진 키로 다시 신청할 수 있다.
+
+최종 신청 POST의 JSON 본문에 선택 필드 `requestId`를 보낼 수 있다. 생략 또는 null은 종전과 같이 처리한다.
+하이픈을 포함한 UUID v4 문자열만 허용한다. 대소문자는 구분하지 않는다. 빈 값·형식·버전·variant 오류는
+`400 INVALID_REQUEST`다. 매 전송의 추적 헤더 `X-Request-Id`, 사진 업로드 키와는 별개다.
+
+- CSRF·입력 검증과 공개 여부·개인정보 동의는 재시도에도 필요하다. 숨김·삭제된 이벤트는 `404 EVENT_NOT_FOUND`다.
+- 같은 이벤트에 같은 요청 번호의 신청이 남아 있으면 저장한 신청 내용과 대조한다. 일치하면 처음과 동일한
+  `201 {"id":42}` 형식으로 최초 신청 ID를 반환한다. 모집·명함 마감 후에도 사진을 다시 요구하거나 자리를 차감하지 않는다.
+- 이름 등 문자열 양끝 공백과 휴대폰 표기는 저장 규칙대로 정리한다. 신청 구분에 따라 저장하지 않는 칸은 무시한다.
+  명함의 사진 키는 정확히 같아야 하고 활동 분야는 집합으로, 경력은 순서대로 비교한다. 유효한 신청 내용이 다르면
+  `409 EVENT_REGISTRATION_REQUEST_MISMATCH`다. 이전 신청 ID·내용을 응답에 담지 않는다.
+- 같은 요청 번호의 신청이 없으면 그 시점의 신규 접수 조건을 적용한다. 운영자가 신청을 삭제하면 요청 번호도 사라진다.
+  뒤늦은 일반 신청 재전송은 새 접수가 될 수 있다. 소비한 사진 키는 다시 사용할 수 없다.
 
 `RegisterRequest`는 `participantType`(`ACTOR` 배우/일반 참가자·`PRODUCER` 관계자), `name`(50자), `phone`(`010-1234-5678`, 숫자만 적어도 같은 형식으로 정리),
 `affiliation`(공연사 관계자만 필수인 소속, 100자), `currentWork`(공연사 관계자만 필수인 지금 하고 계신 일, 500자), `businessCardRequested`(배우가 프로필 명함 제작을 희망하는지),
@@ -703,11 +837,17 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 `noCareer`(신입이라 경력 없음), `careers`(`noCareer`가 아니면 1~10줄, 각 `performedMonth`(`YYYY-MM`)·`workTitle`(100자)·`role`(선택, 50자).
 `noCareer`면 비워야 한다), `intro`(뒷면 한 줄 소개, 선택, 40자)를 더 적는다. 휴대폰 번호는 명함에 넣지 않는다. 구분에 맞지 않는 칸과 명함을 원하지 않는 배우의 명함 정보는
 저장하지 않는다. SNS 유형과 계정명은 함께 입력하거나 둘 다 비운다. 예전 신청의 긴 SNS 값은 보존하고 유형을 추정해 채우지 않는다.
-같은 이벤트에 같은 휴대폰 번호로
-다시 신청하면 `409 EVENT_REGISTRATION_DUPLICATE`, 검증 오류는 `400 EVENT_INVALID_INPUT`이다.
+신규 접수 가능 상태에서 같은 이벤트에 같은 휴대폰 번호로 새로 신청하면 `409 EVENT_REGISTRATION_DUPLICATE`다.
+도메인 입력 검증 오류는 `400 EVENT_INVALID_INPUT`이다. 신청 저장 중 기존 요청이나 휴대폰 중복으로 확인할 수 없는
+DB 무결성 오류는 `500 EVENT_REGISTRATION_SAVE_FAILED`다. 해당 신청과 임시 사진 키 소비는 함께 롤백된다.
+신청 화면은 입력과 사진을 유지하고, 사용자가 다시 제출할 때 유효한 키를 그대로 보낸다.
+응답을 받지 못한 경우에는 이 오류를 가정하지 않는다.
 
 명함을 희망한 배우는 먼저 `photo-uploads`로 비공개 경로(`private/event-registration-photos/...`)에 올릴 자리를 받아 저장소에 바로 올린 뒤, 받은 `uploadKey`를
-신청에 담는다. 형식·크기·파일 앞부분 기준은 이벤트 이미지와 같다(JPEG·PNG·WebP, 5MB). 신청할 때 올라온 사진을 확인해 한 번만 확정하고,
+신청에 담는다. 새 명함 사진의 PUT에는 응답의 `headers`(`Content-Type`, `If-None-Match: *`)를 그대로 보낸다.
+기존 객체가 있으면 덮어쓸 수 없다. 전송 결과를 모르는 네트워크 오류나 저장소의 409·412는 새 주소를 받아 같은 사진을 한 번만 다시 전송한다.
+PUT 성공을 확인한 키만 사용한다. 최종 신청의 409나 사진 검증 502에는 이 PUT 재시도 규칙을 적용하지 않는다.
+형식·크기·파일 앞부분 기준은 이벤트 이미지와 같다(JPEG·PNG·WebP, 5MB). 신청할 때 올라온 사진을 확인해 한 번만 확정하고,
 하루가 지나도록 확정하지 않은 업로드는 매일 04:55(한국 시간) 정리 작업이 지운다.
 
 운영 목록은 이벤트의 신청을 먼저 온 순서로 주며, 배우 사진은 잠깐 열리는 내려받기 주소(`photoUrl`)로 주고, 명함 희망 여부(`businessCardRequested`)와
@@ -716,13 +856,13 @@ SNS 유형(`snsPlatform`, 기존 신청은 null 가능)과 관계자의 지금 �
 신청 삭제는 되돌릴 수 없고 사진도 커밋 뒤 저장소에서 지우며, `admin_audit_logs`에 `EVENT_REGISTRATION_DELETED`로 남기되 신청 내용은 담지 않는다.
 이 이벤트에 없는 신청은 `404 EVENT_REGISTRATION_NOT_FOUND`다. 이벤트를 지우면 받은 신청과 사진도 함께 지운다.
 
-참가 신청은 입금 여부와 무관하게 접수 완료 순으로 총정원을 차지한다. 정원 도달·수동 마감·기간 종료 후 POST와 사진 업로드는
+참가 신청은 입금 여부와 무관하게 접수 완료 순으로 총정원을 차지한다. 정원 도달·수동 마감·기간 종료 후 신규 접수와 사진 업로드는
 `409 EVENT_REGISTRATION_CLOSED`로 거절한다. 기존 신청과 안내는 유지한다. 정원 축소 시 기존 신청을 지우지 않는다.
 관리자·공개 상세는 `registrationCapacity`, `registrationCount`, `registrationClosed`, `registrationStatus`를 포함한다.
 공개 목록도 `registrationStatus`를 포함하며 값은 `OPEN`·`CLOSED`(수동)·`FULL`(정원 도달)·`ENDED`·`DISABLED`다.
 `registrationOpen`은 이 상태가 OPEN일 때만 true다. 공개 여부·종료일·수동 마감·정원 순으로 판정한다.
 
-모집 상태 PATCH는 참가 신청서를 사용하는 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
+모집 상태 PATCH는 `GENERAL`과 `PROFILE_REVIEW` 이벤트의 수동 마감 여부만 바꾼다. 안내·팝업·명함 마감·신청자는 유지한다.
 false로 바꿔도 종료일과 정원 조건을 다시 검사한다. 변경은 `EVENT_REGISTRATION_STATUS_CHANGED`로 기록한다.
 신청 삭제로 빈자리가 생기면 자동 마감은 해제되지만 수동 마감은 유지한다.
 
@@ -910,8 +1050,8 @@ PASS 변경 또는 연락처 previous 불일치는 409 TIMETABLE_ASSIGNMENT_CONF
 
 | Method | URL | 인증 | Request | Response |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/applicants/me/profile` | Applicant | 없음 | `200 ApplicantProfileResult` |
-| PATCH | `/api/v1/applicants/me/profile` | Applicant | `UpdateApplicantProfileRequest` | `200 ApplicantProfileResult` |
+| GET | `/api/v1/applicants/me/profile` | Applicant | [회원 확인 헤더](#프로필-조회-회원-확인) 선택 | `200 ApplicantProfileResult` |
+| PATCH | `/api/v1/applicants/me/profile` | Applicant | `UpdateApplicantProfileRequest`, 필수 헤더 `X-Expected-Member-Id` | `200 ApplicantProfileResult` |
 | POST | `/api/v1/actor-photos/upload-requests` | Applicant | `ActorPhotoUploadRequest` | `201 FileUploadResult` |
 | PATCH | `/api/v1/actor-photos/{fileId}/completion` | Applicant | 없음 | `204` |
 | GET | `/api/v1/applicants/me/photo-library/photos` | Applicant | 없음 | `200 PhotoLibraryResult` |
@@ -1190,7 +1330,7 @@ Slack 실패 알림의 같은 실패 세대를 사용한다. 타인·없는 작�
 409 UNAVAILABLE은 완료·삭제·이전 실패 세대·유효하지 않은 원본, 409 DISABLED는 AI 비활성 상태다.
 이미지를 다시 추출하거나 수동 심사 정보를 변경하지 않는다. 배우 가져오기 작업은 이 API로 재분석할 수 없다.
 
-## PDF로 프로필 채우기(배우용) — 6개
+## PDF로 프로필 채우기(배우용) — 7개
 
 
 `YESULIN_PDF_EXTRACTION_ENABLED=true`일 때만 등록한다. 모두 Applicant 세션이 필요하고 쓰기는 기존 CSRF 규칙을 따른다.
@@ -1200,8 +1340,9 @@ Slack 실패 알림의 같은 실패 세대를 사용한다. 타인·없는 작�
 
 | Method | URL | Request | Response |
 | --- | --- | --- | --- |
-| GET | `/api/v1/applicants/me/profile-imports` | 없음 | `200 {usedToday, current}` |
+| GET | `/api/v1/applicants/me/profile-imports` | 선택 헤더 `X-Expected-Member-Id` | `200 {usedToday, current}` |
 | POST | `/api/v1/applicants/me/profile-imports/uploads` | `{originalFilename,size}` | `201 {jobId,upload:{url,method,expiresAt,headers}}` |
+| POST | `/api/v1/applicants/me/profile-imports/from-profile-review` | `{eventId}`, 헤더 `X-Expected-Member-Id` | `201 ProfileImportResult` |
 | POST | `/api/v1/applicants/me/profile-imports/{jobId}/completion` | 없음 | `200 ProfileImportResult` |
 | GET | `/api/v1/applicants/me/profile-imports/{jobId}` | 없음 | `200 ProfileImportResult` |
 | POST | `/api/v1/applicants/me/profile-imports/{jobId}/photos` | `{fileKey}` | `201 PhotoLibraryItemResult` |
@@ -1213,8 +1354,15 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
            careers[{title, part, genre, period, venue, company, evidence}], photos[{fileKey, url}]
 ```
 
-- `current`는 아직 지우지 않은 가장 최근 가져오기이고 없으면 null이다. `usedToday`는 오늘(한국 날짜) 제안 값이 나온
-  가져오기를 했는지다.
+- `from-profile-review`는 신청을 확인한 배우의 회원 번호와 양수 행사 번호가 필요하다. 세션과 회원 번호가 다르면
+  `409 EVENT_MEMBER_CHANGED`, 본인의 확정된 점검 PDF가 없으면 `404 EVENT_REGISTRATION_NOT_FOUND`다.
+  서버가 새 작업으로 복사하고 업로드 확인까지 처리한다. 복사 응답 유실 시에도 콜백으로 이미 확인된 작업은 그대로 반환한다.
+  미확정 작업은 예약을 취소하고 `502 PROFILE_IMPORT_COPY_FAILED`로 응답한다. 사본 삭제가 지연돼도 다시 시도할 수 있다.
+  직접 업로드와 진행 중 작업·하루 한도를 공유한다. 지우지 않은 이전 결과도 `409 PROFILE_IMPORT_RESULT_EXISTS`로 보호한다.
+  업로드 기한과 60초 유예가 모두 지난 미확정 예약(`UPLOAD_EXPIRED`)은 지우지 않아도 접수한 PDF를 가져올 수 있다.
+  응답이 유실되면 목록의 `current`에서 확인한다. 프로필 저장과 공개는 별도다.
+- `current`는 완료 후 24시간 이내(미완료 시 생성 후 24시간 이내)의 지우지 않은 가장 최근 작업이고 없으면 null이다.
+  `usedToday`는 오늘(한국 날짜)에 시작한 작업 중 제안 값이 나온 적이 있는지다.
 - status는 PDF 추출 확인과 같다(`UPLOADING`, `UPLOAD_EXPIRED`, `QUEUED`, `DELAYED`, `COMPLETED`, `PARTIAL`, `FAILED`).
   proposals는 결과가 나왔을 때만 있다. 화면은 몇 초 간격으로 상태를 다시 읽으며, 공연사 완료 알림(SSE)은 쓰지 않는다.
 - 제안 값은 Spring AI가 원문에서 옮겨 적고 근거를 검증한 문자열이며 근거 구절을 함께 준다. 날짜·키 단위·장르를 바꾸거나 추정하지 않는다.
@@ -1223,10 +1371,13 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
 - 하루 1회(한국 날짜)다. 실패와 제안 값이 하나도 없는 결과는 세지 않고, 일부만 나온 결과는 1회로 센다. 닫거나 지운 작업도
   센다. 이미 썼으면 업로드 준비가 `409 PROFILE_IMPORT_DAILY_LIMIT`이다. 올리는 중이거나 읽는 중인 작업이 있으면 새 업로드와
   닫기가 `409 PROFILE_IMPORT_IN_PROGRESS`다. 업로드 준비는 회원 행을 잠가 순서대로 처리하므로 첫 업로드가 겹쳐도 작업은 하나만 만든다.
+  직접 업로드나 점검 PDF 가져오기를 새로 예약하면 유예가 끝난 미확정 작업을 함께 취소한다. 취소된 작업의 완료 요청은
+  `404 PROFILE_IMPORT_NOT_FOUND`이며 늦게 도착한 추출 결과는 저장하거나 사용 횟수에 포함하지 않는다.
+  새 예약보다 먼저 확정된 작업에는 기존 진행 중·하루 제한을 적용한다.
 - 사진 추가는 결과의 사진 후보 키만 받는다(아니면 `404 PROFILE_IMPORT_PHOTO_NOT_FOUND`, 결과 전이면
   `409 PROFILE_IMPORT_NOT_FINISHED`). 이미지를 새 비공개 배우 사진 파일로 복사해 사진 보관함 맨 뒤에 넣으며, 보관함 한도는
   기존 `409 PHOTO_LIBRARY_LIMIT_EXCEEDED`다. 넣은 사진은 추출 결과를 지워도 남는다.
-- 닫으면 원본 PDF·추출 본문·이미지를 바로 지우고, 이미 지운 작업을 다시 닫아도 `204`다. 닫지 않아도 결과가 나온 뒤(결과가
+- 결과를 지우면 해당 작업의 PDF·추출 본문·이미지를 바로 지운다. 점검 행사에 접수한 원본은 유지한다. 이미 지운 작업을 다시 닫아도 `204`다. 닫지 않아도 결과가 나온 뒤(결과가
   없으면 올린 뒤) 24시간이 지나면 30분마다 도는 정리 작업이 지운다. `deletesAt`은 정리 대상이 되는 시각이다. 지운 뒤 늦게 온 워커 결과는
   저장하지 않고 워커가 남긴 객체를 다시 지운다.
 

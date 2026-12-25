@@ -5,6 +5,7 @@ import { HomePostRows } from "@/components/home/home-post-rows";
 import { QuickBanners } from "@/components/home/quick-banners";
 import type { AuditionPostPage } from "@/features/audition-posts/types";
 import type { EventBanner } from "@/features/events/types";
+import { isUnseenOpen } from "@/features/landing/home-banners";
 import type { PublicShowSummary } from "@/features/shows/types";
 import { AuditionAlertBanner } from "./audition-alert-banner";
 
@@ -21,7 +22,7 @@ export function AuditionPostHome({ renderedAt, initialLatest = null, initialDead
     <a className="notebook-skip" href="#main">본문으로 바로가기</a><NotebookHeader />
     <main id="main" className="notebook-container notebook-content home-main">
       <h1 className="sr-only">예술in 오디션 공고와 무료 공연</h1>
-      <AuditionAlertBanner initialEventBanners={initialEventBanners} />
+      <AuditionAlertBanner initialEventBanners={initialEventBanners} initialUnseenVisible={isUnseenOpen()} />
       <CategoryShortcuts posts={initialLatest?.posts ?? null} />
       <HomePostRows renderedAt={renderedAt} initialLatest={initialLatest} initialDeadline={initialDeadline} />
       <QuickBanners />

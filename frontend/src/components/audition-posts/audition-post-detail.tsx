@@ -206,7 +206,7 @@ function AuditionPostDetail({ post, serverRecommendations, recommendationsEnable
           && <aside className="post-detail-sidebar" aria-label="추천 공고">
             <PopularPostPanel {...recommendationProps} posts={result.popular}
               categoryHref={recommendationCategoryHref(result.category)} placement="desktop_sidebar" />
-            <DeadlinePostPanel {...recommendationProps} posts={result.deadline} />
+            <DeadlinePostPanel {...recommendationProps} posts={result.deadline} hasMore={result.hasMoreDeadlinePosts} />
           </aside>}</RecommendationSlot>
       </Suspense>}
     </div>

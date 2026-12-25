@@ -1,12 +1,11 @@
 import { frontendEnvironment } from "@/config/environment";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { LoginForm } from "@/components/auth/login-form";
+import { MemberLogin } from "@/components/auth/member-login";
 import { ApplicationAuthContextCard } from "@/components/auth/application-auth-context";
 import { applicationAuthContextForServer } from "@/features/auth/application-auth-context-server";
-import { PRODUCER_LOGIN_PATH } from "@/features/auth/producer-navigation";
 import { authSuccessReturnTo, safeAuthReturnTo } from "@/features/auth/return-to";
 
 export const metadata: Metadata = { title: { absolute: "예술in" } };
@@ -25,26 +24,28 @@ export default async function LoginPage({ searchParams }: {
 }) {
   const { returnTo, socialLoginError } = await searchParams;
   const safeReturnTo = safeAuthReturnTo(returnTo);
+  const destination = authSuccessReturnTo(safeReturnTo);
+  const localActorLogin = await localActorLoginEnabled();
   const applicationContext = await applicationAuthContextForServer(safeReturnTo);
+  const error = socialLoginError === "true" && (
+    <p role="alert" className="mb-5 rounded-control border border-fail/25 bg-fail-bg px-4 py-3 text-sm font-medium leading-6 text-foreground">
+      소셜 로그인을 완료하지 못했습니다. 다시 시도해 주세요.
+    </p>
+  );
+  if (!applicationContext) {
+    return <MemberLogin returnTo={destination} localActorLogin={localActorLogin}
+      recoverEvent={socialLoginError === "true" && returnTo === undefined}>{error}</MemberLogin>;
+  }
   return (
     <AuthShell
-      intent={applicationContext ? "application" : "default"}
-      fitViewport={!applicationContext}
-      title={applicationContext ? "지원서 제출을 위한 로그인" : "로그인"}
-      description={applicationContext
-        ? "소셜 계정으로 로그인하면 작성하던 지원서의 최종 검토 화면으로 돌아갑니다."
-        : "소셜 계정으로 로그인해 주세요."}
-      footer={applicationContext
-        ? <span>처음 이용해도 소셜 로그인과 함께 회원 계정이 자동으로 만들어집니다.</span>
-        : <><span>기획사/제작사이신가요?</span>{" "}<Link href={PRODUCER_LOGIN_PATH} className="font-semibold text-brand hover:text-brand-strong hover:underline">이메일로 로그인</Link></>}
+      intent="application"
+      title="지원서 제출을 위한 로그인"
+      description="소셜 계정으로 로그인하면 작성하던 지원서의 최종 검토 화면으로 돌아갑니다."
+      footer={<span>처음 이용해도 소셜 로그인과 함께 회원 계정이 자동으로 만들어집니다.</span>}
     >
-      {applicationContext ? <ApplicationAuthContextCard context={applicationContext} /> : null}
-      {socialLoginError === "true" ? (
-        <p role="alert" className="mb-5 rounded-control border border-fail/25 bg-fail-bg px-4 py-3 text-sm font-medium leading-6 text-foreground">
-          소셜 로그인을 완료하지 못했습니다. 다시 시도해 주세요.
-        </p>
-      ) : null}
-      <LoginForm localActorLogin={await localActorLoginEnabled()} returnTo={authSuccessReturnTo(safeReturnTo)} applicationFlow={Boolean(applicationContext)} />
+      <ApplicationAuthContextCard context={applicationContext} />
+      {error}
+      <LoginForm localActorLogin={localActorLogin} returnTo={destination} applicationFlow />
     </AuthShell>
   );
 }

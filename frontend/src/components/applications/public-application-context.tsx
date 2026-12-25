@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, use, useEffect, useMemo, useState } from "react";
+import { useAuthSession } from "@/components/auth/auth-session";
 import { AuditionRequestError } from "@/features/auditions/api-client";
 import { applicationFormSteps, applicationStepIndexIn, applicationStepProgress } from "@/features/applications/application-form";
 import { applicationStepIssue, applicationStepIssues } from "@/features/applications/application-form-state";
@@ -41,9 +42,11 @@ export function PublicApplicationProvider({
   initialRoute,
   children,
 }: PublicApplicationProviderProps) {
+  const { session } = useAuthSession();
   const steps = useMemo(() => applicationFormSteps(fields), [fields]);
   const [receipt, setReceipt] = useState<SubmissionReceipt | null>(null);
   const draft = usePublicApplicationDraft({
+    memberId: session?.memberId,
     postingId,
     fields,
     prefill,
@@ -229,6 +232,7 @@ export function PublicApplicationProvider({
     }
     try {
       const response = await createApplicationSubmission({
+        expectedMemberId: session?.memberId,
         applicationType,
         postingId,
         postingSnapshotVersion,

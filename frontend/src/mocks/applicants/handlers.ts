@@ -10,20 +10,28 @@ import { toScreeningApplicant } from "./to-screening-applicant";
 import { toBackendSubmissionDetail, toBackendSubmissionList } from "./submission-contract";
 import { validateApplicationAnswers } from "./validation";
 import { producerProfile } from "../auditions/producer-profile";
+import { memberProfileResponse } from "../profile-member";
 
 const apiPath = "/api";
 const apiError = (status: number, code: string, message: string) => HttpResponse.json({ code, message }, { status });
 
 export const applicantHandlers = [
-  http.get(`${apiPath}/me/profile`, async () => { await delay(220); return HttpResponse.json(applicantProfile()); }),
+  http.get(`${apiPath}/me/profile`, async ({ request }) => {
+    await delay(220);
+    return memberProfileResponse(request, "APPLICANT", applicantProfile);
+  }),
   http.patch(`${apiPath}/me/profile`, async ({ request }) => {
     await delay(240);
     const body = (await request.json()) as UpdateProfileRequest;
-    if (!(body.answers?.length || body.removeKeys?.length || body.photoLibrary || body.videoLibrary)) return apiError(400, "NOTHING_TO_UPDATE", "변경할 프로필 항목이 없습니다.");
+    const updatesInformation = Boolean(body.answers?.length || body.removeKeys?.length);
+    if (updatesInformation && !request.headers.has("X-Expected-Member-Id")) {
+      return apiError(400, "INVALID_REQUEST", "요청 값을 확인해 주세요.");
+    }
+    if (!updatesInformation && !body.photoLibrary && !body.videoLibrary) return apiError(400, "NOTHING_TO_UPDATE", "변경할 프로필 항목이 없습니다.");
     const careers = body.answers?.find((answer) => answer.key === "CAREER");
     const careerError = careers ? profileCareersError(careers.value, (applicantProfile().answers.find((answer) => answer.key === "CAREER")?.value ?? []) as readonly CareerEntry[]) : null;
     if (careerError) return apiError(400, "PROFILE_INVALID", careerError);
-    return HttpResponse.json(patchApplicantProfile(body));
+    return memberProfileResponse(request, "APPLICANT", () => patchApplicantProfile(body));
   }),
   http.get(`${apiPath}/me/profile/prefill`, async ({ request }) => {
     await delay(220);

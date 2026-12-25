@@ -5,11 +5,15 @@ import art.yesulin.actor.application.profileimport.PreparedProfileImport;
 import art.yesulin.actor.application.profileimport.ProfileImportOverview;
 import art.yesulin.actor.application.profileimport.ProfileImportResult;
 import art.yesulin.actor.application.profileimport.ProfileImportService;
+import art.yesulin.actor.application.profileimport.ProfileReviewImportService;
 import art.yesulin.auth.application.MemberPrincipal;
 import art.yesulin.auth.application.annotation.LoginMember;
 import art.yesulin.auth.application.annotation.LoginRequired;
+import art.yesulin.auth.domain.member.MemberStatus;
 import art.yesulin.auth.domain.member.MemberType;
+import art.yesulin.event.application.review.ProfileReviewApplicant;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
@@ -20,6 +24,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -32,11 +37,30 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProfileImportController {
 
     private final ProfileImportService profileImportService;
+    private final ProfileReviewImportService reviewImports;
+
+    @PostMapping("/from-profile-review")
+    public ResponseEntity<ProfileImportResult> fromProfileReview(
+            @LoginMember(roles = MemberType.APPLICANT, statuses = MemberStatus.ACTIVE) MemberPrincipal principal,
+            @RequestHeader("X-Expected-Member-Id") String expectedMemberId,
+            @Valid @RequestBody ReviewRequest request
+    ) {
+        long ownerId = ProfileReviewApplicant.verifiedId(principal.memberId(), expectedMemberId);
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(reviewImports.start(ownerId, request.eventId()));
+    }
+
+    public record ReviewRequest(@Positive long eventId) {
+    }
 
     @GetMapping
     public ResponseEntity<ProfileImportOverview> findCurrent(
-            @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal
+            @LoginMember(roles = MemberType.APPLICANT) MemberPrincipal principal,
+            @RequestHeader(value = "X-Expected-Member-Id", required = false) String expectedMemberId
     ) {
+        if (expectedMemberId != null) {
+            principal.requireExpectedMember(expectedMemberId);
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(profileImportService.findCurrent(principal.memberId()));
     }

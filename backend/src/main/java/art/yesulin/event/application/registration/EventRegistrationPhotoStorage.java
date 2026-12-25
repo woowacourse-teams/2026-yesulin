@@ -8,7 +8,6 @@ import art.yesulin.file.application.storage.StoredObjectMetadata;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -34,9 +33,9 @@ public class EventRegistrationPhotoStorage {
     private final ObjectStorage storage;
     private final Clock clock;
 
-    public PreparedPhoto prepare(String contentType, long size) {
+    public PreparedPhoto prepare(String contentType) {
         String objectKey = KEY_FORMAT.formatted(KEY_DATE.format(clock.instant()), UUID.randomUUID());
-        return new PreparedPhoto(objectKey, storage.createUpload(objectKey, contentType, size));
+        return new PreparedPhoto(objectKey, storage.createUploadIfAbsent(objectKey, contentType));
     }
 
     /**
@@ -45,14 +44,16 @@ public class EventRegistrationPhotoStorage {
      * @return 아직 올라오지 않았거나 형식·크기·내용이 다르면 false
      */
     public boolean confirm(String objectKey, String contentType, long size) {
-        Optional<StoredObjectMetadata> stored = storage.inspect(objectKey);
+        PhotoVerificationBudget budget = new PhotoVerificationBudget();
+        Optional<StoredObjectMetadata> stored = budget.read(timeout -> storage.inspectOnce(objectKey, timeout));
         if (stored.isEmpty() || stored.get().size() != size
                 || !contentType.equalsIgnoreCase(stored.get().contentType())) {
             return false;
         }
-        Optional<StoredObjectContent> content = storage.read(objectKey);
-        return content.isPresent()
-                && EventImageRules.matchesSignature(contentType, head(content.get().bytes()));
+        return budget.read(timeout -> storage.readPrefix(objectKey, stored.get(),
+                        EventImageRules.SIGNATURE_LENGTH, timeout))
+                .filter(bytes -> EventImageRules.matchesSignature(contentType, bytes))
+                .isPresent();
     }
 
     /** 이 저장소가 만든 업로드 키 모양인지 본다. */
@@ -78,10 +79,6 @@ public class EventRegistrationPhotoStorage {
             log.warn("참가 신청 사진 정리 실패: {}", exception.getClass().getSimpleName());
             return false;
         }
-    }
-
-    private static byte[] head(byte[] bytes) {
-        return Arrays.copyOf(bytes, Math.min(bytes.length, EventImageRules.SIGNATURE_LENGTH));
     }
 
     public record PreparedPhoto(String objectKey, PresignedUpload upload) {

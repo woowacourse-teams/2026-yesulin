@@ -27,6 +27,7 @@ export type AuditionRecommendationCard = Pick<AuditionPostSummary,
 export type PostRecommendations = {
   readonly popular: readonly AuditionRecommendationCard[];
   readonly deadline: readonly AuditionRecommendationCard[];
+  readonly hasMoreDeadlinePosts: boolean;
   readonly category: string | null;
 };
 

@@ -40,6 +40,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.jsoup:jsoup:1.23.2")
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("com.twelvemonkeys.imageio:imageio-webp:3.13.1")
     implementation("com.drewnoakes:metadata-extractor:2.19.0")
     implementation("io.github.openfeign.querydsl:querydsl-jpa:$querydslVersion")
@@ -49,6 +50,8 @@ dependencies {
     implementation("software.amazon.awssdk:cloudfront")
     implementation("software.amazon.awssdk:bedrockruntime")
     implementation("software.amazon.awssdk:url-connection-client")
+    implementation("software.amazon.awssdk:apache5-client")
+    implementation("org.apache.httpcomponents.core5:httpcore5")
     implementation("org.testcontainers:testcontainers-localstack")
     implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
     implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
@@ -73,7 +76,7 @@ dependencies {
 tasks.withType<Test> {
     inputs.file("scripts/rearm_document_conversion.sql")
     useJUnitPlatform()
-    maxHeapSize = "1g"
+    maxHeapSize = "2g"
     systemProperty("spring.profiles.active", "test")
     systemProperty("spring.flyway.locations", "classpath:db/migration")
     systemProperty("spring.test.context.cache.maxSize", "16")

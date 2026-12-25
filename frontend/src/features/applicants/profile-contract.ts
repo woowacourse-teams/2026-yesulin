@@ -10,6 +10,11 @@ import type {
 
 export type ApplicantProfileValues = Readonly<Record<string, ApplicantAnswerValue | undefined>>;
 
+export function profileMemberHeaders(expectedMemberId: number | undefined): HeadersInit | undefined {
+  if (expectedMemberId === undefined) return undefined;
+  return { "X-Expected-Member-Id": String(expectedMemberId) };
+}
+
 export type BackendProfileResponse = {
   readonly basicInformation: {
     readonly name: string | null;

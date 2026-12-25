@@ -10,6 +10,7 @@ import art.yesulin.event.application.registration.EventBusinessCardService;
 import art.yesulin.event.application.registration.EventBusinessCardVisitStats;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -58,7 +59,17 @@ public class AdminEventController {
             @Valid @RequestBody WriteEventRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED).body(eventService.create(
-                principal.memberId(), request.toContent(), request.toBannerSetting(), request.toImageUrls()
+                principal.memberId(), request.toStandardContent(), request.toBannerSetting(), request.toImageUrls()
+        ));
+    }
+
+    @PostMapping("/profile-review")
+    public ResponseEntity<AdminEventResult> createProfileReview(
+            @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
+            @Valid @RequestBody WriteEventRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(eventService.create(
+                principal.memberId(), request.toProfileReviewContent(), request.toBannerSetting(), request.toImageUrls()
         ));
     }
 
@@ -77,7 +88,20 @@ public class AdminEventController {
             @Valid @RequestBody WriteEventRequest request
     ) {
         return ResponseEntity.ok(eventService.update(
-                principal.memberId(), eventId, request.toContent(), request.toBannerSetting(), request.toImageUrls()
+                principal.memberId(), eventId, request.toStandardContent(),
+                request.toBannerSetting(), request.toImageUrls()
+        ));
+    }
+
+    @PutMapping("/{eventId}/profile-review")
+    public ResponseEntity<AdminEventResult> updateProfileReview(
+            @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
+            @PathVariable long eventId,
+            @Valid @RequestBody WriteEventRequest request
+    ) {
+        return ResponseEntity.ok(eventService.update(
+                principal.memberId(), eventId, request.toProfileReviewContent(),
+                request.toBannerSetting(), request.toImageUrls()
         ));
     }
 
@@ -87,7 +111,8 @@ public class AdminEventController {
             @PathVariable long eventId,
             @Valid @RequestBody ChangeEventStatusRequest request
     ) {
-        return ResponseEntity.ok(eventService.changeStatus(principal.memberId(), eventId, request.status()));
+        return ResponseEntity.ok(eventService.changeStatus(
+                principal.memberId(), eventId, request.status(), request.expectedUpdatedAt()));
     }
 
     @PatchMapping("/{eventId}/registration-status")
@@ -106,9 +131,10 @@ public class AdminEventController {
     @DeleteMapping("/{eventId}")
     public ResponseEntity<Void> delete(
             @LoginMember(roles = MemberType.ADMIN) MemberPrincipal principal,
-            @PathVariable long eventId
+            @PathVariable long eventId,
+            @RequestParam(required = false) Instant expectedUpdatedAt
     ) {
-        eventService.delete(principal.memberId(), eventId);
+        eventService.delete(principal.memberId(), eventId, expectedUpdatedAt);
         return ResponseEntity.noContent().build();
     }
 }

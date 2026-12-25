@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { clearPdfApplied, trackPdfProfileSaved } from "@/features/analytics/pdf-analytics";
 import { useRef, useState } from "react";
+import { ApplicantRequestError } from "@/features/applicants/request";
+import { ScreenError } from "@/components/auditions/screen-status";
 import { updateApplicantProfile } from "@/features/applicants/api";
 import { notifyApplicantProfileChanged } from "@/features/applicants/events";
 import { profileCareerIssue } from "@/features/applicants/profile-careers";
@@ -46,7 +48,7 @@ const standardFields: readonly ApplicationFieldInput[] = APPLICATION_FIELD_OPTIO
   section: field.section, inputType: field.inputType, order: field.order, layout: field.layout, config: field.config,
 }));
 
-export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onCompletionChange }: { readonly profile: ApplicantProfileResponse; readonly onSaved: (profile: ApplicantProfileResponse) => void; readonly initialTab?: ProfileTab; readonly onCompletionChange?: (completed: boolean) => void }) {
+export function ProfileEditor({ profile, expectedMemberId, onSaved, initialTab = "BASIC", onCompletionChange }: { readonly expectedMemberId?: number; readonly profile: ApplicantProfileResponse; readonly onSaved: (profile: ApplicantProfileResponse) => void; readonly initialTab?: ProfileTab; readonly onCompletionChange?: (completed: boolean) => void }) {
   const toast = useToast();
   const actorPage = useActorPageSettings();
   const [publishPrompt, setPublishPrompt] = useState<ActorPageSettings | null>(null);
@@ -60,7 +62,15 @@ export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onComple
   const draftRef = useRef(values);
   const [saving, setSaving] = useState(false);
   const saveInFlight = useRef(false);
-  useEffect(() => () => clearPdfApplied(), []);
+  const mounted = useRef(false);
+  const [accountChanged, setAccountChanged] = useState(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearPdfApplied();
+    };
+  }, []);
   const [error, setError] = useState("");
   const [invalidField, setInvalidField] = useState<string | null>(null);
   const changeCount = changedInformationCount(values, initial);
@@ -115,7 +125,8 @@ export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onComple
       const normalized = Object.fromEntries(
         [...INFORMATION_KEYS].map((key) => [key, normalizedValue(key, values[key])]),
       ) as ApplicantProfileValues;
-      const next = await updateApplicantProfile(normalized, profile);
+      const next = await updateApplicantProfile(normalized, profile, expectedMemberId);
+      if (!mounted.current) return;
       trackPdfProfileSaved();
       toast("프로필 정보를 저장했어요. 다음 지원서의 미리 채우기에 사용됩니다.", { type: "success" });
       notifyApplicantProfileChanged();
@@ -123,6 +134,11 @@ export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onComple
       if (nextTab) { await actorPage.refresh(); openTab(nextTab); }
       else void promptPublishOnce(next);
     } catch (cause) {
+      if (!mounted.current) return;
+      if (cause instanceof ApplicantRequestError && cause.code === "AUTH_MEMBER_CHANGED") {
+        setAccountChanged(true);
+        return;
+      }
       console.error("[배우 프로필 저장 실패]", cause);
       setError(cause instanceof Error ? cause.message : "프로필 정보를 저장하지 못했습니다.");
     } finally {
@@ -136,7 +152,7 @@ export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onComple
     const savedValues = informationValues(saved);
     if (changedInformationCount(draftRef.current, savedValues)) return;
     const latest = await actorPage.refresh();
-    if (!latest || !shouldPromptPublish(latest) || changedInformationCount(draftRef.current, savedValues)) return;
+    if (!mounted.current || !latest || !shouldPromptPublish(latest) || changedInformationCount(draftRef.current, savedValues)) return;
     setPublishPrompt(latest);
     try {
       await recordActorPagePublishPrompt();
@@ -202,6 +218,9 @@ export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onComple
     requestAnimationFrame(() => document.getElementById("profile-section-title")?.focus());
   };
 
+  if (accountChanged) {
+    return <ScreenError message="로그인한 계정이 변경됐어요. 프로필을 다시 불러와 주세요." onRetry={() => window.location.reload()} />;
+  }
   if (published) return <ActorPagePublished result={published} onEdit={() => returnToEditor()} onPhotos={() => returnToEditor("PHOTOS")} />;
 
   return <div className="profile-composer" data-preview={previewOpen}>
@@ -216,7 +235,7 @@ export function ProfileEditor({ profile, onSaved, initialTab = "BASIC", onComple
       return <button key={tab.id} type="button" aria-current={active ? "page" : undefined} data-optional={tab.id === "ADDITIONAL" || tab.id === "VIDEOS" ? "true" : undefined} onClick={() => openTab(tab.id)} className="applicant-profile-tab"><span className="flex items-center justify-between gap-2"><strong className="text-sm">{tab.label}</strong><span className="num text-xs">{tabCount(tab.id)}</span></span></button>;
     })}</nav>
     <section className="workspace-panel min-w-0">
-      <div className="flex flex-col items-start gap-4 border-b border-border-soft pb-5 sm:flex-row sm:gap-3"><div className="w-full min-w-0 sm:w-auto sm:flex-1"><h2 id="profile-section-title" tabIndex={-1} className="text-xl font-bold outline-none">{tabs.find((tab) => tab.id === activeTab)?.label}</h2><p className="mt-2 text-sm leading-6 text-muted">{activeTab === "BASIC" ? "이름·생년월일·성별부터 입력하세요. 작성한 항목만 저장할 수 있어요." : activeTab === "ADDITIONAL" ? "필요할 때 천천히 채워도 괜찮아요. 프로필에 저장한 내용은 다음 지원서에 활용할 수 있어요." : activeTab === "ACTOR_PAGE" ? "아이디와 공개할 사진을 고른 뒤 내 페이지를 공개해 보세요." : "추가·삭제·순서 변경 내용은 즉시 저장됩니다."}</p></div>{informationTab ? <ProfileImport values={values} photoCount={profile.photoLibrary.length} onApply={applyImport} onPhotoAdded={importedPhotoAdded} /> : null}</div>
+      <div className="flex flex-col items-start gap-4 border-b border-border-soft pb-5 sm:flex-row sm:gap-3"><div className="w-full min-w-0 sm:w-auto sm:flex-1"><h2 id="profile-section-title" tabIndex={-1} className="text-xl font-bold outline-none">{tabs.find((tab) => tab.id === activeTab)?.label}</h2><p className="mt-2 text-sm leading-6 text-muted">{activeTab === "BASIC" ? "이름·생년월일·성별부터 입력하세요. 작성한 항목만 저장할 수 있어요." : activeTab === "ADDITIONAL" ? "필요할 때 천천히 채워도 괜찮아요. 프로필에 저장한 내용은 다음 지원서에 활용할 수 있어요." : activeTab === "ACTOR_PAGE" ? "아이디와 공개할 사진을 고른 뒤 내 페이지를 공개해 보세요." : "추가·삭제·순서 변경 내용은 즉시 저장됩니다."}</p></div>{informationTab ? <ProfileImport expectedMemberId={expectedMemberId} onAccountChanged={() => setAccountChanged(true)} values={values} photoCount={profile.photoLibrary.length} onApply={applyImport} onPhotoAdded={importedPhotoAdded} /> : null}</div>
       {activeTab === "BASIC" ? <ProfileInformationSection tab="BASIC" fields={basicFields} values={values} onChange={change} invalidField={invalidField} /> : null}
       {activeTab === "ADDITIONAL" ? <ProfileInformationSection tab="ADDITIONAL" fields={additionalFields} values={values} onChange={change} invalidField={invalidField} /> : null}
       {activeTab === "PHOTOS" ? <ProfilePhotoLibrary profile={profile} onSaved={libraryChanged} onContinue={() => openTab("ACTOR_PAGE")} pagePublic={actorPage.settings?.status === "PUBLIC"} /> : null}

@@ -61,9 +61,19 @@ def validate_request(event, settings):
     return job_id, source, options
 
 
+def inspect_source(store, source, review_id):
+    version = source.get("versionId")
+    if review_id:
+        return store.inspect(source["key"], version)
+    current = store.inspect(source["key"])
+    if version and current.get("versionId") != version:
+        raise ValueError("SOURCE_VERSION_CHANGED")
+    return current
+
+
 def process_job(event, settings, store, notify, remaining_ms=None):
     job_id, source, options = validate_request(event, settings)
-    identity = store.inspect(source["key"], source.get("versionId"))
+    identity = inspect_source(store, source, event.get("reviewId"))
     if identity["sizeBytes"] > settings.limits.max_file_bytes:
         raise ExtractionError("FILE_SIZE_LIMIT_EXCEEDED")
     fingerprint = hashlib.sha256(json.dumps({"source": source, "identity": identity, "options": options,

@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -106,10 +107,12 @@ public interface AuditionPostRepository extends JpaRepository<AuditionPost, Long
     @Query(value = RECOMMENDATION_FIELDS + """
             and p.id not in (:excludedIds) and p.deadline >= :today
             order by p.deadline, p.source_posted_at desc, p.id desc
-            limit 3
             """, nativeQuery = true)
-    List<RecommendationCard> findDeadlineRecommendations(@Param("excludedIds") List<Long> excludedIds,
-                                                          @Param("today") LocalDate today);
+    Slice<RecommendationCard> findDeadlineRecommendations(
+            @Param("excludedIds") List<Long> excludedIds,
+            @Param("today") LocalDate today,
+            Pageable pageable
+    );
 
     interface RecommendationSource {
         String getCategory();
