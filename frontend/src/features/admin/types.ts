@@ -2,7 +2,7 @@ import type { ActorPageAutoHiddenReason, ActorPageSettings } from "../actor-page
 import type { ActorPageContent } from "../actor-pages/types";
 import type { VenueAddress } from "../auditions/creation-types";
 import type { CompanyField, CompanyWrite } from "../companies/profile-draft";
-import type { EventActivityField, EventBankAccount, EventParticipantType, EventPhase, EventRegistrationCareer, EventSnsPlatform, EventPaymentStatus, EventRegistrationStatus, EventRegistrationType } from "../events/types";
+import type { EventActivityField, EventBankAccount, EventParticipantType, EventPhase, EventRegistrationCareer, EventSnsPlatform, EventPaymentStatus, EventRegistrationStatus, EventRegistrationType, ProfileReviewTransfer } from "../events/types";
 
 export type MemberStatus = "PENDING" | "ACTIVE";
 
@@ -629,6 +629,7 @@ export type AdminEvent = {
   readonly updatedAt: string;
   readonly registrationCapacity: number | null;
   readonly registrationCount: number;
+  readonly hasRetainedImprovements?: boolean;
   readonly registrationClosed: boolean;
   readonly registrationStatus: EventRegistrationStatus;
 };
@@ -782,9 +783,24 @@ export type AdminProfileReview = {
   readonly noticeVersion: string;
   readonly privacyAgreedAt: string;
   readonly aiReviewAgreedAt: string;
+  readonly overseasTransferAgreedAt: string | null;
+  readonly agreedTransfer: ProfileReviewTransfer | null;
+  readonly transferCurrent: boolean;
+  readonly improvementAgreedAt: string | null;
+  readonly retentionExpiresAt: string | null;
+  readonly improvementExpiresAt: string | null;
+};
+
+export type AdminProfileReviewImprovement = {
+  readonly registrationId: number;
+  readonly noticeVersion: string | null;
+  readonly improvementAgreedAt: string | null;
+  readonly improvementExpiresAt: string | null;
+  readonly usable: boolean;
 };
 
 export type AdminProfileReviewSummary = {
   readonly registrations: readonly AdminProfileReview[];
   readonly averageSizeBytes: number | null;
+  readonly improvements?: readonly AdminProfileReviewImprovement[];
 };

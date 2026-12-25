@@ -2,11 +2,13 @@ import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { profileReviewOpen } from "@/features/events/types";
 
 const flags = vi.hoisted(() => ({ producerLoginEnabled: false, socialLoginEnabled: false, applicantProfileApiEnabled: false }));
 vi.mock("@/config/environment", () => ({ frontendEnvironment: flags }));
 vi.mock("@/features/monitoring/report-error", () => ({ reportError: vi.fn() }));
-vi.mock("./auth-handlers", () => ({ mockSessionRole: () => "ADMIN" }));
+const session = vi.hoisted(() => ({ memberId: 10, role: "ADMIN", status: "ACTIVE" }));
+vi.mock("./auth-handlers", () => ({ mockSessionRole: () => session.role, mockCurrentSession: () => session }));
 let worker: ReturnType<typeof setupServer> | undefined;
 let backend: Server;
 let origin: string;
@@ -14,6 +16,7 @@ let seen: string[];
 
 beforeEach(async () => {
   vi.resetModules();
+  Object.assign(session, { memberId: 10, role: "ADMIN" });
   Object.assign(flags, { producerLoginEnabled: false, socialLoginEnabled: false, applicantProfileApiEnabled: false });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-29T09:00:00Z"));
@@ -138,10 +141,90 @@ it.each([
 });
 
 const reviewWrite = {
+  endsOn: "2026-11-09",
   title: "점검", body: "본문", registrationType: "PROFILE_REVIEW", registrationEnabled: false,
   registrationConfirmationEnabled: false, registrationCapacity: 4, registrationNotice: "안내", applyLabel: "점검하기",
 };
 const legacyWrite = { title: "이전 요청", body: "본문", registrationEnabled: true, registrationConfirmationEnabled: false };
+
+async function submitReview(eventId: number, memberId: number, improvementAgreed = false) {
+  session.role = "APPLICANT";
+  session.memberId = memberId;
+  const event = await (await request("/public/events/" + eventId)).json();
+  const { PROFILE_REVIEW_NOTICE_VERSION } = await import("@/features/events/profile-review");
+  const url = origin + "/api/v1/events/" + eventId + "/profile-review-registrations";
+  const headers = { "Content-Type": "application/json", "X-Expected-Member-Id": String(memberId) };
+  const notice = {
+    privacyAgreed: true, aiReviewAgreed: true, overseasTransferAgreed: true,
+    noticeVersion: PROFILE_REVIEW_NOTICE_VERSION, noticeEndsOn: event.endsOn, noticeTransfer: event.profileReviewTransfer,
+  };
+  const pdf = new Blob(["%PDF-1.7\nxref\ntrailer\n<< /Root 1 0 R >>\nstartxref\n9\n%%EOF\n"]);
+  const file = { ...notice, originalFilename: "profile.pdf", size: pdf.size, contentType: "application/pdf" };
+  const upload = await fetch(url + "/pdf-uploads", { method: "POST", headers, body: JSON.stringify(file) });
+  expect(upload.status).toBe(201);
+  const target = await upload.json();
+  expect((await fetch(new URL(target.url, origin), { method: "PUT", headers: target.headers, body: pdf })).status).toBe(200);
+  const form = { ...notice, improvementAgreed, uploadKey: target.uploadKey, name: "배우", phone: "01012345678", email: "actor@example.test" };
+  expect((await fetch(url, { method: "POST", headers, body: JSON.stringify(form) })).status).toBe(201);
+  session.role = "ADMIN";
+}
+
+it("점검 신청의 가장 이른 기본 보관일까지 연장할 수 있고 파기 뒤에도 같은 행사를 연장할 수 없다", async () => {
+  await start();
+  const draft = await (await request("/admin/events/profile-review", "POST", reviewWrite)).json();
+  const path = "/admin/events/" + draft.id;
+  const change = (endsOn: string | null) => request(path + "/profile-review", "PUT", { ...reviewWrite, endsOn });
+  await request(path + "/status", "PATCH", { status: "PUBLISHED", expectedUpdatedAt: draft.updatedAt });
+  await submitReview(draft.id, 10);
+  expect((await change("2026-12-09")).status).toBe(200);
+  await submitReview(draft.id, 11);
+  const tooLate = await change("2026-12-10");
+  expect(tooLate.status).toBe(400);
+  expect(await tooLate.json()).toMatchObject({ code: "EVENT_INVALID_INPUT", message: expect.stringContaining("2026-12-09") });
+  expect((await change(null)).status).toBe(200);
+  vi.setSystemTime(new Date("2027-01-10T00:00:00+09:00"));
+  const current = await (await request(path)).json();
+  expect(current).toMatchObject({ registrationCount: 0, registrationStatus: "ENDED" });
+  await request(path + "/status", "PATCH", { status: "HIDDEN", expectedUpdatedAt: current.updatedAt });
+  await rejected(await change("2027-01-31"), 400, "EVENT_INVALID_INPUT");
+  expect((await (await request(path)).json()).endsOn).toBeNull();
+});
+
+it("개선용 PDF만 보관하는 동안 숨겨도 삭제와 유형 변경을 막고 최종 파기 후 해제한다", async () => {
+  await start();
+  const draft = await (await request("/admin/events/profile-review", "POST", reviewWrite)).json();
+  const path = "/admin/events/" + draft.id;
+  const published = await (await request(path + "/status", "PATCH", { status: "PUBLISHED", expectedUpdatedAt: draft.updatedAt })).json();
+  await submitReview(draft.id, 10, true);
+  await submitReview(draft.id, 11);
+  const visible = await (await request("/public/events/" + draft.id)).json();
+  expect(visible).not.toHaveProperty("hasRetainedImprovements");
+  vi.setSystemTime(new Date("2026-12-10T00:00:00+09:00"));
+  const hidden = await (await request(path + "/status", "PATCH", { status: "HIDDEN", expectedUpdatedAt: published.updatedAt })).json();
+  expect(hidden).toMatchObject({ registrationCount: 0, hasRetainedImprovements: true });
+  const summary = await (await request(path + "/profile-review-registrations")).json();
+  expect(summary.improvements).toHaveLength(1);
+  expect(summary.improvements[0]).toMatchObject({ registrationId: 1, usable: true });
+  expect(summary.registrations).toEqual([]);
+  const remove = () => request(path + "?expectedUpdatedAt=" + encodeURIComponent(hidden.updatedAt), "DELETE");
+  await rejected(await remove(), 409, "EVENT_CHANGED");
+  await rejected(await request(path, "PUT", { ...legacyWrite, registrationType: "GENERAL" }), 400, "EVENT_INVALID_INPUT");
+  vi.setSystemTime(new Date("2027-11-10T00:00:00+09:00"));
+  expect(await (await request(path)).json()).toMatchObject({ hasRetainedImprovements: false });
+  expect((await remove()).status).toBe(204);
+});
+
+it("종료일이 없는 점검 글은 공개해도 관리자와 공개 화면 모두 접수 불가다", async () => {
+  await start();
+  const draft = await (await request("/admin/events/profile-review", "POST", { ...reviewWrite, endsOn: null })).json();
+  const publish = await request("/admin/events/" + draft.id + "/status", "PATCH", {
+    status: "PUBLISHED", expectedUpdatedAt: draft.updatedAt,
+  });
+  expect(await publish.json()).toMatchObject({ status: "PUBLISHED", registrationStatus: "DISABLED" });
+  const event = await (await request("/public/events/" + draft.id)).json();
+  expect(event).toMatchObject({ registrationStatus: "DISABLED", registrationOpen: false });
+  expect(profileReviewOpen({ ...event, registrationStatus: "OPEN", registrationOpen: true })).toBe(false);
+});
 
 it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진은 계속 차단한다", async () => {
   await start();
@@ -160,9 +243,15 @@ it("점검 초안은 공개 뒤에만 보이며 일반 신청과 명함 사진�
   expect((await request(publicPath)).status).toBe(404);
   const publish = await request(path + "/status", "PATCH", { status: "PUBLISHED", expectedUpdatedAt: edited.updatedAt });
   expect(await publish.json()).toMatchObject({ status: "PUBLISHED", registrationStatus: "OPEN" });
-  expect(await (await request(publicPath)).json()).toMatchObject({
+  const detail = await (await request(publicPath)).json();
+  expect(detail).toMatchObject({
     registrationType: "PROFILE_REVIEW", registrationEnabled: false, registrationOpen: true, businessCardOpen: false,
+    profileReviewTransfer: { countries: "미국 (가상 자료 테스트용)", retentionPeriod: "테스트에서는 외부로 전송하지 않습니다." },
   });
+  expect(profileReviewOpen(detail)).toBe(true);
+  for (const profileReviewTransfer of [null, undefined, { countries: "", retentionPeriod: "7일" }, { countries: "미국", retentionPeriod: " " }]) {
+    expect(profileReviewOpen({ ...detail, profileReviewTransfer })).toBe(false);
+  }
   expect((await (await request("/public/events")).json()).events).toContainEqual(
     expect.objectContaining({ id: event.id, registrationStatus: "OPEN" }),
   );

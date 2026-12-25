@@ -4,7 +4,9 @@ import static art.yesulin.event.domain.EventErrorCode.PDF_UPLOAD_LIMIT;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_NOT_FOUND;
 
 import art.yesulin.auth.domain.member.MemberRepository;
+import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.review.ProfileReviewForm;
+import art.yesulin.event.domain.review.ProfileReviewForm.Consent;
 import art.yesulin.event.domain.review.ProfileReviewRegistration;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.event.domain.review.ProfileReviewUpload;
@@ -14,6 +16,7 @@ import art.yesulin.global.exception.BusinessException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,8 +41,10 @@ public class ProfileReviewService {
     private final Clock clock;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public UploadTarget prepare(long eventId, long memberId, String filename, String contentType, long size) {
-        admission.check(eventId, memberId);
+    public UploadTarget prepare(
+            long eventId, long memberId, String filename, String contentType, long size, Consent consent
+    ) {
+        admission.check(eventId, memberId, consent.noticeEndsOn());
         ProfileReviewUpload upload = new ProfileReviewUpload(eventId, memberId, filename, contentType, size);
         requireUploadCapacity(memberId);
         PresignedUpload target = storage.prepare(upload);
@@ -59,7 +64,7 @@ public class ProfileReviewService {
 
     @Transactional(propagation = Propagation.NEVER)
     public Receipt register(long eventId, long memberId, ProfileReviewForm form) {
-        admission.check(eventId, memberId);
+        admission.check(eventId, memberId, form.consent().noticeEndsOn());
         ProfileReviewUpload upload = uploads.findByUploadKeyAndEventIdAndMemberId(form.uploadKey(), eventId, memberId)
                 .orElseThrow(ProfileReviewUpload::unavailable);
         upload.requireAvailable(clock.instant());
@@ -70,16 +75,17 @@ public class ProfileReviewService {
     }
 
     private Receipt accept(long eventId, long memberId, ProfileReviewForm form) {
-        admission.checkForUpdate(eventId, memberId);
+        Event event = admission.lockForRegistration(eventId, memberId, form.consent().noticeEndsOn());
         ProfileReviewUpload upload = uploads.lockOwned(form.uploadKey(), eventId, memberId)
                 .orElseThrow(ProfileReviewUpload::unavailable);
         ProfileReviewRegistration registration = new ProfileReviewRegistration(upload, form, clock.instant());
+        event.limitProfileReviewEndTo(form.consent().lastRetentionDay());
         return Receipt.from(registrations.save(registration));
     }
 
     @Transactional(readOnly = true)
     public Receipt mine(long eventId, long memberId) {
-        return registrations.findByEventIdAndMemberId(eventId, memberId).map(Receipt::from).orElseGet(() -> {
+        return current(eventId, memberId).map(Receipt::from).orElseGet(() -> {
             admission.published(eventId);
             return new Receipt(null, null);
         });
@@ -87,11 +93,16 @@ public class ProfileReviewService {
 
     @Transactional(readOnly = true)
     public SubmittedPdf submittedPdf(long eventId, long memberId) {
-        return registrations.findByEventIdAndMemberId(eventId, memberId)
+        return current(eventId, memberId)
                 .flatMap(row -> uploads.findByUploadKeyAndEventIdAndMemberId(row.getUploadKey(), eventId, memberId))
                 .filter(upload -> upload.getCleanupAt() == null)
                 .map(upload -> new SubmittedPdf(upload.objectKey(), upload.getSizeBytes()))
                 .orElseThrow(() -> new BusinessException(REGISTRATION_NOT_FOUND, "본인이 제출한 점검 PDF를 찾을 수 없습니다."));
+    }
+
+    private Optional<ProfileReviewRegistration> current(long eventId, long memberId) {
+        return registrations.findByEventIdAndMemberId(eventId, memberId)
+                .filter(registration -> registration.availableAt(clock.instant()));
     }
 
     public record SubmittedPdf(String objectKey, long size) {

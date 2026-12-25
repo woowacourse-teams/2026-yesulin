@@ -62,6 +62,52 @@ class EventRegistrationTypeMigrationTest {
                 () -> jdbc.update("update events set registration_type = 'UNKNOWN' where id = 1"));
     }
 
+    @Test
+    void legacyCleanupScheduleCannotBecomeEvidenceOfActiveConsent() {
+        migrate("20261225140900");
+        jdbc.update("""
+                insert into profile_review_uploads (upload_key, event_id, size_bytes, expires_at, cleanup_at,
+                    improvement_registration_id, improvement_notice_version, improvement_agreed_at)
+                values ('detached', 1, 10, current_timestamp, '2030-01-01', 17, 'profile-review-v2', current_timestamp)
+                """);
+
+        migrate("20261225143500");
+
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from profile_review_uploads where improvement_registration_id = 17
+                    and improvement_expires_at is null and improvement_use_stopped = true
+                    and cleanup_at = '2030-01-01'
+                """, Integer.class));
+    }
+
+    @Test
+    void addingRetentionDoesNotInventConsentOrExpiryForAcceptedLegacyReviews() {
+        migrate("20261225110600");
+        insertPublished(1, "PROFILE_REVIEW", false);
+        jdbc.update("""
+                insert into profile_review_uploads (upload_key, event_id, member_id, size_bytes, expires_at)
+                values ('legacy', 1, 2, 99, current_timestamp)
+                """);
+        jdbc.update("""
+                insert into profile_review_registrations (event_id, member_id, upload_key, name, phone, email,
+                    notice_version, privacy_agreed_at, ai_review_agreed_at, created_at)
+                values (1, 2, 'legacy', '배우', '010-0000-0001', 'old@example.test', 'profile-review-v1',
+                    current_timestamp, current_timestamp, current_timestamp)
+                """);
+
+        migrate("20261225140900");
+
+        assertNull(value(1, "profile_review_end_limit"));
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from profile_review_registrations r
+                join profile_review_uploads u on r.upload_key = u.upload_key
+                where r.notice_version = 'profile-review-v1' and r.overseas_transfer_agreed_at is null
+                    and r.improvement_agreed_at is null and r.retention_expires_at is null
+                    and r.transfer_countries is null and r.transfer_retention is null
+                    and r.improvement_expires_at is null and u.member_id = 2 and u.cleanup_at is null
+                """, Integer.class));
+    }
+
     private void migrate(String version) {
         Flyway.configure().dataSource(source).locations("classpath:db/migration")
                 .target(MigrationVersion.fromVersion(version)).load().migrate();

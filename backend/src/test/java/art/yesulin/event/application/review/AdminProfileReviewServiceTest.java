@@ -10,8 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import art.yesulin.event.application.EventRegistrationPolicy;
+import art.yesulin.event.application.EventRegistrationPolicy.Transfer;
 import art.yesulin.event.application.review.AdminProfileReviewService.Applicant;
 import art.yesulin.event.application.review.AdminProfileReviewService.Document;
+import art.yesulin.event.application.review.AdminProfileReviewService.Improvement;
 import art.yesulin.event.application.review.AdminProfileReviewService.Summary;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventContent;
@@ -34,13 +37,17 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest(properties = {
@@ -52,6 +59,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 @Import(ObjectStorageTestConfiguration.class)
 class AdminProfileReviewServiceTest {
 
+    private static final LocalDate END = LocalDate.of(2040, 2, 29);
     private static final Instant AT = Instant.parse("2026-12-01T03:00:00Z");
     private static final byte[] FIRST = "%PDF-a".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] SECOND = "%PDF-bb".getBytes(StandardCharsets.US_ASCII);
@@ -64,6 +72,8 @@ class AdminProfileReviewServiceTest {
     private ProfileReviewRegistrationRepository registrations;
     @Autowired
     private ProfileReviewUploadRepository uploads;
+    @Autowired
+    private ProfileReviewRetention retention;
     @Autowired
     private EventRepository events;
     @Autowired
@@ -90,7 +100,150 @@ class AdminProfileReviewServiceTest {
         assertEquals(6.5, summary.averageSizeBytes());
         assertEquals(List.of(first, second), summary.registrations().stream().map(Applicant::id).toList());
         assertEquals(new Applicant(first, "배우", "010-1234-5678", "a@example.test", AT, FIRST.length,
-                ProfileReviewForm.NOTICE_VERSION, AT, AT), summary.registrations().getFirst());
+                ProfileReviewForm.NOTICE_VERSION, AT, AT, AT, AT, Instant.parse("2040-03-30T15:00:00Z"),
+                Instant.parse("2041-02-28T15:00:00Z"), new Transfer("US", "TEST ONLY"), true),
+                summary.registrations().getFirst());
+    }
+
+    @Test
+    void changedOrUnavailableTransferTermsKeepTheOriginalNoticeAndHoldTransfer() {
+        long event = draft();
+        final long id = register(event, 24, FIRST);
+        assertTransferOnHold(event, new EventRegistrationPolicy("CA", "TEST ONLY"));
+        assertTransferOnHold(event, new EventRegistrationPolicy("US", "NEW PERIOD"));
+        assertTransferOnHold(event, new EventRegistrationPolicy("", ""));
+        assertArrayEquals(FIRST, downloads.read(service.preparePdf(7, event, id)));
+    }
+
+    private void assertTransferOnHold(long event, EventRegistrationPolicy policy) {
+        AdminProfileReviewService changed = new AdminProfileReviewService(events, policy, registrations, uploads, audit,
+                Clock.systemUTC());
+        Applicant applicant = changed.list(event).registrations().getFirst();
+        assertEquals(new Transfer("US", "TEST ONLY"), applicant.agreedTransfer());
+        assertFalse(applicant.transferCurrent());
+    }
+
+    @Test
+    void missingConsentDetailNeverFallsBackToCurrentConfiguration() {
+        long event = draft();
+        long id = register(event, 33, FIRST);
+        jdbc.update("update profile_review_registrations set transfer_countries = null where id = ?", id);
+        Applicant applicant = service.list(event).registrations().getFirst();
+        assertNull(applicant.agreedTransfer());
+        assertFalse(applicant.transferCurrent());
+    }
+
+    @Test
+    void legacyRegistrationRemainsDownloadableWithoutInferringTransferConsent() {
+        long event = draft();
+        long id = register(event, 25, FIRST);
+        jdbc.update("""
+                update profile_review_registrations
+                set notice_version = 'profile-review-v1', overseas_transfer_agreed_at = null,
+                    improvement_agreed_at = null, retention_expires_at = null, improvement_expires_at = null
+                where id = ?
+                """, id);
+
+        Applicant applicant = service.list(event).registrations().getFirst();
+
+        assertEquals("profile-review-v1", applicant.noticeVersion());
+        assertNull(applicant.overseasTransferAgreedAt());
+        assertNull(applicant.agreedTransfer());
+        assertFalse(applicant.transferCurrent());
+        assertNull(applicant.improvementAgreedAt());
+        assertNull(applicant.retentionExpiresAt());
+        assertNull(applicant.improvementExpiresAt());
+        assertArrayEquals(FIRST, downloads.read(service.preparePdf(7, event, id)));
+    }
+
+    @Test
+    void expiredRegistrationsAreImmediatelyExcludedFromAllExportsAndAverages() {
+        long event = draft();
+        long expired = register(event, 31, FIRST);
+        long current = register(event, 32, SECOND);
+        jdbc.update("update profile_review_registrations set retention_expires_at = ? where id = ?", AT, expired);
+
+        Summary result = service.list(event);
+        assertEquals((double) SECOND.length, result.averageSizeBytes());
+        assertEquals(List.of(current), result.registrations().stream().map(Applicant::id).toList());
+        assertEquals(List.of(current), service.prepareArchive(7, event).stream().map(Document::id).toList());
+        rejected(REGISTRATION_NOT_FOUND, () -> service.preparePdf(7, event, expired));
+    }
+
+    @Test
+    void onlyDetachedConsentRemainsAfterBaseExpiryAndItCannotReopenExports() {
+        long event = draft();
+        long id = register(event, 51, FIRST);
+        assertTrue(service.list(event).improvements().isEmpty());
+        expireBase(id);
+        assertTrue(service.list(event).improvements().isEmpty());
+        assertTrue(service.list(event).registrations().isEmpty());
+        detach();
+
+        Summary summary = service.list(event);
+        assertEquals(List.of(new Improvement(id, ProfileReviewForm.NOTICE_VERSION, AT,
+                Instant.parse("2041-02-28T15:00:00Z"), true)), summary.improvements());
+        assertTrue(summary.registrations().isEmpty());
+        assertNull(summary.averageSizeBytes());
+        assertTrue(service.list(draft()).improvements().isEmpty());
+        rejected(REGISTRATION_NOT_FOUND, () -> service.preparePdf(7, event, id));
+        rejected(REGISTRATION_NOT_FOUND, () -> service.prepareArchive(7, event));
+    }
+
+    @Test
+    void expiryAndDeletionRetryCannotExtendOrReactivateImprovementConsent() {
+        long event = draft();
+        long id = register(event, 52, FIRST);
+        expireBase(id);
+        detach();
+        Instant end = Instant.parse("2041-02-28T15:00:00Z");
+        assertTrue(at(event, end.minusSeconds(1)).usable());
+        assertFalse(at(event, end).usable());
+
+        Instant withdrawn = end.minusSeconds(3600);
+        jdbc.update("update profile_review_uploads set cleanup_at = ? where improvement_registration_id = ?",
+                withdrawn, id);
+        assertFalse(at(event, withdrawn).usable());
+        ProfileReviewUpload upload = uploads.retainedImprovements(event).getFirst();
+        assertEquals(1, uploads.reserveCleanup(upload.getUploadKey(), withdrawn, end));
+        Improvement retrying = at(event, withdrawn.plusSeconds(1));
+        assertEquals(end, retrying.improvementExpiresAt());
+        assertFalse(retrying.usable());
+    }
+
+    @Test
+    void incompleteOrStoppedGrantFailsClosedWithoutChangingTheOtherReceipts() {
+        long event = draft();
+        long first = register(event, 53, FIRST);
+        long second = register(event, 54, SECOND);
+        expireBase(first);
+        expireBase(second);
+        detach();
+        jdbc.update("update profile_review_uploads set improvement_expires_at = null "
+                + "where improvement_registration_id = ?", first);
+        List<Improvement> results = service.list(event).improvements();
+        assertEquals(List.of(first, second), results.stream().map(Improvement::registrationId).toList());
+        assertNull(results.getFirst().improvementExpiresAt());
+        assertFalse(results.getFirst().usable());
+        assertTrue(results.getLast().usable());
+        jdbc.update("update profile_review_uploads set improvement_use_stopped = true "
+                + "where improvement_registration_id = ?", second);
+        assertFalse(service.list(event).improvements().getLast().usable());
+    }
+
+    private Improvement at(long event, Instant now) {
+        Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+        EventRegistrationPolicy policy = new EventRegistrationPolicy("US", "TEST ONLY");
+        return new AdminProfileReviewService(events, policy, registrations, uploads, audit, clock)
+                .list(event).improvements().getFirst();
+    }
+
+    private void expireBase(long id) {
+        jdbc.update("update profile_review_registrations set retention_expires_at = ? where id = ?", AT, id);
+    }
+
+    private void detach() {
+        retention.expire(AT, PageRequest.of(0, 200));
     }
 
     @Test
@@ -166,15 +319,17 @@ class AdminProfileReviewServiceTest {
     }
 
     private long draft() {
-        EventContent content = new EventContent("점검", null, "안내", null, null, null, null, false, null,
+        EventContent content = new EventContent("점검", null, "안내", null, END, null, null, false, null,
                 null, null, false, null, 30, null, EventRegistrationType.PROFILE_REVIEW);
         return events.save(new Event(content, null, null, 1, AT)).getId();
     }
 
     private long register(long event, long member, byte[] file) {
         ProfileReviewUpload upload = upload(event, member, file);
+        ProfileReviewForm.Consent consent = new ProfileReviewForm.Consent(
+                ProfileReviewForm.NOTICE_VERSION, END, true, true, true, "US", "TEST ONLY");
         ProfileReviewForm form = new ProfileReviewForm(upload.getUploadKey(), "배우", "01012345678",
-                "a@example.test", ProfileReviewForm.NOTICE_VERSION, true, true);
+                "a@example.test", consent, true);
         ProfileReviewRegistration registration = new ProfileReviewRegistration(upload, form, AT);
         uploads.save(upload);
         return registrations.save(registration).getId();

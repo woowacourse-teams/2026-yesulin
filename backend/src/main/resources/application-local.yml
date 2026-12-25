@@ -13,6 +13,10 @@ spring:
       - classpath:db/local
 
 yesulin:
+  event:
+    profile-review:
+      transfer-countries: "미국 (가상 자료 테스트용)"
+      transfer-retention: "테스트에서는 외부로 전송하지 않습니다."
   pdf-ai:
     enabled: ${YESULIN_PDF_AI_ENABLED:false}
     provider: gemini

@@ -647,8 +647,8 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 | Method | 하위 경로 | Request | Response |
 | --- | --- | --- | --- |
-| POST | `/pdf-uploads` | `originalFilename`, `contentType`, `size` | 201 · `uploadKey`, `url`, `method`, `headers`, `expiresAt`, `noticeVersion` |
-| POST | 기본 경로 | `uploadKey`, `name`, `phone`, `email`, `noticeVersion`, `privacyAgreed`, `aiReviewAgreed` | 201 · `id`, `createdAt` |
+| POST | `/pdf-uploads` | `originalFilename`, `contentType`, `size`, `noticeVersion`, `noticeEndsOn`, `noticeTransfer`, `privacyAgreed`, `aiReviewAgreed`, `overseasTransferAgreed` | 201 · `uploadKey`, `url`, `method`, `headers`, `expiresAt`, `noticeVersion` |
+| POST | 기본 경로 | `uploadKey`, `name`, `phone`, `email`, `noticeVersion`, `noticeEndsOn`, `noticeTransfer`, `privacyAgreed`, `aiReviewAgreed`, `overseasTransferAgreed`, 선택 `improvementAgreed` | 201 · `id`, `createdAt` |
 | GET | `/me` | 없음 | 200 · 본인의 `id`, `createdAt` 또는 미신청이면 두 값 모두 null |
 
 - 파일 하나의 이름(255자 이내, .pdf), `application/pdf`, 1~26,214,400바이트를 보낸다. 발급된 헤더 그대로
@@ -657,7 +657,12 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
   정리 대기 중인 키도 포함한다. 접수 확정 또는 [임시 파일 정리](storage.md#이벤트-프로필-점검-pdf)가 끝나면 한 자리가 빈다.
   한도에 도달하면 새 키 발급만 429 `EVENT_PDF_UPLOAD_LIMIT`으로 거절한다. 이미 발급받은 유효한 키로는 신청할 수 있다.
 - 이름은 50자 이내, 국내 휴대폰 번호는 하이픈 없이도 입력 가능하며 이메일은 254자 이내다.
-  고지한 버전(`profile-review-v1`)과 개인정보 및 AI 점검 동의 두 값이 모두 true여야 한다.
+  고지 버전은 `profile-review-v2`다. 개인정보 수집·이용, AI 점검, 국외 이전은 각각 JSON 불리언 true여야 한다.
+  PDF 인식·점검 품질 개선은 선택 사항이다. 명시적인 true만 동의로 기록한다. 문자열이나 숫자를 참으로 변환하지 않는다.
+- 업로드 주소 발급과 최종 신청에서 각각 세 동의와 고지 내용을 확인한다. 발급에는 연락처나 품질 개선 선택을 보내지 않는다.
+  신청자가 확인한 공개 상세의 `endsOn`(한국 날짜)과 `profileReviewTransfer`(아래 두 문자열)를 각각 `noticeEndsOn`과
+  `noticeTransfer`로 보낸다. 필수 날짜·객체 누락이나 국가·기간이 공백이면 400 `INVALID_REQUEST`, 접수 가능한 행사에서 고지한 종료일 또는
+  이전 조건이 현재 값과 다르면 409 `EVENT_CHANGED`다. 새 내용을 읽고 다시 신청한다. 이전 버전으로 새 접수를 받지 않는다.
 - 세 요청 모두 신청서 진입 당시 회원 번호를 `X-Expected-Member-Id` 헤더에 한 번 보낸다.
   값은 선행 0 없는 양의 10진 정수(최대 9223372036854775807)다. 누락·중복·형식 오류는 400 `INVALID_REQUEST`다.
   로그인·권한 확인 후 세션 회원과 다르면 발급·접수·본인 조회 전에 409 `EVENT_MEMBER_CHANGED`로 거절한다.
@@ -679,12 +684,24 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 | 경로 | 200 응답 |
 | --- | --- |
-| 기본 경로 | `registrations`(접수 번호 오름차순), `averageSizeBytes`(산술평균, 접수 0건이면 null) |
+| 기본 경로 | `registrations`(접수 번호 오름차순), `averageSizeBytes`(산술평균, 접수 0건이면 null), `improvements`(분리 보관 중인 개선 동의 배열) |
 | `/{registrationId}/pdf` | `application/pdf` 첨부 파일 `profile-{registrationId}.pdf` |
 | `/archive` | `application/zip` 첨부 파일 `profiles-event-{eventId}.zip`에 같은 이름의 개별 PDF 전체 |
 
-- 각 항목은 `id`, `name`, `phone`, `email`, `createdAt`, `sizeBytes`, `noticeVersion`,
-  `privacyAgreedAt`, `aiReviewAgreedAt`을 담는다. 시각은 UTC ISO 8601이다. 회원 번호와 저장소 키는 내리지 않는다.
+- `registrations`의 각 항목은 `id`, `name`, `phone`, `email`, `createdAt`, `sizeBytes`, `noticeVersion`,
+  `privacyAgreedAt`, `aiReviewAgreedAt`, `overseasTransferAgreedAt`, `improvementAgreedAt`과
+  기본 자료·품질 개선용 PDF 각각의 접근 종료 시각 `retentionExpiresAt`, `improvementExpiresAt`을 담는다(UTC ISO 8601).
+  v1의 추가 시각과 개선 미동의자의 개선 시각·기한은 null이다. 회원 번호와 저장소 키는 내리지 않는다.
+- `agreedTransfer`는 신청 당시 동의한 이전 국가(`countries`)와 수령자의 보유 기간(`retentionPeriod`)이다.
+  국외 이전 동의 시각이나 유효한 두 항목이 없으면 null이다. `transferCurrent`는 고지 버전이 현재와 같고
+  그때 동의한 두 항목이 모두 현재 유효한 운영 설정과 일치할 때만 true다. 기존 기록을 현재 설정으로 채우지 않는다.
+  불일치 시 외부 전송은 보류하며 점검용 파일을 내려받는 관리자 권한과 구분한다.
+- [기본 보관 기간](storage.md#이벤트-프로필-점검-pdf)이 지나면 정리 작업 전에도 본인 조회·가져오기·관리자 명단·
+  개별 다운로드·전체 ZIP·평균에서 제외한다. 품질 개선 동의자도 동일하다. 이미 시작된 전송은 소급 취소하지 않는다.
+- `improvements`는 분리 후 파일 파기까지 해당 행사의 `registrationId` 오름차순으로 제공한다.
+  각 항목에는 접수 번호 외에 `noticeVersion`, `improvementAgreedAt`, `improvementExpiresAt`, `usable`만 있다.
+  고지 버전·동의 시각·기한이 없거나 유효하지 않은 경우, 철회·만료·삭제 재시도 중이거나 정리 예약이 원래 기한과 다르면
+  `usable=false`다. 확인할 행이 없으면 빈 배열이다. 이 정보로 일반 신청자나 파일에 접근할 수 없다.
 - 미인증 401, 관리자 외 403, 없는 행사·다른 행사 유형 404 `EVENT_NOT_FOUND`다.
   해당 행사에 없는 접수 번호나 0건 ZIP은 404 `EVENT_REGISTRATION_NOT_FOUND`다.
 - [저장소에서 파일을 확인](storage.md#이벤트-프로필-점검-pdf)할 수 없으면 전송 시작 전에는
@@ -732,9 +749,16 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 `400 EVENT_INVALID_INPUT`이다. 두 불리언 `registrationEnabled`와 `registrationConfirmationEnabled` 자체가 빠지면 `400 INVALID_REQUEST`다.
 
 점검과 다른 유형 사이의 전환은 공개 중이거나 기존 신청이 있으면 양방향 모두 거절한다.
+분리 보관한 개선용 PDF가 남아 있는 점검 글의 유형 변경도 `400 EVENT_INVALID_INPUT`으로 거절한다.
 점검 유형을 유지하면 공개 이후나 접수가 있는 상태에도 내용·정원·안내를 수정할 수 있다.
+동의 v2로 접수가 확정될 때마다 해당 행사에 허용할 마지막 종료일을 현재 한도와 신청 당시 종료일 + 30일 중
+이른 날짜로 정한다. 한도를 넘긴 종료일로 점검 글을 수정하면 `400 EVENT_INVALID_INPUT`과 허용 날짜를 반환한다.
+종료일을 비우거나 숨김·재개·자료 파기를 거쳐도 한도는 남는다. 더 긴 기간은 새 행사로 접수한다.
 점검 행사는 공개 후에도 `registrationEnabled=false`, `businessCardOpen=false`다. 회원 접수 가능 여부는
-`registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 점검 행사에 대한 일반 신청·명함 사진 준비는
+`registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 공개 상세의 `profileReviewTransfer`는
+점검 행사에 설정한 국외 이전 국가(`countries`)와 수령자의 보유·이용 기간(`retentionPeriod`)이다. 그 외에는 null이다.
+두 값 중 하나라도 비거나 잘못됐거나 종료일이 없거나 9998-12-30을 넘으면 공개 글은 유지하되 모집 중 상태를
+`DISABLED`로 표시하고 신규 발급과 접수를 막는다. 기존 접수 확인은 유지한다. 점검 행사에 대한 일반 신청·명함 사진 준비는
 공개 여부에 관계없이 `404 EVENT_NOT_FOUND`다.
 
 `WriteEventRequest`는 `title`(필수, 100자), `summary`(목록 소개, 200자), `body`(필수 개요, 대표 이미지 옆에 보이는 자유 형식 텍스트, 줄바꿈 유지, 2000자),
@@ -755,9 +779,11 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 새 글은 `PENDING`이다. 상태 변경은 `PUBLISHED`와 `HIDDEN`만 받으며, 공개하거나 내린 글을 `PENDING`으로 되돌리면 400이다.
 `AdminEventResult`는 저장된 모든 항목(`detailBody`, `detailImageUrls` 포함)과 이미지 공개 주소(`coverImageUrl`, `banner.desktopImageUrl`, `banner.mobileImageUrl`),
 지금 메인 배너에 보이는지(`bannerVisible`, 아래 배너 API와 같은 기준이라 5개 제한에 밀린 글은 false), `phase`, `status`, `createdAt`, `updatedAt`을 담는다. 운영 목록은 최근 만든 200건까지 준다.
+관리자 응답의 `hasRetainedImprovements`는 해당 점검 행사에 분리된 개선용 PDF가 남아 있는지 나타낸다.
+삭제 재시도 중에도 true다. 정원과 신청 수에 더하지 않고 공개 목록·상세에는 제공하지 않는다.
 공개·숨김은 JSON 본문에, 삭제는 쿼리에 운영자가 확인한 `updatedAt`을 정밀도 손실 없이 `expectedUpdatedAt`(ISO 8601)으로 보낸다.
 기존 일반·외부 요청은 생략할 수 있다. 점검 행사에서 누락되거나 어느 유형이든 전송한 시각이 최신 값과 다르면
-`409 EVENT_CHANGED`다. 최신 값을 보내도 점검 행사가 공개 중이거나 일반·점검 신청이 있으면 삭제 시 같은 오류를 반환한다.
+`409 EVENT_CHANGED`다. 최신 값을 보내도 점검 행사가 공개 중이거나 일반·점검 신청 또는 분리 보관한 개선용 PDF가 있으면 삭제 시 같은 오류를 반환한다.
 충돌 시 최신 설정과 신청 현황을 다시 확인한다. 삭제가 허용되면 글과 일반 참가 신청을 지우고 대표·상세·배너 이미지·신청 사진은 커밋 뒤 저장소에서 지운다. 같은 이벤트의 다른 이미지 위치에서 계속 쓰는 객체는 수정 시 지우지 않는다.
 없는 글은 `404 EVENT_NOT_FOUND`다. 생성·수정·상태 변경·삭제는 `admin_audit_logs`에 `EVENT_CREATED`·`EVENT_EDITED`·
 `EVENT_STATUS_CHANGED`·`EVENT_DELETED`로 남기며 글 원문은 담지 않는다.

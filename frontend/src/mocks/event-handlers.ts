@@ -6,8 +6,9 @@ import type { AdminEvent, AdminEventBusinessCard, AdminEventRegistration, AdminE
 import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/events/types";
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
-import type { ReviewSubmission } from "./admin-profile-review-handlers";
-import { profileReviewHandlers } from "./profile-review-handlers";
+import { MockReviewSubmissions } from "./admin-profile-review-handlers";
+import { lastProfileReviewDay, validProfileReviewEnd } from "@/features/events/korea-time";
+import { mockProfileReviewTransfer, profileReviewHandlers } from "./profile-review-handlers";
 import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
 import {
   invalidCareerMonth, invalidRegistration, registrationInput, sameRegistration, validRegistrationRequest, type RegistrationInput,
@@ -134,7 +135,7 @@ function refreshed(event: Mutable<AdminEvent>): AdminEvent {
   event.registrationCount = countOf(event.id);
   event.registrationStatus = registrationStatusOf(event);
   event.bannerVisible = shownBanners(today).some((shown) => shown.id === event.id);
-  return { ...event };
+  return { ...event, hasRetainedImprovements: reviews.improvements(event.id).length > 0 };
 }
 
 function toSummary(event: AdminEvent): PublicEventSummary {
@@ -150,10 +151,17 @@ function toSummary(event: AdminEvent): PublicEventSummary {
   };
 }
 
-const reviews = new Map<string, ReviewSubmission>();
+const reviews = new MockReviewSubmissions();
+const reviewEndLimits = new Map<number, string>();
+
+function recordReviewLimit(eventId: number, retentionExpiresAt: string) {
+  const limit = lastProfileReviewDay(retentionExpiresAt);
+  const previous = reviewEndLimits.get(eventId);
+  if (!previous || previous > limit) reviewEndLimits.set(eventId, limit);
+}
 
 function countOf(eventId: number): number {
-  return generalCount(eventId) + [...reviews.values()].filter((review) => review.eventId === eventId).length;
+  return generalCount(eventId) + [...reviews.active().values()].filter((review) => review.eventId === eventId).length;
 }
 
 function generalCount(eventId: number): number {
@@ -162,9 +170,11 @@ function generalCount(eventId: number): number {
 
 function registrationStatusOf(event: AdminEvent): EventRegistrationStatus {
   if (!isPublic(event) || event.registrationType === "EXTERNAL") return "DISABLED";
-  if (event.phase === "ENDED") return "ENDED";
+  const limit = reviewEndLimits.get(event.id);
+  if (event.phase === "ENDED" || (event.registrationType === "PROFILE_REVIEW" && limit && koreaToday() > limit)) return "ENDED";
   if (event.registrationClosed) return "CLOSED";
   if (event.registrationCapacity !== null && countOf(event.id) >= event.registrationCapacity) return "FULL";
+  if (event.registrationType === "PROFILE_REVIEW" && !validProfileReviewEnd(event.endsOn)) return "DISABLED";
   return "OPEN";
 }
 
@@ -175,6 +185,7 @@ function acceptsRegistrations(event: AdminEvent): boolean {
 function toPublic(event: AdminEvent): PublicEvent {
   return {
     ...toSummary(event),
+    ...reviewNotice(event),
     body: event.body,
     detailBody: event.detailBody,
     detailImageUrls: event.detailImageUrls,
@@ -193,6 +204,11 @@ function toPublic(event: AdminEvent): PublicEvent {
     businessCardClosesAt: event.businessCardClosesAt,
     businessCardOpen: acceptsBusinessCards(event),
   };
+}
+
+function reviewNotice(event: AdminEvent) {
+  if (event.registrationType !== "PROFILE_REVIEW") return {};
+  return { profileReviewTransfer: mockProfileReviewTransfer };
 }
 
 function acceptsBusinessCards(event: AdminEvent): boolean {
@@ -284,6 +300,7 @@ function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null
   if (event && (write.registrationType === "PROFILE_REVIEW") !== (event.registrationType === "PROFILE_REVIEW")) {
     if (event.status === "PUBLISHED") return "신청 방식을 변경하려면 먼저 이벤트를 숨겨 주세요.";
     if (countOf(event.id)) return "기존 신청자가 있어 신청 방식을 변경할 수 없습니다.";
+    if (reviews.improvements(event.id).length) return "품질 개선용 PDF를 모두 파기한 뒤 신청 방식을 변경할 수 있어요.";
   }
   if (!write.title?.trim() || !write.body?.trim()) return "제목과 본문은 필수입니다.";
   if ((write.body?.length ?? 0) > EVENT_BODY_MAX_LENGTH || (write.detailBody?.length ?? 0) > EVENT_BODY_MAX_LENGTH) {
@@ -292,6 +309,10 @@ function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null
   const detailUrls = write.detailImageUrls ?? [];
   if (detailUrls.length > MAX_EVENT_DETAIL_IMAGES || detailUrls.some((url) => !url?.trim()) || new Set(detailUrls).size !== detailUrls.length) return "상세 이미지 개수와 중복을 확인해 주세요.";
   if (write.startsOn && write.endsOn && write.endsOn < write.startsOn) return "종료일은 시작일보다 앞설 수 없습니다.";
+  const limit = event && reviewEndLimits.get(event.id);
+  if (write.registrationType === "PROFILE_REVIEW" && limit && write.endsOn && write.endsOn > limit) {
+    return `기존 신청의 기본 보관 기한(${limit})을 넘겨 모집하려면 새 이벤트를 만들어 주세요.`;
+  }
   if (write.applyUrl && !/^https?:\/\//i.test(write.applyUrl)) return "신청 링크는 http:// 또는 https://로 시작하는 주소여야 합니다.";
   if (write.registrationCapacity != null && (!Number.isInteger(write.registrationCapacity) || write.registrationCapacity < 1 || write.registrationCapacity > 2147483647)) return "모집 정원은 1명 이상의 정수여야 합니다.";
   if (write.registrationEnabled && write.registrationConfirmationEnabled) {
@@ -403,8 +424,10 @@ function applyDraft(input: AdminEventWrite, review: boolean, event?: Mutable<Adm
 export const eventHandlers = [
   ...profileReviewHandlers((id) => {
     const match = published().find((event) => event.id === id && event.registrationType === "PROFILE_REVIEW");
-    if (match) return { ...match, registrationCount: generalCount(id) };
-  }, (id) => events.some((event) => event.id === id && event.registrationType === "PROFILE_REVIEW"), reviews),
+    if (!match) return;
+    const registrationClosed = match.registrationClosed || match.registrationStatus === "ENDED";
+    return { ...match, registrationClosed, registrationCount: generalCount(id) };
+  }, (id) => events.some((event) => event.id === id && event.registrationType === "PROFILE_REVIEW"), reviews, recordReviewLimit),
   http.get("/api/v1/public/events", async () => {
     if (realEventsEnabled) return passthrough();
     await delay(120);
@@ -674,11 +697,15 @@ export const eventHandlers = [
     const expected = new URL(request.url).searchParams.get("expectedUpdatedAt");
     if (isStale(event, expected)) return eventChanged();
     if (event.registrationType === "PROFILE_REVIEW" && (isPublic(event) || countOf(eventId) > 0)) return eventChanged();
+    if (reviews.improvements(eventId).length) {
+      return apiError(409, "EVENT_CHANGED", "품질 개선용 PDF를 모두 파기한 뒤 이벤트를 삭제할 수 있어요.");
+    }
     for (let registrationIndex = registrations.length - 1; registrationIndex >= 0; registrationIndex--) {
       if (registrationSources.get(registrations[registrationIndex].id)?.eventId !== eventId) continue;
       removeRegistration(registrationIndex);
     }
     cardVisits.delete(eventId);
+    reviewEndLimits.delete(eventId);
     events.splice(index, 1);
     return new HttpResponse(null, { status: 204 });
   }),

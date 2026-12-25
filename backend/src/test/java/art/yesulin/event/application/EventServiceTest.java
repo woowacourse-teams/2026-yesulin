@@ -8,10 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import art.yesulin.event.application.image.EventImageService;
 import art.yesulin.event.application.image.EventImageUploadResult;
+import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
+import art.yesulin.event.domain.EventRegistrationStatus;
 import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
@@ -133,6 +135,35 @@ class EventServiceTest {
     }
 
     @Test
+    void transferNoticeMustBeCompleteAndCurrentOnlyForProfileReviews() {
+        EventRegistrationPolicy incomplete = new EventRegistrationPolicy("미국", "  ");
+        final EventRegistrationPolicy current = new EventRegistrationPolicy("미국", "가상 자료 테스트");
+        Event event = new Event(review(), null, null, ADMIN_ID, Instant.now());
+        event.changeStatus(EventStatus.PUBLISHED, Instant.now());
+        assertEquals(EventRegistrationStatus.DISABLED, incomplete.statusOn(event, LocalDate.now(), 0));
+        assertNull(incomplete.transferFor(event));
+        assertEquals(EventRegistrationStatus.OPEN, current.statusOn(event, LocalDate.now(), 0));
+        current.requireCurrent(current.transferFor(event));
+        assertChanged(() -> current.requireCurrent(new EventRegistrationPolicy.Transfer("미국", "변경 전 안내")));
+        Event general = new Event(new EventContent("명함", null, "본문", null, null, null, null, true, null),
+                null, null, ADMIN_ID, Instant.now());
+        general.changeStatus(EventStatus.PUBLISHED, Instant.now());
+        assertNull(current.transferFor(general));
+        assertEquals(EventRegistrationStatus.OPEN, incomplete.statusOn(general, LocalDate.now(), 0));
+    }
+
+    @Test
+    void publishedReviewWithoutAnEndDateIsReadableButCannotCollectConsents() {
+        AdminEventResult draft = eventService.create(ADMIN_ID, review(5, null), null, null);
+        AdminEventResult published = eventService.changeStatus(ADMIN_ID, draft.id(), EventStatus.PUBLISHED,
+                draft.updatedAt());
+
+        assertEquals(EventRegistrationStatus.DISABLED, published.registrationStatus());
+        assertEquals(EventRegistrationStatus.DISABLED, eventService.findPublished().getFirst().registrationStatus());
+        assertFalse(eventService.findPublic(draft.id()).registrationOpen());
+    }
+
+    @Test
     void publishedReviewIsListedWithItsBannerAndUsesOnlyMemberIntake() {
         long id = eventService.create(ADMIN_ID, review(), banner("점검", null, 0), bannerUrls()).id();
         assertTrue(eventService.findBanners().isEmpty());
@@ -225,7 +256,11 @@ class EventServiceTest {
     }
 
     private static EventContent review(Integer capacity) {
-        return new EventContent("점검", null, "소개", null, null, "https://example.org", null,
+        return review(capacity, LocalDate.of(2099, 12, 31));
+    }
+
+    private static EventContent review(Integer capacity, LocalDate endsOn) {
+        return new EventContent("점검", null, "소개", null, endsOn, "https://example.org", null,
                 false, "안내", null, Instant.EPOCH, true, "입금", capacity,
                 new EventBankAccount("테스트은행", "001-002-003", "예술인"), EventRegistrationType.PROFILE_REVIEW);
     }

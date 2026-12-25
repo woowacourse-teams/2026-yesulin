@@ -42,13 +42,15 @@ public record AdminEventResult(
         String registrationConfirmationMessage,
         Integer registrationCapacity,
         long registrationCount,
+        boolean hasRetainedImprovements,
         boolean registrationClosed,
         EventRegistrationStatus registrationStatus,
         EventBankAccount registrationBankAccount
 ) {
 
     static AdminEventResult from(
-            Event event, UnaryOperator<String> urlOf, LocalDate today, boolean bannerVisible, long registrationCount
+            Event event, UnaryOperator<String> urlOf, LocalDate today, boolean bannerVisible, long registrationCount,
+            boolean hasRetainedImprovements, EventRegistrationPolicy policy
     ) {
         return new AdminEventResult(
                 event.getId(),
@@ -83,8 +85,9 @@ public record AdminEventResult(
                 event.getRegistrationConfirmationMessage(),
                 event.getRegistrationCapacity(),
                 registrationCount,
+                hasRetainedImprovements,
                 event.isRegistrationClosed(),
-                event.registrationStatusOn(today, registrationCount),
+                policy.statusOn(event, today, registrationCount),
                 event.getRegistrationBankAccount()
         );
     }

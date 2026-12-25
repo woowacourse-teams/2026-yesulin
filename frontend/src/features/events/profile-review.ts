@@ -1,12 +1,13 @@
 import { request } from "@/features/auditions/api-client";
 import { reportUploadDiagnostic } from "@/features/files/upload-diagnostics";
 import { safeUpload } from "@/features/files/safe-upload";
+import type { ProfileReviewTransfer } from "./types";
 
 export const MAX_PROFILE_REVIEW_BYTES = 25 * 1024 * 1024;
 export const MAX_PENDING_PROFILE_REVIEW_UPLOADS = 5;
 export const PROFILE_REVIEW_UPLOAD_LIMIT_MESSAGE =
   `임시 PDF 업로드 한도(${MAX_PENDING_PROFILE_REVIEW_UPLOADS}개)에 도달했어요. 임시 파일이 정리된 뒤 다시 시도해 주세요.`;
-export const PROFILE_REVIEW_NOTICE_VERSION = "profile-review-v1";
+export const PROFILE_REVIEW_NOTICE_VERSION = "profile-review-v2";
 
 export type ProfileReviewContext = {
   readonly eventId: number;
@@ -19,9 +20,16 @@ export type ProfileReviewRegistration = {
   readonly phone: string;
   readonly email: string;
   readonly noticeVersion: string;
+  readonly noticeEndsOn: string;
+  readonly noticeTransfer: ProfileReviewTransfer;
   readonly privacyAgreed: boolean;
   readonly aiReviewAgreed: boolean;
+  readonly overseasTransferAgreed: boolean;
+  readonly improvementAgreed?: boolean;
 };
+
+export type ProfileReviewUploadConsent = Pick<ProfileReviewRegistration,
+  "noticeEndsOn" | "noticeTransfer" | "privacyAgreed" | "aiReviewAgreed" | "overseasTransferAgreed">;
 
 type UploadTarget = {
   readonly uploadKey: string;
@@ -52,7 +60,18 @@ export function profileReviewPdfError(file: File) {
   }
 }
 
-export async function uploadProfileReviewPdf(review: ProfileReviewContext, file: File, signal?: AbortSignal) {
+function uploadConsentFields(consent: ProfileReviewUploadConsent) {
+  const { noticeEndsOn, noticeTransfer, privacyAgreed, aiReviewAgreed, overseasTransferAgreed } = consent;
+  const { countries, retentionPeriod } = noticeTransfer;
+  return {
+    noticeVersion: PROFILE_REVIEW_NOTICE_VERSION, noticeEndsOn, noticeTransfer: { countries, retentionPeriod },
+    privacyAgreed, aiReviewAgreed, overseasTransferAgreed,
+  };
+}
+
+export async function uploadProfileReviewPdf(
+  review: ProfileReviewContext, file: File, consent: ProfileReviewUploadConsent, signal?: AbortSignal,
+) {
   const error = profileReviewPdfError(file);
   if (error) throw new Error(error);
   let key = "";
@@ -65,7 +84,7 @@ export async function uploadProfileReviewPdf(review: ProfileReviewContext, file:
     requestUpload: async ({ originalFilename, size }, { incidentId }) => {
       const target = await request<UploadTarget>(`${path(review)}/pdf-uploads`, {
         method: "POST", signal, headers: { ...reviewHeaders(review), "X-Request-Id": incidentId },
-        body: JSON.stringify({ originalFilename, size, contentType: "application/pdf" }),
+        body: JSON.stringify({ originalFilename, size, contentType: "application/pdf", ...uploadConsentFields(consent) }),
       });
       if (target.noticeVersion !== PROFILE_REVIEW_NOTICE_VERSION || !target.uploadKey
         || target.method !== "PUT" || new Headers(target.headers).get("If-None-Match") !== "*") {

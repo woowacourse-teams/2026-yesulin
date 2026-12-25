@@ -1,3 +1,5 @@
+import { validProfileReviewEnd } from "./korea-time";
+
 export const MAX_EVENT_DETAIL_IMAGES = 10;
 
 /** 운영자가 신청 확인 팝업에 공개하는 입금 계좌. */
@@ -10,6 +12,7 @@ export type EventBankAccount = {
 /** 진행 기간으로 본 이벤트 단계. 백엔드가 한국 날짜로 계산한다. 기간을 비운 이벤트는 늘 진행 중이다. */
 export type EventPhase = "UPCOMING" | "ONGOING" | "ENDED";
 export type EventRegistrationType = "EXTERNAL" | "GENERAL" | "PROFILE_REVIEW";
+export type ProfileReviewTransfer = { readonly countries: string; readonly retentionPeriod: string };
 
 export function registrationTypeOf(event: { registrationType?: EventRegistrationType; registrationEnabled: boolean }): EventRegistrationType {
   if (event.registrationType) return event.registrationType;
@@ -26,8 +29,14 @@ export const EVENT_PAYMENT_STATUS_LABELS: Readonly<Record<EventPaymentStatus, st
   PENDING: "입금 미확인", CONFIRMED: "입금 확인",
 };
 
-export function profileReviewOpen(event: PublicEvent) {
-  return event.registrationType === "PROFILE_REVIEW" && event.registrationOpen
+export function profileReviewOpen(event: PublicEvent): event is PublicEvent & {
+  endsOn: string;
+  profileReviewTransfer: ProfileReviewTransfer;
+} {
+  const transfer = event.profileReviewTransfer;
+  return event.registrationType === "PROFILE_REVIEW" && event.registrationOpen && validProfileReviewEnd(event.endsOn)
+    && typeof transfer?.countries === "string" && Boolean(transfer.countries.trim())
+    && typeof transfer.retentionPeriod === "string" && Boolean(transfer.retentionPeriod.trim())
     && event.registrationStatus === "OPEN" && !event.registrationClosed && event.phase !== "ENDED"
     && (event.registrationCapacity === null || event.registrationCount < event.registrationCapacity);
 }
@@ -55,6 +64,7 @@ export type PublicEventSummary = {
 
 /** 이벤트 상세. 백엔드 `PublicEventResult`와 같다. */
 export type PublicEvent = PublicEventSummary & {
+  readonly profileReviewTransfer?: ProfileReviewTransfer | null;
   /** 대표 이미지 옆의 자유 형식 개요. 줄바꿈을 유지한다. */
   readonly body: string;
   /** 하단의 상세 설명과 표시 순서대로 정렬한 이미지. */
