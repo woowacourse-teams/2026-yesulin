@@ -64,3 +64,9 @@
 | E04 | 2026-12-25-event-review-consent-F02 | FIXED | 2026-12-25T13:51:40+09:00 | `EventRegistrationPolicy.Transfer` 두 값의 공백을 차단했다. 모의 테스트와 실제 HTTP 모두 발급·접수에서 빈 객체와 누락·공백에 400 `INVALID_REQUEST`를 반환했다. | PENDING |
 | E05 | 2026-12-25-event-review-consent-F03 | CONFIRMED | 2026-12-25T13:55:35+09:00 | C6. 국외 이전 상세 안내가 아동 개인정보 신고 항목의 주소를 일반 문의처로 표시했다. | PENDING |
 | E06 | 2026-12-25-event-review-consent-F03 | FIXED | 2026-12-25T13:57:33+09:00 | [권리 행사](https://openai.com/ko-KR/policies/privacy-policy/)와 [국내대리인 문의](https://openai.com/ko-KR/policies/kr-privacy-policy-addendum/)를 구분했다. 신청 화면 테스트와 Chrome 390·1440px에서 두 주소를 확인했다. | PENDING |
+
+## 최초 PR 연결
+
+최초 게시 PR은 [#700](https://github.com/woowacourse-teams/2026-yesulin/pull/700)이며 대상은 `dev`다.
+위의 문제 F01~F03과 사건 E01~E06의 `PENDING`은 게시 전 기록이다. 이 절에서 최초 PR 번호를 연결하며 기존 문제 ID와 발생 시각을 보존한다.
+홈 배너 변경이 포함된 `dev`로 리베이스한 뒤 프론트엔드 전체 테스트 1,667건, 린트와 빌드가 통과했다. 서버 변경은 동일하다.
