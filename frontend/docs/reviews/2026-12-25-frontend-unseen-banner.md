@@ -1,6 +1,6 @@
 # UNSEEN 오디션 홈 배너
 
-작업 ID `2026-12-25-frontend-unseen-banner` · 2026-12-25 KST · 프론트엔드 평가표 v1 · PR 없음
+작업 ID `2026-12-25-frontend-unseen-banner` · 2026-12-25 KST · 프론트엔드 평가표 v1 · [PR #699](https://github.com/woowacourse-teams/2026-yesulin/pull/699)
 
 [홈 화면 흐름](../architecture.md), [접근성·반응형](../design-system.md), [분석](../analytics.md), [공통 평가 절차](../../../docs/agent-review.md)를 적용한다.
 사용자가 제공한 두 WebP와 [공고 482](https://yesulin.art/posts/482)를 연결한다. 한국 시각 2026년 12월 28일 0시부터 제외한다.
@@ -27,7 +27,7 @@
 
 ## 문제와 사건 이력
 
-모두 `INTRODUCED` · `PRECHECK` · 최초 PR `PENDING` · `FIXED`이다. 아래 사건 시각은 한국 시각이며 각 건의 확인·수정 근거를 함께 남긴다.
+모두 `INTRODUCED` · `PRECHECK` · `FIXED`이다. F01~F03의 최초 기록은 [PR #699](https://github.com/woowacourse-teams/2026-yesulin/pull/699)이며 아래 E01~E06은 PR 생성 전 기록을 보존한다. 아래 사건 시각은 한국 시각이며 각 건의 확인·수정 근거를 함께 남긴다.
 
 | 사건 ID | 문제 ID | 종류 | 시각 | 근거 및 조치 | PR |
 | --- | --- | --- | --- | --- | --- |
