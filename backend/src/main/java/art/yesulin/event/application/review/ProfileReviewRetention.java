@@ -16,6 +16,11 @@ class ProfileReviewRetention {
 
     private final ProfileReviewRegistrationRepository registrations;
 
+    @Transactional(readOnly = true)
+    public long blockedCount(Instant now) {
+        return registrations.countBlockedExpirations(now);
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void expire(Instant now, Pageable limit) {
         List<Entry> expired = registrations.expiredEntries(now, limit);

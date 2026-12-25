@@ -34,9 +34,13 @@ public class EventRegistrationPolicy {
     }
 
     public void requireCurrent(Transfer notice) {
-        if (!transfer.complete() || !transfer.equals(notice)) {
+        if (!matchesCurrent(notice)) {
             throw new BusinessException(EventErrorCode.CHANGED, "국외 이전 안내가 변경됐어요. 신청서를 다시 확인해 주세요.");
         }
+    }
+
+    public boolean matchesCurrent(Transfer notice) {
+        return transfer.complete() && transfer.equals(notice);
     }
 
     Transfer transferFor(Event event) {
@@ -48,7 +52,7 @@ public class EventRegistrationPolicy {
 
     public record Transfer(@NotBlank String countries, @NotBlank String retentionPeriod) {
 
-        boolean complete() {
+        public boolean complete() {
             return ProfileReviewForm.validTransferText(countries)
                     && ProfileReviewForm.validTransferText(retentionPeriod);
         }

@@ -7,7 +7,7 @@ import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/e
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
 import { activeReviews, type ReviewSubmission } from "./admin-profile-review-handlers";
-import { validProfileReviewEnd } from "@/features/events/korea-time";
+import { lastProfileReviewDay, validProfileReviewEnd } from "@/features/events/korea-time";
 import { mockProfileReviewTransfer, profileReviewHandlers } from "./profile-review-handlers";
 import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
 import {
@@ -152,6 +152,13 @@ function toSummary(event: AdminEvent): PublicEventSummary {
 }
 
 const reviews = new Map<string, ReviewSubmission>();
+const reviewEndLimits = new Map<number, string>();
+
+function recordReviewLimit(eventId: number, retentionExpiresAt: string) {
+  const limit = lastProfileReviewDay(retentionExpiresAt);
+  const previous = reviewEndLimits.get(eventId);
+  if (!previous || previous > limit) reviewEndLimits.set(eventId, limit);
+}
 
 function countOf(eventId: number): number {
   return generalCount(eventId) + [...activeReviews(reviews).values()].filter((review) => review.eventId === eventId).length;
@@ -163,7 +170,8 @@ function generalCount(eventId: number): number {
 
 function registrationStatusOf(event: AdminEvent): EventRegistrationStatus {
   if (!isPublic(event) || event.registrationType === "EXTERNAL") return "DISABLED";
-  if (event.phase === "ENDED") return "ENDED";
+  const limit = reviewEndLimits.get(event.id);
+  if (event.phase === "ENDED" || (event.registrationType === "PROFILE_REVIEW" && limit && koreaToday() > limit)) return "ENDED";
   if (event.registrationClosed) return "CLOSED";
   if (event.registrationCapacity !== null && countOf(event.id) >= event.registrationCapacity) return "FULL";
   if (event.registrationType === "PROFILE_REVIEW" && !validProfileReviewEnd(event.endsOn)) return "DISABLED";
@@ -300,6 +308,10 @@ function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null
   const detailUrls = write.detailImageUrls ?? [];
   if (detailUrls.length > MAX_EVENT_DETAIL_IMAGES || detailUrls.some((url) => !url?.trim()) || new Set(detailUrls).size !== detailUrls.length) return "상세 이미지 개수와 중복을 확인해 주세요.";
   if (write.startsOn && write.endsOn && write.endsOn < write.startsOn) return "종료일은 시작일보다 앞설 수 없습니다.";
+  const limit = event && reviewEndLimits.get(event.id);
+  if (write.registrationType === "PROFILE_REVIEW" && limit && write.endsOn && write.endsOn > limit) {
+    return `기존 신청의 기본 보관 기한(${limit})을 넘겨 모집하려면 새 이벤트를 만들어 주세요.`;
+  }
   if (write.applyUrl && !/^https?:\/\//i.test(write.applyUrl)) return "신청 링크는 http:// 또는 https://로 시작하는 주소여야 합니다.";
   if (write.registrationCapacity != null && (!Number.isInteger(write.registrationCapacity) || write.registrationCapacity < 1 || write.registrationCapacity > 2147483647)) return "모집 정원은 1명 이상의 정수여야 합니다.";
   if (write.registrationEnabled && write.registrationConfirmationEnabled) {
@@ -411,8 +423,10 @@ function applyDraft(input: AdminEventWrite, review: boolean, event?: Mutable<Adm
 export const eventHandlers = [
   ...profileReviewHandlers((id) => {
     const match = published().find((event) => event.id === id && event.registrationType === "PROFILE_REVIEW");
-    if (match) return { ...match, registrationCount: generalCount(id) };
-  }, (id) => events.some((event) => event.id === id && event.registrationType === "PROFILE_REVIEW"), reviews),
+    if (!match) return;
+    const registrationClosed = match.registrationClosed || match.registrationStatus === "ENDED";
+    return { ...match, registrationClosed, registrationCount: generalCount(id) };
+  }, (id) => events.some((event) => event.id === id && event.registrationType === "PROFILE_REVIEW"), reviews, recordReviewLimit),
   http.get("/api/v1/public/events", async () => {
     if (realEventsEnabled) return passthrough();
     await delay(120);
@@ -687,6 +701,7 @@ export const eventHandlers = [
       removeRegistration(registrationIndex);
     }
     cardVisits.delete(eventId);
+    reviewEndLimits.delete(eventId);
     events.splice(index, 1);
     return new HttpResponse(null, { status: 204 });
   }),

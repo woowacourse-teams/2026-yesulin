@@ -27,6 +27,10 @@ export function profileReviewExpiry(endsOn: string) {
   };
 }
 
+export function lastProfileReviewDay(expiresAt: string) {
+  return toKoreaLocalInput(new Date(Date.parse(expiresAt) - 1).toISOString()).slice(0, 10);
+}
+
 /** 서버 ISO 시각을 `datetime-local` 입력 값(`YYYY-MM-DDTHH:mm`, 한국 시각)으로 바꾼다. */
 export function toKoreaLocalInput(iso: string | null): string {
   if (!iso) return "";

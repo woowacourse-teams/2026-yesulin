@@ -30,6 +30,7 @@ public class ProfileReviewCleanup {
         Instant now = clock.instant();
         PageRequest limit = PageRequest.of(0, BATCH_SIZE);
         expireRegistrations(now, limit);
+        reportBlockedExpirations(now);
         for (ProfileReviewUpload upload : uploads.expired(now, limit)) {
             delete(upload, now);
         }
@@ -40,6 +41,17 @@ public class ProfileReviewCleanup {
             retention.expire(now, limit);
         } catch (RuntimeException exception) {
             log.warn("보관 기간이 끝난 점검 신청 정리 재시도 예정 ({})", exception.getClass().getSimpleName());
+        }
+    }
+
+    private void reportBlockedExpirations(Instant now) {
+        try {
+            long blocked = retention.blockedCount(now);
+            if (blocked > 0) {
+                log.warn("만료된 점검 신청 정리 보류 {}건. PDF 연결 및 보관 기한 확인 필요", blocked);
+            }
+        } catch (RuntimeException exception) {
+            log.warn("점검 신청 정리 보류 건수 조회 실패 ({})", exception.getClass().getSimpleName());
         }
     }
 

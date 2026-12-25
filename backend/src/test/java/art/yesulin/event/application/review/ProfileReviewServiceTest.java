@@ -42,6 +42,9 @@ import art.yesulin.file.application.storage.TemporaryStorageException;
 import art.yesulin.global.exception.BusinessException;
 import art.yesulin.support.FakeObjectStorage;
 import art.yesulin.support.ObjectStorageTestConfiguration;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -64,6 +67,7 @@ import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -596,15 +600,62 @@ class ProfileReviewServiceTest {
         expire(attached.getUploadKey());
         Instant now = Instant.now();
         assertEquals(0, uploads.reserveCleanup(attached.getUploadKey(), now, now.plusSeconds(60)));
+        assertEquals(1, retention.blockedCount(now));
 
-        cleanup.sweep();
+        assertEquals(List.of("만료된 점검 신청 정리 보류 1건. PDF 연결 및 보관 기한 확인 필요"), sweepWarnings());
 
         jdbc.update("update profile_review_uploads set cleanup_at = null where upload_key = ?",
                 attached.getUploadKey());
         assertStillRegistered(attached);
         assertFalse(storage.contains(healthy.objectKey()));
-        cleanup.sweep();
+        assertTrue(sweepWarnings().isEmpty());
         assertFalse(storage.contains(attached.objectKey()));
+    }
+
+    private List<String> sweepWarnings() {
+        Logger logger = (Logger) LoggerFactory.getLogger(ProfileReviewCleanup.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            cleanup.sweep();
+            return logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    @Test
+    void mismatchedOwnerAndMissingImprovementDeadlineStayProtectedUntilRepaired() {
+        ProfileReviewUpload wrongOwner = registeredPdf(accepting(1));
+        ProfileReviewUpload noDeadline = registeredPdf(accepting(1));
+        expireRegistration(wrongOwner);
+        expireRegistration(noDeadline);
+        jdbc.update("update profile_review_uploads set member_id = 2 where upload_key = ?", wrongOwner.getUploadKey());
+        jdbc.update("update profile_review_registrations set improvement_agreed_at = ? where upload_key = ?",
+                Instant.now(), noDeadline.getUploadKey());
+        assertEquals(2, retention.blockedCount(Instant.now()));
+        cleanup.sweep();
+        assertStillRegistered(wrongOwner);
+        assertStillRegistered(noDeadline);
+        jdbc.update("update profile_review_uploads set member_id = 1 where upload_key = ?", wrongOwner.getUploadKey());
+        jdbc.update("update profile_review_registrations set improvement_agreed_at = null where upload_key = ?",
+                noDeadline.getUploadKey());
+        cleanup.sweep();
+        assertEquals(0, retention.blockedCount(Instant.now()));
+        assertFalse(storage.contains(wrongOwner.objectKey()));
+        assertFalse(storage.contains(noDeadline.objectKey()));
+    }
+
+    @Test
+    void monitorFailureCannotBlockTemporaryFileDeletion() {
+        String key = uploaded(accepting(1), 1);
+        expire(key);
+        ProfileReviewRetention failing = mock(ProfileReviewRetention.class);
+        doThrow(new IllegalStateException()).when(failing).blockedCount(any());
+        new ProfileReviewCleanup(failing, uploads, storage, Clock.systemUTC()).sweep();
+        assertFalse(uploads.existsById(key));
     }
 
     @Test
@@ -741,5 +792,92 @@ class ProfileReviewServiceTest {
     private void rejected(EventErrorCode code, Runnable action) {
         BusinessException error = assertThrows(BusinessException.class, action::run);
         assertEquals(code, error.getErrorCode());
+    }
+
+    @Test
+    void purgingReceiptsCannotReopenAnExtendedReviewForTheSameMember() {
+        long id = accepting(1);
+        registeredPdf(id);
+        changeReviewEnd(id, END.plusDays(30));
+        rejected(INVALID_INPUT, () -> changeReviewEnd(id, END.plusDays(31)));
+        sweepAt(END.plusDays(31).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant());
+
+        assertFalse(registrations.existsByEventIdAndMemberId(id, 1));
+        rejected(INVALID_INPUT, () -> changeReviewEnd(id, END.plusDays(31)));
+        assertEquals(END.plusDays(30), admin.findForAdmin(id).endsOn());
+    }
+
+    @Test
+    void hidingOrClearingEndDateCannotRemoveAnAcceptedReviewLimit() {
+        long id = accepting(1);
+        registeredPdf(id);
+        admin.changeStatus(1, id, EventStatus.HIDDEN, admin.findForAdmin(id).updatedAt());
+        changeReviewEnd(id, null);
+        rejected(INVALID_INPUT, () -> changeReviewEnd(id, END.plusYears(1)));
+        admin.changeStatus(1, id, EventStatus.PUBLISHED, admin.findForAdmin(id).updatedAt());
+        rejected(INVALID_INPUT, () -> changeReviewEnd(id, END.plusYears(1)));
+        assertFalse(admin.findPublic(id).registrationOpen());
+    }
+
+    @Test
+    void firstExpiringReceiptDeterminesTheLastPossibleReviewEndDate() {
+        long id = accepting(3);
+        registeredPdf(id);
+        registerOn(id, 2, END.plusDays(10));
+        rejected(INVALID_INPUT, () -> changeReviewEnd(id, END.plusDays(31)));
+
+        long earlier = accepting(2);
+        registeredPdf(earlier);
+        registerOn(earlier, 2, END.minusDays(3));
+        changeReviewEnd(earlier, END.plusDays(27));
+        rejected(INVALID_INPUT, () -> changeReviewEnd(earlier, END.plusDays(28)));
+    }
+
+    private void registerOn(long id, long member, LocalDate end) {
+        changeReviewEnd(id, end);
+        Consent consent = new Consent(VERSION, end, true, true, true, "US", "TEST ONLY");
+        UploadTarget target = service.prepare(id, member, "profile.pdf", PDF, SOURCE.length, consent);
+        storage.upload(target.url(), PDF, SOURCE);
+        service.register(id, member, new ProfileReviewForm(
+                target.uploadKey(), "배우", "01012345678", "review@example.test", consent, true));
+    }
+
+    @Test
+    void unclaimedUploadsDoNotLimitScheduleChanges() {
+        long id = accepting(1);
+        String key = uploaded(id, 1);
+        expire(key);
+        rejected(INVALID_INPUT, () -> service.register(id, 1, form(key)));
+        changeReviewEnd(id, END.plusYears(1));
+        assertEquals(END.plusYears(1), admin.findForAdmin(id).endsOn());
+    }
+
+    @Test
+    void admissionAlsoHonorsTheLimitIfTheScheduleWasChangedOutsideTheAdminForm() {
+        long id = accepting(2);
+        registeredPdf(id);
+        jdbc.update("update events set profile_review_end_limit = '2000-01-01' where id = ?", id);
+
+        assertEquals(EventRegistrationStatus.ENDED, admin.findForAdmin(id).registrationStatus());
+        assertFalse(admin.findPublic(id).registrationOpen());
+        rejected(REGISTRATION_CLOSED, () -> prepare(id, 2));
+    }
+
+    @Test
+    void changingReviewTypeAfterPurgeKeepsTheLimitOnlyForReviews() {
+        long id = accepting(1);
+        registeredPdf(id);
+        sweepAt(END.plusDays(31).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant());
+        admin.changeStatus(1, id, EventStatus.HIDDEN, admin.findForAdmin(id).updatedAt());
+        EventContent general = new EventContent("명함", null, "안내", null, END.plusYears(1), null, null,
+                true, null, null, null, false, null, 3, null, EventRegistrationType.GENERAL);
+        admin.update(1, id, general, null, null);
+        rejected(INVALID_INPUT, () -> changeReviewEnd(id, END.plusYears(1)));
+    }
+
+    private void changeReviewEnd(long id, LocalDate end) {
+        EventContent review = new EventContent("점검", null, "안내", null, end, null, null, false, null, null,
+                null, false, null, 3, null, EventRegistrationType.PROFILE_REVIEW);
+        admin.update(1, id, review, null, null);
     }
 }

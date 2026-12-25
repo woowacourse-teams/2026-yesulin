@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { profileReviewExpiry, toKoreaLocalInput } from "@/features/events/korea-time";
+import { profileReviewExpiry, lastProfileReviewDay } from "@/features/events/korea-time";
 import type { ProfileReviewTransfer } from "@/features/events/types";
 import { RequiredMark } from "./event-registration-field";
 
@@ -15,9 +15,10 @@ const contact = "minjun@yesulin.art";
 
 export function WithdrawalContact() {
   return <p className="mt-3 wrap-anywhere text-sm leading-6 text-muted-strong">
-    신청 취소, 동의 철회, 자료 삭제는 접수 번호와 함께{" "}
+    신청 취소, 동의 철회, 자료 삭제를 원하시면 행사명과 접수 번호를{" "}
     <a href={"mailto:" + contact} className="font-medium text-brand underline underline-offset-2">{contact}</a>로
-    요청해 주세요. 운영자가 본인 확인 후 처리합니다.
+    보내 주세요. 접수 번호를 모르면 신청할 때 사용한 이메일로 행사명과 요청 내용을 보내 주세요.
+    운영자가 본인 확인 후 처리합니다.
   </p>;
 }
 
@@ -53,10 +54,6 @@ function Agreement({ name, title, children, choices, issues, update }: Omit<Prop
   </div>;
 }
 
-function lastDay(expiresAt: string) {
-  return toKoreaLocalInput(new Date(Date.parse(expiresAt) - 1).toISOString()).slice(0, 10);
-}
-
 export function ProfileReviewConsents({ notice, ...props }: Props) {
   const { countries, retentionPeriod } = notice.profileReviewTransfer;
   const { retentionExpiresAt, improvementExpiresAt } = profileReviewExpiry(notice.endsOn);
@@ -69,7 +66,7 @@ export function ProfileReviewConsents({ notice, ...props }: Props) {
     <div className="mt-2 divide-y divide-border-soft">
       <Agreement {...props} name="privacy" title="개인정보 수집·이용 동의">
         <p>예술in은 본인과 중복 신청을 확인하고 점검 리포트를 작성·발송하기 위해 회원 식별정보, 이름, 휴대폰 번호, 이메일, 프로필 PDF와 동의 내역을 수집합니다.</p>
-        <p>신청 당시 행사 종료일({notice.endsOn})부터 30일 후인 <strong>{lastDay(retentionExpiresAt)}까지</strong> 리포트와 함께 보관하고 파기합니다. 아래 품질 개선에 별도로 동의한 PDF와 그 동의 확인에 필요한 최소 기록은 예외입니다.</p>
+        <p>신청 당시 행사 종료일({notice.endsOn})부터 30일 후인 <strong>{lastProfileReviewDay(retentionExpiresAt)}까지</strong> 리포트와 함께 보관하고 파기합니다. 아래 품질 개선에 별도로 동의한 PDF와 그 동의 확인에 필요한 최소 기록은 예외입니다.</p>
       </Agreement>
       <Agreement {...props} name="ai" title="AI 프로필 점검 동의">
         <p>운영자가 연락처를 가린 PDF 사본의 내용과 사진을 OpenAI의 AI로 분석합니다. 문서 구성과 사진 구도에 관한 의견을 검토한 뒤 신청한 이메일로 리포트를 보냅니다.</p>
@@ -85,7 +82,7 @@ export function ProfileReviewConsents({ notice, ...props }: Props) {
       </Agreement>
       <Agreement {...props} name="improvement" title="PDF 인식·점검 품질 개선 동의">
         <p>예술in이 리포트 발송 후에도 제출한 PDF를 보관해 글자·사진 인식 오류를 확인하고 점검 품질을 개선하는 데 이용하도록 허용합니다.</p>
-        <p>행사 종료 후 1년인 <strong>{lastDay(improvementExpiresAt)}까지</strong> PDF와 접수 번호, 고지 버전, 동의 시각을 보관하고 파기합니다. 신청서 연락처의 보관 기간은 늘어나지 않습니다.</p>
+        <p>행사 종료 후 1년인 <strong>{lastProfileReviewDay(improvementExpiresAt)}까지</strong> PDF와 접수 번호, 고지 버전, 동의 시각을 보관하고 파기합니다. 신청서 연락처의 보관 기간은 늘어나지 않습니다.</p>
         <p>이 동의에는 외부 AI 모델 학습이나 캐스팅을 위한 활용이 포함되지 않습니다.</p>
       </Agreement>
     </div>

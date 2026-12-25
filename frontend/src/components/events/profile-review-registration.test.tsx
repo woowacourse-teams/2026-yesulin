@@ -130,12 +130,24 @@ it("공개 글은 외부 링크 대신 비회원 로그인과 회원 신청 진�
   expect(lookup).not.toHaveBeenCalled();
 });
 
+it("로그인하지 않아도 종료된 점검 행사에서 철회 연락처와 접수 번호 분실 안내를 본다", async () => {
+  auth.session = null;
+  const ended = { ...event, phase: "ENDED", registrationOpen: false, registrationStatus: "ENDED" } as const;
+  await act(async () => root.render(<EventRoute eventId="7" initial={ended} />));
+  expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
+  expect(container.textContent).toContain("동의 철회");
+  expect(container.textContent).toContain("접수 번호를 모르면");
+  expect(container.textContent).toContain("신청할 때 사용한 이메일");
+  expect(lookup).not.toHaveBeenCalled();
+});
+
 it("일반 명함 행사는 비로그인으로 신청서에 진입하고 외부 행사는 새 창을 유지한다", async () => {
   auth.session = null;
   const general = { ...event, registrationType: "GENERAL", registrationEnabled: true, businessCardOpen: true } as const;
   await act(async () => root.render(<EventRoute eventId="7" initial={general} />));
   expect(container.querySelector("a")?.getAttribute("href")).toBe("/events/7/register");
   expect(container.textContent).not.toContain("OpenAI");
+  expect(container.textContent).not.toContain("minjun@yesulin.art");
   await act(async () => root.render(<EventRoute key="external" eventId="7" initial={{ ...event, registrationType: "EXTERNAL" }} />));
   expect(container.querySelector("a")?.getAttribute("href")).toBe(event.applyUrl);
   expect(container.querySelector("a")?.target).toBe("_blank");
@@ -337,6 +349,7 @@ it("상세보기를 열어도 동의하지 않으며 연장 보관은 별도 선
   await submit();
   expect(register.mock.calls[0][1].improvementAgreed).toBe(true);
   expect(container.textContent).toContain("신청서에 적은 이메일");
+  expect(container.textContent).toContain("행사명과 접수 번호를 보관해 주세요");
   expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
 });
 
@@ -392,6 +405,18 @@ it("중복 클릭은 한 번만 전송하고 PUT 후 실제 접수가 끝날 때
   expect(container.textContent).toContain("접수 번호 13");
   expect(container.textContent).toContain("2026-12-23 05:30");
   expect(container.querySelector("form")).toBeNull();
+});
+
+it("보관 기한이 지나 내 접수 정보가 없어도 철회 방법을 볼 수 있다", async () => {
+  await open({ phase: "ENDED", registrationOpen: false, registrationStatus: "ENDED" });
+  expect(lookup).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain("참가 신청 기간이 끝났습니다.");
+  expect(container.textContent).toContain("동의 철회");
+  expect(container.textContent).toContain("접수 번호를 모르면");
+  expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("접수 번호 13");
+  expect(container.textContent).not.toContain(person.email);
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("마감 후에도 본인 접수만 확인하고 연락처는 조회하지 않는다", async () => {

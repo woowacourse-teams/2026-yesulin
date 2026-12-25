@@ -11,6 +11,9 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface ProfileReviewRegistrationRepository extends JpaRepository<ProfileReviewRegistration, Long> {
 
+    String RETENTION_MATCH = "u.uploadKey = r.uploadKey and u.memberId = r.memberId and u.eventId = r.eventId "
+            + "and u.cleanupAt is null and (r.improvementAgreedAt is null or r.improvementExpiresAt is not null)";
+
     Optional<ProfileReviewRegistration> findByEventIdAndMemberId(long eventId, long memberId);
 
     boolean existsByEventIdAndMemberId(long eventId, long memberId);
@@ -31,14 +34,14 @@ public interface ProfileReviewRegistrationRepository extends JpaRepository<Profi
     List<Entry> adminEntries(long eventId, Long registrationId, Instant now);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-            select r as registration, u as upload from ProfileReviewRegistration r
-            join ProfileReviewUpload u on u.uploadKey = r.uploadKey
-            where r.retentionExpiresAt <= :now
-            and u.memberId = r.memberId and u.eventId = r.eventId and u.cleanupAt is null
-            order by r.retentionExpiresAt, r.id
-            """)
+    @Query("select r as registration, u as upload from ProfileReviewRegistration r "
+            + "join ProfileReviewUpload u on " + RETENTION_MATCH
+            + " where r.retentionExpiresAt <= :now order by r.retentionExpiresAt, r.id")
     List<Entry> expiredEntries(Instant now, Pageable limit);
+
+    @Query("select count(r) from ProfileReviewRegistration r where r.retentionExpiresAt <= :now "
+            + "and not exists (select 1 from ProfileReviewUpload u where " + RETENTION_MATCH + ")")
+    long countBlockedExpirations(Instant now);
 
     interface Entry {
         ProfileReviewRegistration getRegistration();

@@ -77,6 +77,9 @@ public class Event {
     @Column(name = "ends_on")
     private LocalDate endsOn;
 
+    @Column(name = "profile_review_end_limit")
+    private LocalDate profileReviewEndLimit;
+
     @Column(name = "apply_url", length = MAX_URL_LENGTH)
     private String applyUrl;
 
@@ -158,6 +161,7 @@ public class Event {
         EventImages keys = images == null ? EventImages.none() : images;
         EventContent normalized = normalizeContent(content);
         requireEditableType(normalized.registrationType());
+        requireReviewEndWithinLimit(normalized);
         final EventBannerSetting setting = normalize(banner == null ? EventBannerSetting.disabled() : banner, keys);
         this.title = normalized.title();
         this.summary = normalized.summary();
@@ -231,6 +235,23 @@ public class Event {
         }
     }
 
+    public void limitProfileReviewEndTo(LocalDate lastRetentionDay) {
+        if (profileReviewEndLimit == null || lastRetentionDay.isBefore(profileReviewEndLimit)) {
+            profileReviewEndLimit = lastRetentionDay;
+        }
+    }
+
+    private void requireReviewEndWithinLimit(EventContent content) {
+        if (content.registrationType() == EventRegistrationType.PROFILE_REVIEW && beyondReviewLimit(content.endsOn())) {
+            throw invalid("기존 신청의 기본 보관 기한(%s)을 넘겨 모집하려면 새 이벤트를 만들어 주세요."
+                    .formatted(profileReviewEndLimit));
+        }
+    }
+
+    private boolean beyondReviewLimit(LocalDate date) {
+        return profileReviewEndLimit != null && date != null && date.isAfter(profileReviewEndLimit);
+    }
+
     public boolean isPublished() {
         return status == EventStatus.PUBLISHED;
     }
@@ -242,8 +263,7 @@ public class Event {
 
     /** 공개한 글이고 참가 신청서를 켰으며 종료일이 지나지 않았으면 참가 신청을 받는다. */
     public boolean isAcceptingRegistrationsOn(LocalDate today) {
-        return isPublished() && getRegistrationType().usesForm()
-                && !registrationClosed && phaseOn(today) != EventPhase.ENDED;
+        return registrationStatusOn(today, 0) == EventRegistrationStatus.OPEN;
     }
 
     /** 입금 여부와 무관하게 저장된 신청 수로 총정원의 남은 자리를 판단한다. */
@@ -251,7 +271,8 @@ public class Event {
         if (!isPublished() || !getRegistrationType().usesForm()) {
             return EventRegistrationStatus.DISABLED;
         }
-        if (phaseOn(today) == EventPhase.ENDED) {
+        if (phaseOn(today) == EventPhase.ENDED
+                || getRegistrationType() == EventRegistrationType.PROFILE_REVIEW && beyondReviewLimit(today)) {
             return EventRegistrationStatus.ENDED;
         }
         if (registrationClosed) {

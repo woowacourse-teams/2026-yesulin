@@ -40,6 +40,10 @@ public record ProfileReviewForm(
                 throw new BusinessException(INVALID_INPUT, "최신 개인정보 수집·이용, AI 점검, 국외 이전 안내에 각각 동의해 주세요.");
             }
         }
+
+        public LocalDate lastRetentionDay() {
+            return noticeEndsOn.plusDays(30);
+        }
     }
 
     private static void requireNotice(String version, LocalDate endsOn, String countries, String retention) {

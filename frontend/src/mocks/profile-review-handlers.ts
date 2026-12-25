@@ -103,6 +103,7 @@ export function profileReviewHandlers(
   published: (id: number) => ReviewEvent | undefined,
   isReview = (id: number) => Boolean(published(id)),
   receipts = new Map<string, ReviewSubmission>(),
+  onAccepted?: (eventId: number, retentionExpiresAt: string) => void,
 ) {
   const uploads = new Map<string, Upload>();
   let nextId = 1;
@@ -138,7 +139,7 @@ export function profileReviewHandlers(
   }
 
   return [
-    ...adminProfileReviewHandlers(receipts, isReview),
+    ...adminProfileReviewHandlers(receipts, isReview, mockProfileReviewTransfer),
     http.post(route + "/pdf-uploads", async ({ request, params }) => {
       const member = currentMember(request);
       if (typeof member !== "number") return member;
@@ -190,10 +191,11 @@ export function profileReviewHandlers(
       const receipt = { id: nextId++, createdAt: new Date().toISOString() };
       const { name, phone, email, noticeVersion } = form;
       const row = { ...receipt, name: name.trim(), phone: formatPhoneInput(phone), email: email.trim(),
-        noticeVersion, sizeBytes: pdf.size,
+        noticeVersion, sizeBytes: pdf.size, agreedTransfer: { ...mockProfileReviewTransfer },
         privacyAgreedAt: receipt.createdAt, aiReviewAgreedAt: receipt.createdAt, overseasTransferAgreedAt: receipt.createdAt,
         ...improvementConsent(form, receipt.createdAt) };
       receipts.set(owner, { row, eventId: Number(params.eventId), file: pdf.file });
+      onAccepted?.(Number(params.eventId), row.retentionExpiresAt);
       return HttpResponse.json(receipt, { status: 201 });
     }),
     http.post("/api/v1/applicants/me/profile-imports/from-profile-review", async ({ request }) => {

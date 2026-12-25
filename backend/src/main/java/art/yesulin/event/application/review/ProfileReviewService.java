@@ -4,6 +4,7 @@ import static art.yesulin.event.domain.EventErrorCode.PDF_UPLOAD_LIMIT;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_NOT_FOUND;
 
 import art.yesulin.auth.domain.member.MemberRepository;
+import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.review.ProfileReviewForm;
 import art.yesulin.event.domain.review.ProfileReviewForm.Consent;
 import art.yesulin.event.domain.review.ProfileReviewRegistration;
@@ -74,10 +75,11 @@ public class ProfileReviewService {
     }
 
     private Receipt accept(long eventId, long memberId, ProfileReviewForm form) {
-        admission.checkForUpdate(eventId, memberId, form.consent().noticeEndsOn());
+        Event event = admission.lockForRegistration(eventId, memberId, form.consent().noticeEndsOn());
         ProfileReviewUpload upload = uploads.lockOwned(form.uploadKey(), eventId, memberId)
                 .orElseThrow(ProfileReviewUpload::unavailable);
         ProfileReviewRegistration registration = new ProfileReviewRegistration(upload, form, clock.instant());
+        event.limitProfileReviewEndTo(form.consent().lastRetentionDay());
         return Receipt.from(registrations.save(registration));
     }
 

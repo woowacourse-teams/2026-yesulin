@@ -4,6 +4,7 @@ import { fetchAdminProfileReviews, downloadProfileReviewArchive, downloadProfile
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
+import { adminProfileReviewHandlers, type ReviewSubmission } from "@/mocks/admin-profile-review-handlers";
 import { mockProfileReviewTransfer, profileReviewHandlers } from "@/mocks/profile-review-handlers";
 import {
   getMyProfileReviewRegistration, MAX_PROFILE_REVIEW_BYTES, profileReviewPdfError, PROFILE_REVIEW_NOTICE_VERSION,
@@ -421,6 +422,7 @@ it("관리자는 확정한 PDF만 조회하며 개별 파일과 ZIP에 신청자
   expect(summary.registrations[0]).toEqual({
     ...receipt, name: form.name, phone: "010-1234-5678", email: form.email, sizeBytes: pdf.size,
     privacyAgreedAt: receipt.createdAt, aiReviewAgreedAt: receipt.createdAt, overseasTransferAgreedAt: receipt.createdAt,
+    agreedTransfer: form.noticeTransfer, transferCurrent: true,
     improvementAgreedAt: receipt.createdAt, noticeVersion: form.noticeVersion,
     retentionExpiresAt: "2030-12-09T15:00:00.000Z", improvementExpiresAt: "2031-11-09T15:00:00.000Z",
   });
@@ -437,13 +439,28 @@ it("관리자는 확정한 PDF만 조회하며 개별 파일과 ZIP에 신청자
   await expect(downloadProfileReviewArchive(8, signal)).rejects.toMatchObject({ status: 404 });
 });
 
+it("관리자 조회 시 신청 당시 고지 내용을 보존하고 현재 이전 조건과 일치하는지 다시 비교한다", async () => {
+  const receipts = new Map<string, ReviewSubmission>();
+  server.use(...profileReviewHandlers(() => event, () => true, receipts));
+  const uploadKey = await uploadProfileReviewPdf(review, pdf, consent);
+  await registerForProfileReview(review, { ...form, uploadKey });
+  session.role = "ADMIN";
+  const signal = new AbortController().signal;
+  const current = await fetchAdminProfileReviews(7, signal);
+  expect(current.registrations[0]).toMatchObject({ agreedTransfer: form.noticeTransfer, transferCurrent: true });
+  const changed = { ...form.noticeTransfer, retentionPeriod: "이전과 다른 기간" };
+  server.use(...adminProfileReviewHandlers(receipts, () => true, changed));
+  const stale = await fetchAdminProfileReviews(7, signal);
+  expect(stale.registrations[0]).toMatchObject({ agreedTransfer: form.noticeTransfer, transferCurrent: false });
+});
+
 it("전송 중 잘린 PDF나 ZIP, 로그인 HTML을 파일로 저장하지 않는다", async () => {
   session.role = "ADMIN";
   const path = "/api/v1/admin/events/7/profile-review-registrations";
   const signal = new AbortController().signal;
   const row = {
     id: 2, ...form, createdAt: "", privacyAgreedAt: "", aiReviewAgreedAt: "", sizeBytes: pdf.size,
-    overseasTransferAgreedAt: null, improvementAgreedAt: null,
+    overseasTransferAgreedAt: null, improvementAgreedAt: null, agreedTransfer: null, transferCurrent: false,
     retentionExpiresAt: null, improvementExpiresAt: null,
   };
   server.use(http.get(path + "/2/pdf", () => new HttpResponse(pdf.slice(0, -1), {

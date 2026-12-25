@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import art.yesulin.event.application.EventRegistrationPolicy;
+import art.yesulin.event.application.EventRegistrationPolicy.Transfer;
 import art.yesulin.event.application.review.AdminProfileReviewService.Applicant;
 import art.yesulin.event.application.review.AdminProfileReviewService.Document;
 import art.yesulin.event.application.review.AdminProfileReviewService.Summary;
@@ -34,6 +36,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -93,7 +96,36 @@ class AdminProfileReviewServiceTest {
         assertEquals(List.of(first, second), summary.registrations().stream().map(Applicant::id).toList());
         assertEquals(new Applicant(first, "배우", "010-1234-5678", "a@example.test", AT, FIRST.length,
                 ProfileReviewForm.NOTICE_VERSION, AT, AT, AT, AT, Instant.parse("2040-03-30T15:00:00Z"),
-                Instant.parse("2041-02-28T15:00:00Z")), summary.registrations().getFirst());
+                Instant.parse("2041-02-28T15:00:00Z"), new Transfer("US", "TEST ONLY"), true),
+                summary.registrations().getFirst());
+    }
+
+    @Test
+    void changedOrUnavailableTransferTermsKeepTheOriginalNoticeAndHoldTransfer() {
+        long event = draft();
+        final long id = register(event, 24, FIRST);
+        assertTransferOnHold(event, new EventRegistrationPolicy("CA", "TEST ONLY"));
+        assertTransferOnHold(event, new EventRegistrationPolicy("US", "NEW PERIOD"));
+        assertTransferOnHold(event, new EventRegistrationPolicy("", ""));
+        assertArrayEquals(FIRST, downloads.read(service.preparePdf(7, event, id)));
+    }
+
+    private void assertTransferOnHold(long event, EventRegistrationPolicy policy) {
+        AdminProfileReviewService changed = new AdminProfileReviewService(events, policy, registrations, audit,
+                Clock.systemUTC());
+        Applicant applicant = changed.list(event).registrations().getFirst();
+        assertEquals(new Transfer("US", "TEST ONLY"), applicant.agreedTransfer());
+        assertFalse(applicant.transferCurrent());
+    }
+
+    @Test
+    void missingConsentDetailNeverFallsBackToCurrentConfiguration() {
+        long event = draft();
+        long id = register(event, 33, FIRST);
+        jdbc.update("update profile_review_registrations set transfer_countries = null where id = ?", id);
+        Applicant applicant = service.list(event).registrations().getFirst();
+        assertNull(applicant.agreedTransfer());
+        assertFalse(applicant.transferCurrent());
     }
 
     @Test
@@ -111,6 +143,8 @@ class AdminProfileReviewServiceTest {
 
         assertEquals("profile-review-v1", applicant.noticeVersion());
         assertNull(applicant.overseasTransferAgreedAt());
+        assertNull(applicant.agreedTransfer());
+        assertFalse(applicant.transferCurrent());
         assertNull(applicant.improvementAgreedAt());
         assertNull(applicant.retentionExpiresAt());
         assertNull(applicant.improvementExpiresAt());

@@ -2,7 +2,7 @@ import type { ActorPageAutoHiddenReason, ActorPageSettings } from "../actor-page
 import type { ActorPageContent } from "../actor-pages/types";
 import type { VenueAddress } from "../auditions/creation-types";
 import type { CompanyField, CompanyWrite } from "../companies/profile-draft";
-import type { EventActivityField, EventBankAccount, EventParticipantType, EventPhase, EventRegistrationCareer, EventSnsPlatform, EventPaymentStatus, EventRegistrationStatus, EventRegistrationType } from "../events/types";
+import type { EventActivityField, EventBankAccount, EventParticipantType, EventPhase, EventRegistrationCareer, EventSnsPlatform, EventPaymentStatus, EventRegistrationStatus, EventRegistrationType, ProfileReviewTransfer } from "../events/types";
 
 export type MemberStatus = "PENDING" | "ACTIVE";
 
@@ -783,6 +783,8 @@ export type AdminProfileReview = {
   readonly privacyAgreedAt: string;
   readonly aiReviewAgreedAt: string;
   readonly overseasTransferAgreedAt: string | null;
+  readonly agreedTransfer: ProfileReviewTransfer | null;
+  readonly transferCurrent: boolean;
   readonly improvementAgreedAt: string | null;
   readonly retentionExpiresAt: string | null;
   readonly improvementExpiresAt: string | null;

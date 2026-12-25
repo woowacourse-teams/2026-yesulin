@@ -41,10 +41,11 @@ class ProfileReviewAdmission {
         requireOpen(published(eventId), memberId, noticeEndsOn);
     }
 
-    void checkForUpdate(long eventId, long memberId, LocalDate noticeEndsOn) {
+    Event lockForRegistration(long eventId, long memberId, LocalDate noticeEndsOn) {
         Event event = events.findByIdForUpdate(eventId).orElseThrow(this::notFound);
         requirePublished(event);
         requireOpen(event, memberId, noticeEndsOn);
+        return event;
     }
 
     private void requirePublished(Event event) {

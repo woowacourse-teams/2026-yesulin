@@ -11,6 +11,7 @@ import { useAuthSession } from "@/components/auth/auth-session";
 import { eventAuthLink } from "@/features/auth/return-to";
 import { DEFAULT_APPLY_LABEL, profileReviewOpen, eventRoutes, formatEventPeriod, registrationClosedMessage, type PublicEvent } from "@/features/events/types";
 import { EventImage, EventPhaseBadge, EventScreen } from "./event-screen";
+import { WithdrawalContact } from "./profile-review-consents";
 
 type EventState =
   | { readonly status: "loading" }
@@ -70,6 +71,7 @@ function EventDetail({ event }: { readonly event: PublicEvent }) {
       {hasAction ? (
         <footer className="event-detail-action border-t border-border-soft px-5 py-5 sm:px-8">
           <EventAction event={event} />
+          {review && <WithdrawalContact />}
         </footer>
       ) : null}
       <EventDetailContent event={event} />

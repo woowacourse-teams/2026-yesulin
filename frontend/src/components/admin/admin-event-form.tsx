@@ -120,7 +120,8 @@ export function AdminEventForm({ initial, disabled = false, reviewRestriction, p
         </div>
         {reviewRestriction && <p className="text-xs text-muted-strong">{reviewRestriction}</p>}
         {review && <p role="status" className="text-sm leading-6 text-muted-strong">로그인한 회원만 행사별로 한 번 신청할 수 있어요. 프로필 PDF 1개를 최대 25MB까지 받아요.
-          {" "}종료일과 국외 이전 안내가 있어야 접수가 열려요. 보관 기간은 신청 당시 종료일을 기준으로 계산해요.</p>}
+          {" "}종료일과 국외 이전 안내가 있어야 접수가 열려요. 보관 기간은 신청 당시 종료일을 기준으로 계산해요.
+          {" "}기존 신청 중 가장 이른 기본 보관 기한을 넘겨 모집하려면 새 이벤트를 만들어 주세요.</p>}
         {general && <p className="text-sm leading-6 text-muted-strong">로그인 없이 참가 신청을 받아요. 배우는 무료 명함을 선택할 수 있어요. 종료일이 지나거나 정원이 차면 신청이 마감돼요.</p>}
         {!review && <Field id="event-apply-url" label="신청 링크" hint="외부 링크 방식에서만 사용해요. 비우면 외부 신청 버튼을 표시하지 않아요.">
           <FieldInput id="event-apply-url" type="url" inputMode="url" placeholder="https://forms.gle/..." value={draft.applyUrl} maxLength={500} onChange={(event) => set("applyUrl", event.target.value)} />

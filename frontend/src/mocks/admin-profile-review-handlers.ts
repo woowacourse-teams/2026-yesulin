@@ -1,9 +1,11 @@
 import { http, HttpResponse, passthrough } from "msw";
 import type { AdminProfileReview } from "@/features/admin/types";
+import { PROFILE_REVIEW_NOTICE_VERSION } from "@/features/events/profile-review";
+import type { ProfileReviewTransfer } from "@/features/events/types";
 import { mockCurrentSession } from "./auth-handlers";
 import { realMemberLinkEnabled } from "./member-link-codes";
 
-export type ReviewSubmission = { eventId: number; row: AdminProfileReview; file: Blob };
+export type ReviewSubmission = { eventId: number; row: Omit<AdminProfileReview, "transferCurrent">; file: Blob };
 
 export function activeReviews(submissions: Map<string, ReviewSubmission>) {
   const now = Date.now();
@@ -31,7 +33,7 @@ function attachment(data: ArrayBuffer, type: string, filename: string) {
 }
 
 export function adminProfileReviewHandlers(
-  submissions: Map<string, ReviewSubmission>, isReview: (id: number) => boolean,
+  submissions: Map<string, ReviewSubmission>, isReview: (id: number) => boolean, transfer: ProfileReviewTransfer,
 ) {
   function entries(id: number) {
     if (realMemberLinkEnabled) return passthrough();
@@ -46,7 +48,12 @@ export function adminProfileReviewHandlers(
     http.get(route, ({ params }) => {
       const rows = entries(Number(params.eventId));
       if (!Array.isArray(rows)) return rows;
-      const registrations = rows.map(({ row }) => row);
+      const registrations = rows.map(({ row }) => {
+        const agreedTransfer = row.overseasTransferAgreedAt && row.agreedTransfer || null;
+        const transferCurrent = row.noticeVersion === PROFILE_REVIEW_NOTICE_VERSION
+          && agreedTransfer?.countries === transfer.countries && agreedTransfer.retentionPeriod === transfer.retentionPeriod;
+        return { ...row, agreedTransfer, transferCurrent };
+      });
       let averageSizeBytes = null;
       if (rows.length) averageSizeBytes = registrations.reduce((sum, row) => sum + row.sizeBytes, 0) / rows.length;
       return HttpResponse.json({ registrations, averageSizeBytes }, { headers });

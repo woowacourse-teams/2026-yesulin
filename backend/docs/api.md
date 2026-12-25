@@ -691,7 +691,11 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 - 각 항목은 `id`, `name`, `phone`, `email`, `createdAt`, `sizeBytes`, `noticeVersion`,
   `privacyAgreedAt`, `aiReviewAgreedAt`, `overseasTransferAgreedAt`, `improvementAgreedAt`과
   기본 자료·품질 개선용 PDF 각각의 접근 종료 시각 `retentionExpiresAt`, `improvementExpiresAt`을 담는다(UTC ISO 8601).
-  v1의 새 필드, 개선 미동의자의 개선 시각·기한은 null이다. 회원 번호와 저장소 키는 내리지 않는다.
+  v1의 추가 시각과 개선 미동의자의 개선 시각·기한은 null이다. 회원 번호와 저장소 키는 내리지 않는다.
+- `agreedTransfer`는 신청 당시 동의한 이전 국가(`countries`)와 수령자의 보유 기간(`retentionPeriod`)이다.
+  국외 이전 동의 시각이나 유효한 두 항목이 없으면 null이다. `transferCurrent`는 고지 버전이 현재와 같고
+  그때 동의한 두 항목이 모두 현재 유효한 운영 설정과 일치할 때만 true다. 기존 기록을 현재 설정으로 채우지 않는다.
+  불일치 시 외부 전송은 보류하며 점검용 파일을 내려받는 관리자 권한과 구분한다.
 - [기본 보관 기간](storage.md#이벤트-프로필-점검-pdf)이 지나면 정리 작업 전에도 본인 조회·가져오기·관리자 명단·
   개별 다운로드·전체 ZIP·평균에서 제외한다. 품질 개선 동의자도 동일하다. 이미 시작된 전송은 소급 취소하지 않는다.
 - 미인증 401, 관리자 외 403, 없는 행사·다른 행사 유형 404 `EVENT_NOT_FOUND`다.
@@ -742,6 +746,9 @@ POST는 작성자를 공연사에 묶고 그 작성자의 공연사 없는 공�
 
 점검과 다른 유형 사이의 전환은 공개 중이거나 기존 신청이 있으면 양방향 모두 거절한다.
 점검 유형을 유지하면 공개 이후나 접수가 있는 상태에도 내용·정원·안내를 수정할 수 있다.
+동의 v2로 접수가 확정될 때마다 해당 행사에 허용할 마지막 종료일을 현재 한도와 신청 당시 종료일 + 30일 중
+이른 날짜로 정한다. 한도를 넘긴 종료일로 점검 글을 수정하면 `400 EVENT_INVALID_INPUT`과 허용 날짜를 반환한다.
+종료일을 비우거나 숨김·재개·자료 파기를 거쳐도 한도는 남는다. 더 긴 기간은 새 행사로 접수한다.
 점검 행사는 공개 후에도 `registrationEnabled=false`, `businessCardOpen=false`다. 회원 접수 가능 여부는
 `registrationType=PROFILE_REVIEW`와 `registrationOpen`으로 확인한다. 공개 상세의 `profileReviewTransfer`는
 점검 행사에 설정한 국외 이전 국가(`countries`)와 수령자의 보유·이용 기간(`retentionPeriod`)이다. 그 외에는 null이다.

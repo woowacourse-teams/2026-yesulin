@@ -4,8 +4,11 @@ import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 import static art.yesulin.event.domain.EventErrorCode.PDF_UNAVAILABLE;
 import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_NOT_FOUND;
 
+import art.yesulin.event.application.EventRegistrationPolicy;
+import art.yesulin.event.application.EventRegistrationPolicy.Transfer;
 import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
+import art.yesulin.event.domain.review.ProfileReviewForm;
 import art.yesulin.event.domain.review.ProfileReviewRegistration;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository.Entry;
@@ -26,13 +29,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminProfileReviewService {
 
     private final EventRepository events;
+    private final EventRegistrationPolicy policy;
     private final ProfileReviewRegistrationRepository registrations;
     private final AdminAuditLogRepository audit;
     private final Clock clock;
 
     @Transactional(readOnly = true)
     public Summary list(long eventId) {
-        List<Applicant> applicants = entries(eventId, null).stream().map(Applicant::from).toList();
+        List<Applicant> applicants = entries(eventId, null).stream()
+                .map(entry -> Applicant.from(entry, policy)).toList();
         if (applicants.isEmpty()) {
             return new Summary(applicants, null);
         }
@@ -87,14 +92,26 @@ public class AdminProfileReviewService {
             long id, String name, String phone, String email, Instant createdAt, long sizeBytes,
             String noticeVersion, Instant privacyAgreedAt, Instant aiReviewAgreedAt,
             Instant overseasTransferAgreedAt, Instant improvementAgreedAt,
-            Instant retentionExpiresAt, Instant improvementExpiresAt
+            Instant retentionExpiresAt, Instant improvementExpiresAt,
+            Transfer agreedTransfer, boolean transferCurrent
     ) {
-        static Applicant from(Entry entry) {
+        static Applicant from(Entry entry, EventRegistrationPolicy policy) {
             ProfileReviewRegistration row = entry.getRegistration();
+            Transfer agreed = agreedTransfer(row);
+            boolean current = ProfileReviewForm.NOTICE_VERSION.equals(row.getNoticeVersion())
+                    && policy.matchesCurrent(agreed);
             return new Applicant(row.getId(), row.getName(), row.getPhone(), row.getEmail(), row.getCreatedAt(),
                     entry.getUpload().getSizeBytes(), row.getNoticeVersion(), row.getPrivacyAgreedAt(),
                     row.getAiReviewAgreedAt(), row.getOverseasTransferAgreedAt(), row.getImprovementAgreedAt(),
-                    row.getRetentionExpiresAt(), row.getImprovementExpiresAt());
+                    row.getRetentionExpiresAt(), row.getImprovementExpiresAt(), agreed, current);
+        }
+
+        private static Transfer agreedTransfer(ProfileReviewRegistration row) {
+            Transfer recorded = new Transfer(row.getTransferCountries(), row.getTransferRetention());
+            if (row.getOverseasTransferAgreedAt() == null || !recorded.complete()) {
+                return null;
+            }
+            return recorded;
         }
     }
 

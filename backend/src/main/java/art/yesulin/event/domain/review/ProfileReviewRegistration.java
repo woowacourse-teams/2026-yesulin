@@ -84,7 +84,7 @@ public class ProfileReviewRegistration {
         this.privacyAgreedAt = now;
         this.aiReviewAgreedAt = now;
         this.overseasTransferAgreedAt = now;
-        this.retentionExpiresAt = midnightAfter(consent.noticeEndsOn().plusDays(30));
+        this.retentionExpiresAt = midnightAfter(consent.lastRetentionDay());
         if (improvement) {
             this.improvementAgreedAt = now;
             this.improvementExpiresAt = midnightAfter(consent.noticeEndsOn().plusYears(1));

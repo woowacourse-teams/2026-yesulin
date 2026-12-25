@@ -77,8 +77,9 @@ class EventRegistrationTypeMigrationTest {
                     current_timestamp, current_timestamp, current_timestamp)
                 """);
 
-        migrate("20261225133000");
+        migrate("20261225140900");
 
+        assertNull(value(1, "profile_review_end_limit"));
         assertEquals(1, jdbc.queryForObject("""
                 select count(*) from profile_review_registrations r
                 join profile_review_uploads u on r.upload_key = u.upload_key
