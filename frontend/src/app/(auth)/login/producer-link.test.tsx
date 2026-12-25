@@ -23,6 +23,12 @@ it("일반 로그인 화면에는 기획사/제작사 이메일 로그인으로 
   expect(html).toContain('href="/producer-service/login"');
 });
 
+it("이벤트 신청에서 로그인하면 이메일 로그인에도 신청 주소를 넘긴다", async () => {
+  application.context = null;
+  const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({ returnTo: "/events/7/register" }) }));
+  expect(html).toContain('href="/producer-service/login?returnTo=%2Fevents%2F7%2Fregister"');
+});
+
 it("지원서 제출 로그인에는 기획사 링크를 두지 않는다", async () => {
   application.context = { postingId: "post-1" };
 

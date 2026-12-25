@@ -774,7 +774,7 @@
   .notebook-banner-direction svg { filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff); }
   .notebook-banner-direction.is-previous { left:2px; }
   .notebook-banner-direction.is-next { right:2px; }
-  .notebook-banner-pagination { bottom:0; }
+  .notebook-banner-pagination { bottom:0; max-width:calc(100% - 16px); }
   .notebook-section {
     padding-block:29px;
     scroll-margin-top:96px;
@@ -883,7 +883,12 @@
     scroll-behavior:auto!important;
   }
 }
+@media(min-width:641px) and (max-width:960px) {
+  .notebook-banner-pagination { bottom:clamp(-10px, 18% - 44px, 4px); }
+  .notebook-banner-pagination:before { inset-block:12px; }
+}
 @media(max-width:640px) {
+  .notebook-banner-direction { top:min(50%, 57% - 22px); }
   .notebook-banner-viewport {
     aspect-ratio:4 / 3;
   }
@@ -1305,6 +1310,7 @@
 #original-post:focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
 
 .post-recommendation-panel {
+  --recommendation-lead:20px;
   overflow:hidden;
   border:1px solid var(--line);
   border-radius:var(--radius-card);
@@ -1313,39 +1319,56 @@
 .post-recommendation-loading { display:grid; gap:16px; padding:20px; }
 .post-recommendation-loading > div { height:48px; border-radius:var(--radius-control); background:var(--color-border-soft); }
 .post-recommendation-heading {
-  padding:13px 20px 0;
+  min-height:48px;
+  padding:4px 20px 0;
   display:flex;
   align-items:center;
   justify-content:space-between;
   gap:12px;
 }
-.post-recommendation-heading h2 { display:flex; align-items:center; gap:8px; font-size:17px; line-height:1.4; }
+.post-recommendation-heading h2 {
+  display:grid;
+  grid-template-columns:var(--recommendation-lead) auto;
+  align-items:center;
+  gap:8px;
+  font-size:17px;
+  line-height:1.4;
+}
 .post-recommendation-heading svg { color:var(--brand); flex:none; }
-.post-recommendation-heading svg:first-child { margin-inline-start:-2px; }
+.post-recommendation-heading h2 svg { justify-self:center; }
 .post-recommendation-panel:not(.post-recommendation-deadline) h2 svg { color:#cf4d2a; }
 .post-recommendation-heading button { color:var(--brand); min-height:44px; font-size:13px; font-weight:700; white-space:nowrap; }
-.post-recommendation-list { padding:0; margin:8px 20px; list-style:none; }
+.post-deadline-more {
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  min-height:44px;
+  font-size:13px;
+  font-weight:700;
+  white-space:nowrap;
+  color:var(--brand);
+}
+.post-deadline-more:hover { text-decoration:underline; text-underline-offset:3px; }
+.post-recommendation-list { padding:0; margin:0 20px 8px; list-style:none; }
 .post-recommendation-list li + li { border-top:1px solid var(--color-border-soft); }
 .post-recommendation-list a {
   display:grid;
-  grid-template-columns:18px 40px minmax(0,1fr);
-  gap:10px;
+  grid-template-columns:var(--recommendation-lead) minmax(0,1fr) 44px;
+  gap:8px;
   align-items:center;
-  padding-block:9px;
-  min-height:44px;
+  padding-block:4px;
+  min-height:48px;
+  line-height:20px;
 }
 .post-recommendation-list a:hover, .post-recommendation-more:hover, .post-recommendation-notice a:hover { color:var(--brand); text-decoration:underline; text-underline-offset:3px; }
 .post-recommendation-list li:nth-child(-n+3) .post-recommendation-rank { color:var(--brand); }
 .post-recommendation-rank { text-align:center; color:var(--color-muted); font-size:16px; font-weight:800; }
-.post-recommendation-thumbnail.notebook-poster { display:block; width:40px; border-radius:6px; }
-.post-recommendation-thumbnail .notebook-poster-kind,
-.post-recommendation-thumbnail .notebook-poster-headline,
-.post-recommendation-thumbnail .notebook-poster-mark { display:none; }
-.post-recommendation-title { display:block; font-size:14px; font-weight:700; line-height:1.38; }
-.post-recommendation-meta { display:flex; gap:7px; align-items:baseline; margin-top:3px; font-size:12px; color:var(--color-muted); }
+.post-recommendation-title { font-size:14px; font-weight:650; text-wrap:balance; }
+.post-recommendation-meta { display:grid; text-align:right; font-size:12px; color:var(--color-muted); }
 .post-recommendation-date { font-weight:650; }
 .post-recommendation-date:is([data-kind="today"],[data-kind="soon"]), .post-recommendation-deadline .post-recommendation-date { color:#b34624; }
-.post-recommendation-deadline .post-recommendation-list a { grid-template-columns:minmax(33px,max-content) minmax(0,1fr); font-size:13px; }
+.post-recommendation-deadline .post-recommendation-date { text-align:center; font-size:12px; }
+.post-recommendation-deadline .post-recommendation-title { grid-column:2 / -1; }
 .post-recommendation-more, .post-recommendation-notice a { display:flex; align-items:center; gap:4px; color:var(--brand); font-weight:700; min-height:44px; }
 .post-recommendation-more { justify-content:center; border-top:1px solid var(--color-border-soft); font-size:13px; }
 .post-recommendation-notice { gap:8px; align-items:center; justify-content:space-between; padding-inline:20px; background:var(--brand-soft); font-size:13px; }
@@ -1356,9 +1379,16 @@
 @media (min-width:1001px) {
   .public-notebook:has(.post-detail-layout[data-recommendations="true"]) { background:#f5f7fa; }
   .post-detail-layout:has(> .post-detail-sidebar) { display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:clamp(24px,3vw,40px); }
-  .post-detail-sidebar { display:grid; grid-auto-rows:max-content; gap:16px; position:sticky; align-self:start; top:var(--post-detail-sticky-top); max-height:calc(100dvh - var(--post-detail-sticky-top) - 16px); overflow-y:auto; margin-top:12px; }
+  .post-detail-sidebar { display:grid; gap:16px; align-self:start; margin-top:12px; }
+  .post-recommendation-heading { padding-inline:16px; }
+  .post-detail-sidebar .post-recommendation-panel { --recommendation-lead:36px; }
+  .post-recommendation-list { margin-inline:16px; }
   .post-detail-mobile-recommendations { display:none; }
   .post-detail-closed-banner { display:flex; margin-top:20px; padding-block:4px; border-radius:var(--radius-control); }
+}
+
+@media (min-width:1001px) and (min-height:720px) {
+  .post-detail-sidebar { position:sticky; top:var(--post-detail-sticky-top); }
 }
 
 @media (max-width:760px) {

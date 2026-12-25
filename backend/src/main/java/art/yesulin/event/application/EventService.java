@@ -1,5 +1,7 @@
 package art.yesulin.event.application;
 
+import static art.yesulin.event.domain.EventErrorCode.CHANGED;
+import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
 import static art.yesulin.event.domain.EventErrorCode.NOT_FOUND;
 
 import art.yesulin.event.application.image.EventImageService;
@@ -9,13 +11,16 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventImages;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
+import art.yesulin.event.domain.review.ProfileReviewUploadRepository;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
 import art.yesulin.global.exception.BusinessException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Comparator;
@@ -52,6 +57,9 @@ public class EventService {
     private final EventImageService images;
     private final EventImageStorage imageStorage;
     private final EventRegistrationService registrations;
+    private final EventRegistrationCounts registrationCounts;
+    private final ProfileReviewUploadRepository reviewUploads;
+    private final EventRegistrationPolicy policy;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -59,10 +67,11 @@ public class EventService {
         LocalDate today = today();
         Set<Long> shown = shownBannerIds(today);
         List<Event> events = repository.findAllByOrderByIdDesc(PageRequest.of(0, ADMIN_LIST_LIMIT));
-        Map<Long, Long> counts = registrations.counts(events.stream().map(Event::getId).toList());
+        Map<Long, Long> counts = registrationCounts.forEvents(events);
+        Set<Long> retained = retainedImprovementEventIds(events);
         return events.stream()
                 .map(event -> AdminEventResult.from(event, this::urlOf, today, shown.contains(event.getId()),
-                        counts.getOrDefault(event.getId(), 0L)))
+                        counts.getOrDefault(event.getId(), 0L), retained.contains(event.getId()), policy))
                 .toList();
     }
 
@@ -85,6 +94,7 @@ public class EventService {
             long adminId, long eventId, EventContent content, EventBannerSetting banner, EventImageUrls urls
     ) {
         Event event = findForUpdate(eventId);
+        requireEditableRegistrationType(event, content);
         EventImages previous = event.images();
         EventImages keys = resolve(adminId, previous, urls);
         event.write(content, banner, keys, clock.instant());
@@ -94,8 +104,11 @@ public class EventService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public AdminEventResult changeStatus(long adminId, long eventId, EventStatus status) {
+    public AdminEventResult changeStatus(
+            long adminId, long eventId, EventStatus status, Instant expectedUpdatedAt
+    ) {
         Event event = findForUpdate(eventId);
+        event.requireCurrent(expectedUpdatedAt);
         EventStatus previous = event.getStatus();
         event.changeStatus(status, clock.instant());
         if (previous != status) {
@@ -104,13 +117,11 @@ public class EventService {
         return adminResult(event);
     }
 
-    /**
-     * 글을 지운다. 운영자 글이라 행을 바로 지우고, 받은 참가 신청과 이미지·신청 사진도 함께(저장소는 커밋 뒤) 지운다.
-     * 감사 로그는 남긴다.
-     */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void delete(long adminId, long eventId) {
+    public void delete(long adminId, long eventId, Instant expectedUpdatedAt) {
         Event event = findForUpdate(eventId);
+        event.requireCurrent(expectedUpdatedAt);
+        requireDeletable(event);
         final EventImages keys = event.images();
         audit(adminId, event, AdminAction.EVENT_DELETED, "이벤트 삭제");
         registrations.deleteAllOf(event.getId());
@@ -118,15 +129,27 @@ public class EventService {
         keys.allKeys().forEach(images::deleteAfterCommit);
     }
 
+    private void requireDeletable(Event event) {
+        if (event.getRegistrationType() != EventRegistrationType.PROFILE_REVIEW) {
+            return;
+        }
+        if (event.isPublished() || registrationCounts.forEvent(event) > 0) {
+            throw new BusinessException(CHANGED, "공개 중이거나 신청자가 있는 프로필 점검 이벤트는 삭제할 수 없어요.");
+        }
+        if (hasRetainedImprovements(event)) {
+            throw new BusinessException(CHANGED, "품질 개선용 PDF를 모두 파기한 뒤 이벤트를 삭제할 수 있어요.");
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<PublicEventSummaryResult> findPublished() {
         LocalDate today = today();
         List<Event> events = repository.findAllByStatusOrderByIdDesc(
                 EventStatus.PUBLISHED, PageRequest.of(0, PUBLIC_LIST_LIMIT));
-        Map<Long, Long> counts = registrations.counts(events.stream().map(Event::getId).toList());
+        Map<Long, Long> counts = registrationCounts.forEvents(events);
         return events.stream()
                 .map(event -> PublicEventSummaryResult.from(event, this::urlOf, today,
-                        counts.getOrDefault(event.getId(), 0L)))
+                        counts.getOrDefault(event.getId(), 0L), policy))
                 .toList();
     }
 
@@ -136,7 +159,7 @@ public class EventService {
         return repository.findById(eventId)
                 .filter(Event::isPublished)
                 .map(event -> PublicEventResult.from(
-                        event, this::urlOf, today(), clock.instant(), registrations.count(event.getId())))
+                        event, this::urlOf, today(), clock.instant(), registrationCounts.forEvent(event), policy))
                 .orElseThrow(this::notFound);
     }
 
@@ -156,6 +179,32 @@ public class EventService {
                 .toList();
     }
 
+    private void requireEditableRegistrationType(Event event, EventContent content) {
+        if (content == null || !event.getRegistrationType().switchesReviewMode(content.registrationType())) {
+            return;
+        }
+        if (registrationCounts.forEvent(event) > 0) {
+            throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검과 다른 신청 방식 사이에서 변경할 수 없습니다.");
+        }
+        if (hasRetainedImprovements(event)) {
+            throw new BusinessException(INVALID_INPUT, "품질 개선용 PDF를 모두 파기한 뒤 신청 방식을 변경할 수 있어요.");
+        }
+    }
+
+    private Set<Long> retainedImprovementEventIds(List<Event> events) {
+        List<Long> ids = events.stream()
+                .filter(event -> event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW)
+                .map(Event::getId).toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return reviewUploads.retainedImprovementEventIds(ids);
+    }
+
+    private boolean hasRetainedImprovements(Event event) {
+        return !retainedImprovementEventIds(List.of(event)).isEmpty();
+    }
+
     private Set<Long> shownBannerIds(LocalDate today) {
         return shownBanners(today).stream().map(Event::getId).collect(Collectors.toSet());
     }
@@ -164,7 +213,7 @@ public class EventService {
     private AdminEventResult adminResult(Event event) {
         LocalDate today = today();
         return AdminEventResult.from(event, this::urlOf, today, shownBannerIds(today).contains(event.getId()),
-                registrations.count(event.getId()));
+                registrationCounts.forEvent(event), hasRetainedImprovements(event), policy);
     }
 
     private EventImages resolve(long adminId, EventImages current, EventImageUrls urls) {

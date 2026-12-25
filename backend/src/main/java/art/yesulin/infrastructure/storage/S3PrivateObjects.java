@@ -22,6 +22,7 @@ import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ChecksumMode;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
@@ -74,6 +75,14 @@ public class S3PrivateObjects {
                 .signatureDuration(ttl).putObjectRequest(put.build()).build());
         return new Upload(signed.url().toString(), "PUT", signed.expiration(),
                 Map.copyOf(headers));
+    }
+
+    public void copyOnce(String source, String destination, String etag) {
+        client.copyObject(CopyObjectRequest.builder()
+                .sourceBucket(bucket).sourceKey(physicalKey(source)).copySourceIfMatch(etag)
+                .destinationBucket(bucket).destinationKey(physicalKey(destination)).ifNoneMatch("*")
+                .serverSideEncryption("AES256")
+                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(30))).build());
     }
 
     public Optional<VerifiedMetadata> inspect(String logicalKey) {

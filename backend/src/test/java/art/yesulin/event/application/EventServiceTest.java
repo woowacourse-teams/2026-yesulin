@@ -8,10 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import art.yesulin.event.application.image.EventImageService;
 import art.yesulin.event.application.image.EventImageUploadResult;
+import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventBannerSetting;
 import art.yesulin.event.domain.EventContent;
 import art.yesulin.event.domain.EventErrorCode;
+import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
 import art.yesulin.event.domain.image.EventImageUploadRepository;
@@ -23,6 +26,7 @@ import art.yesulin.global.exception.BusinessException;
 import art.yesulin.support.FakeObjectStorage;
 import art.yesulin.support.ObjectStorageTestConfiguration;
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -33,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:event-service;MODE=MySQL;DB_CLOSE_DELAY=-1",
@@ -49,6 +54,9 @@ class EventServiceTest {
 
     @Autowired
     private EventService eventService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private EventImageService imageService;
@@ -80,12 +88,12 @@ class EventServiceTest {
         assertTrue(eventService.findPublished().isEmpty());
         assertNotFound(created.id());
 
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED, null);
         List<PublicEventSummaryResult> published = eventService.findPublished();
         assertEquals(List.of(created.id()), published.stream().map(PublicEventSummaryResult::id).toList());
         assertEquals("본문", eventService.findPublic(created.id()).body());
 
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.HIDDEN);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.HIDDEN, null);
         assertNotFound(created.id());
         assertEquals(
                 List.of(AdminAction.EVENT_CREATED, AdminAction.EVENT_STATUS_CHANGED, AdminAction.EVENT_STATUS_CHANGED),
@@ -94,12 +102,176 @@ class EventServiceTest {
     }
 
     @Test
+    void preservesLegacyRowsAndExposesTheRegistrationType() {
+        EventContent general = new EventContent("행사", null, "소개", null, null, null, null, true, null);
+        long id = eventService.create(ADMIN_ID, general, null, null).id();
+        jdbc.update("update events set registration_type = null where id = ?", id);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, null);
+        assertEquals(EventRegistrationType.GENERAL, eventService.findPublic(id).registrationType());
+        assertTrue(eventService.findPublic(id).businessCardOpen());
+        eventService.update(ADMIN_ID, id, content("링크"), null, null);
+        jdbc.update("update events set registration_type = null where id = ?", id);
+        assertEquals(EventRegistrationType.EXTERNAL, eventService.findPublic(id).registrationType());
+    }
+
+    @Test
+    void profileReviewDraftRemainsPrivateAndCannotBeSilentlyReplaced() {
+        long id = eventService.create(ADMIN_ID, review(), null, null).id();
+        AdminEventResult stored = eventService.findForAdmin(id);
+        assertEquals(EventRegistrationType.PROFILE_REVIEW, stored.registrationType());
+        assertFalse(stored.registrationEnabled());
+        assertEquals("안내", stored.registrationNotice());
+        assertEquals(5, stored.registrationCapacity());
+        assertNull(stored.applyUrl());
+        assertNull(stored.businessCardClosesAt());
+        assertFalse(stored.registrationConfirmationEnabled());
+        assertNull(stored.registrationBankAccount());
+        assertTrue(eventService.findPublished().isEmpty());
+        BusinessException failure = assertThrows(BusinessException.class,
+                () -> eventService.update(ADMIN_ID, id, content("예전 요청"), null, null));
+        assertEquals(EventErrorCode.INVALID_INPUT, failure.getErrorCode());
+        assertEquals(EventRegistrationType.PROFILE_REVIEW, eventService.findForAdmin(id).registrationType());
+        assertNotFound(id);
+    }
+
+    @Test
+    void transferNoticeMustBeCompleteAndCurrentOnlyForProfileReviews() {
+        EventRegistrationPolicy incomplete = new EventRegistrationPolicy("미국", "  ");
+        final EventRegistrationPolicy current = new EventRegistrationPolicy("미국", "가상 자료 테스트");
+        Event event = new Event(review(), null, null, ADMIN_ID, Instant.now());
+        event.changeStatus(EventStatus.PUBLISHED, Instant.now());
+        assertEquals(EventRegistrationStatus.DISABLED, incomplete.statusOn(event, LocalDate.now(), 0));
+        assertNull(incomplete.transferFor(event));
+        assertEquals(EventRegistrationStatus.OPEN, current.statusOn(event, LocalDate.now(), 0));
+        current.requireCurrent(current.transferFor(event));
+        assertChanged(() -> current.requireCurrent(new EventRegistrationPolicy.Transfer("미국", "변경 전 안내")));
+        Event general = new Event(new EventContent("명함", null, "본문", null, null, null, null, true, null),
+                null, null, ADMIN_ID, Instant.now());
+        general.changeStatus(EventStatus.PUBLISHED, Instant.now());
+        assertNull(current.transferFor(general));
+        assertEquals(EventRegistrationStatus.OPEN, incomplete.statusOn(general, LocalDate.now(), 0));
+    }
+
+    @Test
+    void publishedReviewWithoutAnEndDateIsReadableButCannotCollectConsents() {
+        AdminEventResult draft = eventService.create(ADMIN_ID, review(5, null), null, null);
+        AdminEventResult published = eventService.changeStatus(ADMIN_ID, draft.id(), EventStatus.PUBLISHED,
+                draft.updatedAt());
+
+        assertEquals(EventRegistrationStatus.DISABLED, published.registrationStatus());
+        assertEquals(EventRegistrationStatus.DISABLED, eventService.findPublished().getFirst().registrationStatus());
+        assertFalse(eventService.findPublic(draft.id()).registrationOpen());
+    }
+
+    @Test
+    void publishedReviewIsListedWithItsBannerAndUsesOnlyMemberIntake() {
+        long id = eventService.create(ADMIN_ID, review(), banner("점검", null, 0), bannerUrls()).id();
+        assertTrue(eventService.findBanners().isEmpty());
+        Instant version = eventService.findForAdmin(id).updatedAt();
+        final AdminEventResult published = eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, version);
+        assertEquals(id, eventService.findPublished().getFirst().id());
+        assertEquals(id, eventService.findBanners().getFirst().eventId());
+        PublicEventResult detail = eventService.findPublic(id);
+        assertEquals(EventRegistrationType.PROFILE_REVIEW, detail.registrationType());
+        assertTrue(detail.registrationOpen());
+        assertFalse(detail.registrationEnabled());
+        assertFalse(detail.businessCardOpen());
+        assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, content("링크"), null, null));
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.HIDDEN, published.updatedAt());
+        assertNotFound(id);
+        assertTrue(eventService.findPublished().isEmpty());
+        assertTrue(eventService.findBanners().isEmpty());
+    }
+
+    @Test
+    void onlyTheReviewedSettingsCanBePublishedOrDeleted() {
+        final AdminEventResult draft = eventService.create(ADMIN_ID, review(), null, null);
+        long id = draft.id();
+        final AdminEventResult edited = eventService.update(ADMIN_ID, id, review(null), null, null);
+        assertChanged(() -> eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, draft.updatedAt()));
+        assertChanged(() -> eventService.delete(ADMIN_ID, id, draft.updatedAt()));
+        assertNotFound(id);
+        assertNull(eventService.findForAdmin(id).registrationCapacity());
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, edited.updatedAt());
+        assertTrue(eventService.findPublic(id).registrationOpen());
+    }
+
+    @Test
+    void switchingToReviewRequiresConfirmationEvenForOlderClients() {
+        AdminEventResult old = eventService.create(ADMIN_ID, content("기존 글"), null, null);
+        long id = old.id();
+        final AdminEventResult draft = eventService.update(ADMIN_ID, id, review(), null, null);
+        assertChanged(() -> eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, old.updatedAt()));
+        assertChanged(() -> eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, null));
+        assertChanged(() -> eventService.delete(ADMIN_ID, id, null));
+        eventService.delete(ADMIN_ID, id, draft.updatedAt());
+        assertTrue(eventRepository.findById(id).isEmpty());
+    }
+
+    private void assertChanged(Runnable action) {
+        BusinessException error = assertThrows(BusinessException.class, action::run);
+        assertEquals(EventErrorCode.CHANGED, error.getErrorCode());
+    }
+
+    @Test
+    void publishedEventCannotBeConvertedIntoProfileReview() {
+        long id = eventService.create(ADMIN_ID, content("기존 글"), null, null).id();
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, null);
+        assertThrows(BusinessException.class, () -> eventService.update(ADMIN_ID, id, review(), null, null));
+        assertEquals("기존 글", eventService.findPublic(id).title());
+    }
+
+    @Test
+    void usesTheLastLegacySettingForBothDirectionsAfterRollback() {
+        EventContent general = new EventContent("기존 행사", null, "본문", null, null, null, null, true, null);
+        long id = eventService.create(ADMIN_ID, general, null, null).id();
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, null);
+        jdbc.update("update events set registration_enabled = false where id = ?", id);
+        PublicEventResult external = eventService.findPublic(id);
+        assertEquals(EventRegistrationType.EXTERNAL, external.registrationType());
+        assertFalse(external.registrationOpen());
+        assertFalse(external.businessCardOpen());
+
+        eventService.update(ADMIN_ID, id, content("외부 행사"), null, null);
+        jdbc.update("update events set registration_enabled = true where id = ?", id);
+        PublicEventResult reopened = eventService.findPublic(id);
+        assertEquals(EventRegistrationType.GENERAL, reopened.registrationType());
+        assertTrue(reopened.registrationOpen());
+        assertTrue(reopened.businessCardOpen());
+    }
+
+    @Test
+    void explicitlyLeavingReviewModeRestoresTheNormalPublicationFlow() {
+        long id = eventService.create(ADMIN_ID, review(), null, null).id();
+        EventContent general = new EventContent("일반 행사", null, "소개", null, null, null, null, false,
+                "안내", null, null, false, null, null, null, EventRegistrationType.GENERAL);
+        eventService.update(ADMIN_ID, id, general, null, null);
+        eventService.changeStatus(ADMIN_ID, id, EventStatus.PUBLISHED, null);
+        assertTrue(eventService.findPublic(id).registrationOpen());
+        assertEquals(id, eventService.findPublished().getFirst().id());
+    }
+
+    private static EventContent review() {
+        return review(5);
+    }
+
+    private static EventContent review(Integer capacity) {
+        return review(capacity, LocalDate.of(2099, 12, 31));
+    }
+
+    private static EventContent review(Integer capacity, LocalDate endsOn) {
+        return new EventContent("점검", null, "소개", null, endsOn, "https://example.org", null,
+                false, "안내", null, Instant.EPOCH, true, "입금", capacity,
+                new EventBankAccount("테스트은행", "001-002-003", "예술인"), EventRegistrationType.PROFILE_REVIEW);
+    }
+
+    @Test
     void persistsConfirmationSettingsForAdminAndPublicDetail() {
         EventBankAccount account = new EventBankAccount("테스트은행", "001-002-003", "예술인");
         EventContent content = new EventContent("행사", null, "소개", null, null, null, null,
                 true, null, null, null, true, " 안내\r\n둘째 줄 ", null, account);
         AdminEventResult created = eventService.create(ADMIN_ID, content, null, null);
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED, null);
 
         AdminEventResult stored = eventService.findForAdmin(created.id());
         assertTrue(stored.registrationConfirmationEnabled());
@@ -186,9 +358,9 @@ class EventServiceTest {
                 ADMIN_ID, content("지울 이벤트"), banner("지울 이벤트", null, 0),
                 new EventImageUrls(uploaded(ADMIN_ID), uploaded(ADMIN_ID), uploaded(ADMIN_ID))
         );
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED, null);
 
-        eventService.delete(ADMIN_ID, created.id());
+        eventService.delete(ADMIN_ID, created.id(), null);
 
         assertTrue(eventRepository.findById(created.id()).isEmpty());
         assertTrue(eventService.findBanners().isEmpty());
@@ -198,7 +370,7 @@ class EventServiceTest {
         assertTrue(auditLogRepository.findAll().stream().anyMatch(log ->
                 log.getAction() == AdminAction.EVENT_DELETED && log.getTargetId() == created.id()));
         BusinessException missing = assertThrows(BusinessException.class, () ->
-                eventService.delete(ADMIN_ID, created.id()));
+                eventService.delete(ADMIN_ID, created.id(), null));
         assertEquals(EventErrorCode.NOT_FOUND, missing.getErrorCode());
     }
 
@@ -236,7 +408,7 @@ class EventServiceTest {
         AdminEventResult created = eventService.create(
                 ADMIN_ID, content, null, new EventImageUrls(null, null, null, List.of(first, second))
         );
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED, null);
 
         assertEquals("상세 설명", eventService.findPublic(created.id()).detailBody());
         assertEquals(List.of(first, second), eventService.findPublic(created.id()).detailImageUrls());
@@ -252,7 +424,7 @@ class EventServiceTest {
                 new EventImageUrls(null, null, null, List.of(second)));
         assertFalse(storage.contains(keyOf(first)));
         assertTrue(storage.contains(keyOf(second)));
-        eventService.delete(ADMIN_ID, created.id());
+        eventService.delete(ADMIN_ID, created.id(), null);
         assertFalse(storage.contains(keyOf(second)));
         assertTrue(eventRepository.findById(created.id()).isEmpty());
     }
@@ -271,7 +443,7 @@ class EventServiceTest {
                 new EventImageUrls(null, null, null, List.of(shared)));
         assertNull(moved.coverImageUrl());
         assertEquals(List.of(shared), moved.detailImageUrls());
-        eventService.delete(ADMIN_ID, created.id());
+        eventService.delete(ADMIN_ID, created.id(), null);
         assertFalse(storage.contains(keyOf(shared)));
     }
 
@@ -297,7 +469,7 @@ class EventServiceTest {
         AdminEventResult created = eventService.create(
                 ADMIN_ID, content(title), banner(title, endsOn, order), bannerUrls()
         );
-        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED);
+        eventService.changeStatus(ADMIN_ID, created.id(), EventStatus.PUBLISHED, null);
         return created.id();
     }
 

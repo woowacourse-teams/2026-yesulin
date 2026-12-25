@@ -18,6 +18,18 @@ export function dashboardDefinitions(environment = "production") {
     kind: "DataVisualizationNode", source: { kind: "HogQLQuery", query: sql, filters: { dateRange: { date_from: dateFrom } } }, display: "ActionsTable",
   } });
   const eventFilter = (key, value) => ({ key, value, type: "event", operator: "exact" });
+  const socialLandings = table("SNS 링크별로 몇 명이 들어오나요?", `SELECT
+    multiIf(platform = 'youtube', '유튜브', platform = 'instagram', '인스타그램', platform = 'tiktok', '틱톡', '기타') AS \`채널\`,
+    multiIf(placement = 'profile', '프로필', placement = 'video', '영상 설명', placement = 'comment', '고정 댓글',
+      placement = 'story', '스토리', placement = 'post', '게시물', '미지정') AS \`링크 위치\`,
+    uniqExact(person_id) AS \`고유 방문자\`, count() AS \`도착 횟수\`
+    FROM (
+      SELECT person_id,
+        if(event = 'instagram_profile_landed', 'instagram', properties.social_platform) AS platform,
+        if(event = 'instagram_profile_landed', 'profile', properties.link_placement) AS placement
+      FROM events WHERE event IN ('instagram_profile_landed', 'social_link_landed') AND ${base} AND {filters}
+    ) GROUP BY platform, placement ORDER BY count() DESC`,
+    "홈에 도착한 사람을 채널과 링크 위치별로 셉니다. 같은 사람이 여러 행에 포함될 수 있습니다. 새로고침과 전달된 링크도 도착 횟수에 포함됩니다. 기존 인스타그램 프로필 기록을 포함하며 다른 링크는 배포 후부터 집계합니다.", "-30d");
   const homeBannerClicks = table("홈 배너를 몇 명이 누르나요?", `SELECT
     if(properties.banner_id = 'audition-alert', '오디션 알림', '공연 제작팀 모집') AS \`홈 배너\`,
     uniqExact(person_id) AS \`누른 사람 수\`, count() AS \`총 클릭 수\`
@@ -191,6 +203,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
         ) SELECT uniqIf(person_id, landed = 1) AS \`알림 유입자\`, uniqIf(person_id, landed = 1 AND explored = 1) AS \`다른 공고 탐색자\`,
           round(100.0 * uniqIf(person_id, landed = 1 AND explored = 1) / nullIf(uniqIf(person_id, landed = 1), 0), 1) AS \`탐색률 퍼센트\` FROM visits`,
           "선택 기간 알림 유입 중 동일 방문에서 다른 공고를 연 사람의 비율. 새로고침은 다른 공고 탐색으로 세지 않습니다."),
+        socialLandings,
         table("인스타그램 프로필 링크로 몇 명이 들어오나요?", `SELECT uniqExact(person_id) AS \`프로필 링크 방문자\`
           FROM events WHERE event = 'instagram_profile_landed' AND ${base} AND {filters}`,
           "선택 기간에 프로필용 링크(yesulin.art/?src=instagram)로 홈에 도착한 고유 방문자입니다. 반복 방문은 한 명으로 세며, 같은 링크를 다른 곳에 공유하면 그 방문도 포함됩니다. 새 이벤트 수집이 시작된 뒤의 방문부터 집계합니다.", "-30d"),
@@ -233,7 +246,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
     {
       name: "03 PDF · 실제 활용과 조작 편의", description: descriptions + " ① 기능 막힘 ② 실제 심사 활용 ③ 기본 조작 부담 순서로 봅니다. 시간은 참고용입니다. 새 지표는 배포 후 수집하며 브라우저 관측 결과입니다. PDF 원문·이름·연락처·심사 메모는 수집하지 않습니다.",
       insights: [
-        table("① PDF 기능은 어느 단계에서 막히나요?", `SELECT if(properties.workflow='actor_pdf', '배우 PDF', '공연사 PDF') AS \`기능\`, multiIf(properties.step='upload','업로드',properties.step='extract','추출',properties.step='apply','결과 적용','프로필 저장') AS \`단계\`, multiIf(properties.outcome='failure','실패',properties.step='extract' AND properties.extraction_status='PARTIAL','일부 추출','성공') AS \`결과\`, uniq(person_id) AS \`사용자 수\`, uniq(properties.operation_id) AS \`관측된 PDF 작업 수\` FROM events WHERE event IN ('pdf_step_completed','pdf_step_failed') AND (properties.workflow='actor_pdf' OR properties.step='upload') AND ${base} AND {filters} GROUP BY \`기능\`, \`단계\`, \`결과\``, "현재 이용 공연사부터 기능의 막힘을 확인합니다. 배우는 업로드→추출→적용→저장, 공연사는 업로드 결과입니다. 단계별 건수이며 순차 전환율은 아닙니다. 공연사 추출·AI 정리는 별도 단계 표에서 확인하세요. 브라우저에서 관측한 작업만 포함하며 전체 서버 처리 성공률은 아닙니다. 실패 전 작업 ID가 없으면 작업 수에 빠질 수 있습니다."),
+        table("① PDF 기능은 어느 단계에서 막히나요?", `SELECT if(properties.workflow='actor_pdf', '배우 PDF', '공연사 PDF') AS \`기능\`, multiIf(properties.step='upload','업로드',properties.step='extract','추출',properties.step='apply','결과 적용','프로필 저장') AS \`단계\`, multiIf(properties.outcome='failure','실패',properties.step='extract' AND properties.extraction_status='PARTIAL','일부 추출','성공') AS \`결과\`, uniq(person_id) AS \`사용자 수\`, uniq(properties.operation_id) AS \`관측된 PDF 작업 수\` FROM events WHERE event IN ('pdf_step_completed','pdf_step_failed') AND (properties.workflow='actor_pdf' OR properties.step='upload') AND ${base} AND {filters} GROUP BY \`기능\`, \`단계\`, \`결과\``, "현재 이용 공연사부터 기능의 막힘을 확인합니다. 배우는 업로드→추출→적용→저장, 공연사는 업로드 결과입니다. 점검 신청 PDF를 가져오면 추출부터 집계합니다. 단계별 건수이며 순차 전환율은 아닙니다. 공연사 추출·AI 정리는 별도 단계 표에서 확인하세요. 브라우저에서 관측한 작업만 포함하며 전체 서버 처리 성공률은 아닙니다. 실패 전 작업 ID가 없으면 작업 수에 빠질 수 있습니다."),
         table("② 공연사가 실제로 열어보고 판정을 저장하나요?", `SELECT properties.review_id AS \`심사 번호\`, uniqIf(properties.operation_id, event='pdf_step_completed' AND properties.step='upload') AS \`업로드 PDF 수\`, uniqIf(properties.item_id, event='review_item_viewed') AS \`열람 지원자 수\`, uniqIf(properties.item_id, event='review_saved' AND properties.eligible=true) AS \`결과 저장 지원자 수\` FROM events WHERE properties.workflow='producer_pdf' AND event IN ('pdf_step_completed','review_item_viewed','review_saved') AND ${base} AND {filters} GROUP BY properties.review_id`, "업로드는 원본 PDF 접수 건수이고 열람·결과 저장은 비PDF를 포함한 모든 지원서의 인원입니다. 이 수치를 서로 나누어 전환율로 해석할 수 없습니다. 보류 포함, 재저장은 한 명으로 셉니다. 기간 전 업로드는 빠질 수 있습니다. 현재 판정은 현황 표를 보세요."),
         table("③ 기본 심사 작업에 버튼을 몇 번 누르나요?", `SELECT properties.review_id AS \`심사 번호\`, properties.metric_version AS \`측정 버전\`, multiIf(properties.review_view='list','지원자 목록에서 진입',properties.review_view='single','한 명씩',properties.review_view='card','카드에서 진입','표에서 진입') AS \`작업 방식\`, uniq(properties.item_id) AS \`조작 대상 지원자 수\`, countIf(properties.input_method='button') AS \`버튼 조작 수\`, countIf(properties.input_method='shortcut') AS \`단축키 수\`, round(1.0*countIf(properties.input_method='button')/nullIf(uniq(properties.item_id),0),1) AS \`지원자 1명당 평균\` FROM events WHERE event='review_basic_action' AND properties.metric_version IN (1,2) AND properties.review_action!='decision_undo' AND ${base} AND {filters} GROUP BY properties.review_id, properties.metric_version, properties.review_view`, "클릭·터치·버튼 키보드 활성화를 셉니다. 상세 열기·판정·이전/다음 이동을 포함합니다. 자동 이동·판정 되돌리기·원본 조작·메모는 제외합니다. 분모는 조작 대상 고유 지원자이며 미완료도 포함합니다. 화면을 고르던 v1과 지원자 목록이 기본인 v2는 각각 집계합니다."),
         table("버튼 조작은 어떤 작업에 쓰이나요?", `SELECT properties.metric_version AS \`측정 버전\`, multiIf(properties.review_action='open','상세 열기',properties.review_action='decision_save','판정 선택·저장',properties.review_action='decision_undo','판정 되돌리기',properties.review_action='next','다음 지원자','이전 지원자') AS \`작업\`, countIf(properties.input_method='button') AS \`버튼 조작 수\`, countIf(properties.input_method='shortcut') AS \`단축키 수\` FROM events WHERE event='review_basic_action' AND properties.metric_version IN (1,2) AND ${base} AND {filters} GROUP BY properties.metric_version, properties.review_action`, "판정 선택과 저장은 하나의 버튼이므로 1회로 셉니다. 저장 실패도 조작 시도에는 포함되며 성공 여부는 저장 요청 표에서 확인합니다. 기존 보기와 지원자 목록은 측정 버전별로 표시합니다."),
@@ -353,7 +366,7 @@ ORDER BY \`주 시작일\` WITH FILL STEP INTERVAL 1 WEEK` },
   });
   if (environment === "development") {
     return [{ ...dashboards[3], name: "개발 전용 · 측정 점검", description: "개발 사이트와 로컬 테스트 기록만 확인합니다. 운영 성과에 합산하지 않습니다.",
-      insights: [...dashboards[3].insights, homeBannerClicks, documentPreviewAvailability, ...recommendationInsights].map(insight => ({ ...insight, name: `개발 · ${insight.name}` })) }];
+      insights: [...dashboards[3].insights, socialLandings, homeBannerClicks, documentPreviewAvailability, ...recommendationInsights].map(insight => ({ ...insight, name: `개발 · ${insight.name}` })) }];
   }
   return dashboards;
 }

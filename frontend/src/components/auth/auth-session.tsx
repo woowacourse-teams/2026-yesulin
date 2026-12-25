@@ -14,6 +14,7 @@ export type ProducerAccountStatus = "PENDING" | "ACTIVE";
 
 export type FrontendAuthSession = {
   readonly credential: string;
+  readonly memberId?: number;
   readonly role: "APPLICANT" | "PRODUCER";
   readonly displayName: string;
   readonly socialProvider?: SocialProvider;
@@ -39,7 +40,7 @@ const serverSessionEnabled =
 /** 운영자 세션은 /admin 화면이 따로 다루므로 공개 서비스에서는 비로그인으로 둔다. */
 function toFrontendSession(session: SessionResponse | null): FrontendAuthSession | null {
   if (!session || session.role === "ADMIN") return null;
-  const account = { credential: `member-${session.memberId}`, role: session.role, displayName: "배우" };
+  const account = { memberId: session.memberId, credential: `member-${session.memberId}`, role: session.role, displayName: "배우" };
   if (session.role === "PRODUCER") {
     return { ...account, displayName: "기획사/제작사", producerStatus: session.status };
   }

@@ -4,6 +4,7 @@ import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventBankAccount;
 import art.yesulin.event.domain.EventPhase;
 import art.yesulin.event.domain.EventRegistrationStatus;
+import art.yesulin.event.domain.EventRegistrationType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,6 +34,7 @@ public record PublicEventResult(
         String applyUrl,
         String applyLabel,
         boolean registrationEnabled,
+        EventRegistrationType registrationType,
         boolean registrationOpen,
         String registrationNotice,
         Instant businessCardClosesAt,
@@ -44,13 +46,16 @@ public record PublicEventResult(
         long registrationCount,
         boolean registrationClosed,
         EventRegistrationStatus registrationStatus,
-        EventBankAccount registrationBankAccount
+        EventBankAccount registrationBankAccount,
+        EventRegistrationPolicy.Transfer profileReviewTransfer
 ) {
 
     static PublicEventResult from(
-            Event event, UnaryOperator<String> urlOf, LocalDate today, Instant now, long registrationCount
+            Event event, UnaryOperator<String> urlOf, LocalDate today, Instant now, long registrationCount,
+            EventRegistrationPolicy policy
     ) {
-        boolean registrationOpen = event.registrationStatusOn(today, registrationCount) == EventRegistrationStatus.OPEN;
+        EventRegistrationStatus status = policy.statusOn(event, today, registrationCount);
+        boolean registrationOpen = status == EventRegistrationStatus.OPEN;
         return new PublicEventResult(
                 event.getId(),
                 event.getTitle(),
@@ -64,6 +69,7 @@ public record PublicEventResult(
                 event.getApplyUrl(),
                 event.getApplyLabel(),
                 event.isRegistrationEnabled(),
+                event.getRegistrationType(),
                 registrationOpen,
                 event.getRegistrationNotice(),
                 event.getBusinessCardClosesAt(),
@@ -74,8 +80,9 @@ public record PublicEventResult(
                 event.getRegistrationCapacity(),
                 registrationCount,
                 event.isRegistrationClosed(),
-                event.registrationStatusOn(today, registrationCount),
-                event.getRegistrationBankAccount()
+                status,
+                event.getRegistrationBankAccount(),
+                policy.transferFor(event)
         );
     }
 }

@@ -1,5 +1,7 @@
 package art.yesulin.event.domain.registration;
 
+import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
+import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_REQUEST_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class EventRegistrationTest {
 
@@ -23,6 +26,72 @@ class EventRegistrationTest {
     private static final List<EventRegistrationCareer> CAREERS = List.of(
             new EventRegistrationCareer("2025-09", " 연극 <달빛 정거장> ", " 민수 역 ")
     );
+
+    @Test
+    void replayComparesOnlyEffectiveFieldsAndNormalizedCareerValues() {
+        EventRegistration registration = saved(cardForm(CAREERS));
+        EventRegistrationForm replay = new EventRegistrationForm(
+                EventParticipantType.ACTOR, " 김하늘 ", "01012345678", true, " haneul@test.com ", " @하늘 ",
+                BIRTH_DATE, "남극장", Set.of(EventActivityField.YOUTUBE, EventActivityField.THEATER), "무시",
+                false, List.of(new EventRegistrationCareer("2025-09", "연극 <달빛 정거장>", "민수 역")),
+                "   ", EventSnsPlatform.INSTAGRAM, "연출"
+        );
+        assertEquals(42L, registration.replayId(replay, "photo-key", TODAY));
+    }
+
+    @Test
+    void replayRejectsReorderedCareersAndChangedRole() {
+        EventRegistrationCareer first = CAREERS.getFirst();
+        EventRegistrationCareer next = new EventRegistrationCareer("2026-03", "뮤지컬", null);
+        EventRegistrationCareer changed = new EventRegistrationCareer("2026-03", "뮤지컬", "주연");
+        EventRegistration registration = saved(cardForm(List.of(first, next)));
+        assertMismatch(registration, cardForm(List.of(next, first)));
+        assertMismatch(registration, cardForm(List.of(first, changed)));
+    }
+
+    @Test
+    void replayStillRequiresValidBusinessCard() {
+        EventRegistration registration = saved(cardForm(CAREERS));
+        EventRegistrationForm invalid = new EventRegistrationForm(
+                EventParticipantType.ACTOR, "김하늘", "01012345678", true, "haneul@test.com", null,
+                BIRTH_DATE, null, THEATER, null, true, CAREERS
+        );
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> registration.replayId(invalid, "photo-key", TODAY));
+        assertEquals(INVALID_INPUT, error.getErrorCode());
+    }
+
+    @Test
+    void producerReplayIgnoresCardFieldsButRequiresSameWork() {
+        EventRegistration registration = saved(new EventRegistrationForm(
+                EventParticipantType.PRODUCER, "김하늘", "01012345678", true, "haneul@test.com", null,
+                BIRTH_DATE, " 남극장 ", THEATER, null, false, CAREERS, null, null, " 연출 "
+        ));
+        assertEquals(42L, registration.replayId(EventRegistrationForm.withoutBusinessCard(
+                EventParticipantType.PRODUCER, "김하늘", "010-1234-5678", "남극장", "연출"), null, TODAY));
+        assertMismatch(registration, EventRegistrationForm.withoutBusinessCard(
+                EventParticipantType.PRODUCER, "김하늘", "010-1234-5678", "남극장", "제작"));
+    }
+
+    private static EventRegistrationForm cardForm(List<EventRegistrationCareer> careers) {
+        return new EventRegistrationForm(
+                EventParticipantType.ACTOR, "김하늘", "010-1234-5678", true, "haneul@test.com", "@하늘",
+                BIRTH_DATE, null, Set.of(EventActivityField.THEATER, EventActivityField.YOUTUBE), null,
+                false, careers, null, EventSnsPlatform.INSTAGRAM
+        );
+    }
+
+    private static EventRegistration saved(EventRegistrationForm form) {
+        EventRegistration registration = new EventRegistration(1L, form, "photo-key", TODAY, NOW, UUID.randomUUID());
+        ReflectionTestUtils.setField(registration, "id", 42L);
+        return registration;
+    }
+
+    private static void assertMismatch(EventRegistration registration, EventRegistrationForm form) {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> registration.replayId(form, "photo-key", TODAY));
+        assertEquals(REGISTRATION_REQUEST_MISMATCH, error.getErrorCode());
+    }
 
     @Test
     void businessCardKeyIsRandomAndSurvivesConnectingAndDisconnecting() {

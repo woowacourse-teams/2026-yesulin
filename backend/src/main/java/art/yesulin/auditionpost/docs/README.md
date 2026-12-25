@@ -10,3 +10,4 @@
 - 글씨 카드 반짝이 애니메이션 평가: [2026-11-05 반짝이](reviews/2026-11-05-poster-sparkle.md)
 - 공개 카드 썸네일 생성·백필 평가: [2026-11-17 공개 카드 썸네일](reviews/2026-11-17-public-poster-thumbnails.md)
 - OTR 목록 조회 로그 평가: [2026-12-13 목록 조회 로그](reviews/2026-12-13-auditionpost-list-fetch-logging.md)
+- [행사 신청이 공고 조회에 미치는 영향과 동시 진입 제한 검증](../../../../../../../../design/event-registration-read-contention.md)

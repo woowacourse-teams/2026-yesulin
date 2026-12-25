@@ -1,6 +1,7 @@
 package art.yesulin.event.domain.registration;
 
 import static art.yesulin.event.domain.EventErrorCode.INVALID_INPUT;
+import static art.yesulin.event.domain.EventErrorCode.REGISTRATION_REQUEST_MISMATCH;
 import static art.yesulin.global.validation.DomainValidator.requirePositive;
 
 import art.yesulin.global.exception.BusinessException;
@@ -16,6 +17,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -30,6 +32,7 @@ import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 
 /**
  * 로그인 없이 받은 이벤트 참가 신청 한 건. 같은 이벤트에는 휴대폰 번호 하나로 한 번만 신청한다. 모두 이름과 휴대폰을 적고,
@@ -39,7 +42,8 @@ import lombok.NoArgsConstructor;
 @Getter
 @Entity
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "event_registrations")
+@Table(name = "event_registrations", uniqueConstraints = @UniqueConstraint(
+        name = "uk_event_registrations_idempotency", columnNames = {"event_id", "idempotency_key"}))
 public class EventRegistration {
 
     public static final int MAX_NAME_LENGTH = 50;
@@ -64,6 +68,10 @@ public class EventRegistration {
 
     @Column(name = "event_id", nullable = false, updatable = false)
     private long eventId;
+
+    @Getter(AccessLevel.NONE)
+    @Column(name = "idempotency_key", updatable = false, length = 36)
+    private String idempotencyKey;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "participant_type", nullable = false, updatable = false, length = 20)
@@ -121,6 +129,7 @@ public class EventRegistration {
     private String currentWork;
 
     @Enumerated(EnumType.STRING)
+    @BatchSize(size = 100)
     @ElementCollection
     @CollectionTable(name = "event_registration_activity_fields", joinColumns = @JoinColumn(name = "registration_id"))
     @Column(name = "activity_field", nullable = false, length = 20)
@@ -132,6 +141,7 @@ public class EventRegistration {
     @Column(name = "no_career", nullable = false, updatable = false)
     private boolean noCareer;
 
+    @BatchSize(size = 100)
     @ElementCollection
     @CollectionTable(name = "event_registration_careers", joinColumns = @JoinColumn(name = "registration_id"))
     @OrderColumn(name = "career_order")
@@ -149,43 +159,105 @@ public class EventRegistration {
     public EventRegistration(
             long eventId, EventRegistrationForm form, String photoKey, LocalDate today, Instant createdAt
     ) {
+        this(eventId, form, photoKey, today, createdAt, null);
+    }
+
+    public EventRegistration(
+            long eventId, EventRegistrationForm form, String photoKey, LocalDate today,
+            Instant createdAt, UUID requestId
+    ) {
+        this.eventId = requirePositive(eventId, "이벤트 ID는 1 이상이어야 합니다.");
+        if (requestId != null) {
+            this.idempotencyKey = requestId.toString();
+        }
+        writeForm(normalize(form, photoKey, today), photoKey);
+        this.createdAt = Objects.requireNonNull(createdAt);
+    }
+
+    public long replayId(EventRegistrationForm form, String photoKey, LocalDate today) {
+        EventRegistrationForm submitted = normalize(form, photoKey, today);
+        if (!storedForm().equals(submitted) || (businessCardRequested && !Objects.equals(this.photoKey, photoKey))) {
+            throw new BusinessException(REGISTRATION_REQUEST_MISMATCH, "처음 제출한 신청 내용과 다릅니다.");
+        }
+        return id;
+    }
+
+    private EventRegistrationForm storedForm() {
+        if (!businessCardRequested) {
+            return EventRegistrationForm.withoutBusinessCard(participantType, name, phone, affiliation, currentWork);
+        }
+        return new EventRegistrationForm(participantType, name, phone, true, email, snsHandle, birthDate,
+                null, activityFields, otherActivity, noCareer, careers, intro, snsPlatform);
+    }
+
+    private static EventRegistrationForm normalize(EventRegistrationForm form, String photoKey, LocalDate today) {
         if (form == null || form.participantType() == null) {
             throw invalid("참가 구분을 선택해 주세요.");
         }
-        this.eventId = requirePositive(eventId, "이벤트 ID는 1 이상이어야 합니다.");
-        this.participantType = form.participantType();
-        this.name = required(form.name(), MAX_NAME_LENGTH, "이름");
-        this.phone = phone(form.phone());
-        if (participantType == EventParticipantType.PRODUCER) {
-            this.affiliation = required(form.affiliation(), MAX_AFFILIATION_LENGTH, "소속");
-            this.currentWork = required(form.currentWork(), MAX_CURRENT_WORK_LENGTH, "지금 하고 계신 일");
-        } else if (participantType == EventParticipantType.ACTOR && form.businessCardRequested()) {
-            writeBusinessCard(form, photoKey, today);
+        String name = required(form.name(), MAX_NAME_LENGTH, "이름");
+        String phone = phone(form.phone());
+        if (form.participantType() == EventParticipantType.PRODUCER) {
+            return EventRegistrationForm.withoutBusinessCard(form.participantType(), name, phone,
+                    required(form.affiliation(), MAX_AFFILIATION_LENGTH, "소속"),
+                    required(form.currentWork(), MAX_CURRENT_WORK_LENGTH, "지금 하고 계신 일"));
         }
-        this.createdAt = Objects.requireNonNull(createdAt);
+        if (!form.businessCardRequested()) {
+            return EventRegistrationForm.withoutBusinessCard(form.participantType(), name, phone, null);
+        }
+        return normalizeCard(form, name, phone, photoKey, today);
+    }
+
+    private static EventRegistrationForm normalizeCard(
+            EventRegistrationForm form, String name, String phone, String photoKey, LocalDate today
+    ) {
+        String email = email(form.email());
+        String handle = snsHandle(form.snsPlatform(), form.snsHandle());
+        String intro = optional(form.intro(), MAX_INTRO_LENGTH, "한 줄 소개");
+        LocalDate birthDate = birthDate(form.birthDate(), today);
+        if (photoKey == null || photoKey.isBlank()) {
+            throw invalid("프로필 사진을 올려 주세요.");
+        }
+        Set<EventActivityField> fields = activityFields(form.activityFields());
+        return new EventRegistrationForm(form.participantType(), name, phone, true, email, handle, birthDate, null,
+                fields, otherActivity(fields, form.otherActivity()), form.noCareer(),
+                careers(form.noCareer(), form.careers()), intro, form.snsPlatform());
+    }
+
+    private static String otherActivity(Set<EventActivityField> fields, String value) {
+        if (fields.contains(EventActivityField.OTHER)) {
+            return required(value, MAX_OTHER_ACTIVITY_LENGTH, "기타 분야");
+        }
+        return null;
+    }
+
+    private void writeForm(EventRegistrationForm form, String photoKey) {
+        this.participantType = form.participantType();
+        this.name = form.name();
+        this.phone = form.phone();
+        this.affiliation = form.affiliation();
+        this.currentWork = form.currentWork();
+        if (form.businessCardRequested()) {
+            writeBusinessCard(form, photoKey);
+        }
     }
 
     /**
      * 명함 제작을 희망한 배우가 적은 명함 정보. 이메일·생년월일·사진·분야와 경력(또는 경력 없음)이 필요하고, SNS와 뒷면
      * 한 줄 소개는 선택이다.
      */
-    private void writeBusinessCard(EventRegistrationForm form, String photoKey, LocalDate today) {
+    private void writeBusinessCard(EventRegistrationForm form, String photoKey) {
         this.businessCardRequested = true;
         this.businessCardKey = UUID.randomUUID().toString();
-        this.email = email(form.email());
-        writeSns(form.snsPlatform(), form.snsHandle());
-        this.intro = optional(form.intro(), MAX_INTRO_LENGTH, "한 줄 소개");
-        this.birthDate = birthDate(form.birthDate(), today);
-        if (photoKey == null || photoKey.isBlank()) {
-            throw invalid("프로필 사진을 올려 주세요.");
-        }
+        this.email = form.email();
+        this.snsPlatform = form.snsPlatform();
+        this.snsHandle = form.snsHandle();
+        this.intro = form.intro();
+        this.birthDate = form.birthDate();
         this.photoKey = photoKey;
-        this.activityFields = activityFields(form.activityFields());
-        this.otherActivity = this.activityFields.contains(EventActivityField.OTHER)
-                ? required(form.otherActivity(), MAX_OTHER_ACTIVITY_LENGTH, "기타 분야")
-                : null;
+        this.activityFields = form.activityFields();
+        this.otherActivity = form.otherActivity();
         this.noCareer = form.noCareer();
-        this.careers = careers(form.noCareer(), form.careers());
+        this.careers = form.careers();
     }
 
     /** 같은 상태를 다시 저장하면 기존 확인 시각을 유지한다. 확인 시각은 DB와 같은 마이크로초 단위로 보관한다. */
@@ -202,9 +274,13 @@ public class EventRegistration {
         return true;
     }
 
+    public boolean needsBusinessCardKey() {
+        return businessCardRequested && businessCardKey == null;
+    }
+
     /** 구버전 서버가 배포 중 접수한 명함의 누락 키만 보완한다. 호출자는 이벤트 행을 먼저 잠근다. */
     public void ensureBusinessCardKey() {
-        if (businessCardRequested && businessCardKey == null) {
+        if (needsBusinessCardKey()) {
             businessCardKey = UUID.randomUUID().toString();
         }
     }
@@ -221,10 +297,10 @@ public class EventRegistration {
         this.businessCardMemberId = memberId;
     }
 
-    private void writeSns(EventSnsPlatform platform, String handle) {
+    private static String snsHandle(EventSnsPlatform platform, String handle) {
         String normalized = optional(handle, MAX_SNS_HANDLE_LENGTH, "SNS 계정명");
         if (platform == null && normalized == null) {
-            return;
+            return null;
         }
         if (platform == null || normalized == null) {
             throw invalid("SNS 유형과 계정명을 함께 입력하거나 모두 비워 주세요.");
@@ -232,8 +308,7 @@ public class EventRegistration {
         if (SNS_LINK.matcher(normalized).find()) {
             throw invalid("SNS 링크 대신 계정명이나 채널명을 입력해 주세요.");
         }
-        this.snsPlatform = platform;
-        this.snsHandle = normalized;
+        return normalized;
     }
 
     /** 신청 화면과 같은 형식으로 휴대폰 번호를 정리한다. 숫자만 적어도 받는다. */

@@ -11,11 +11,13 @@ import art.yesulin.event.domain.registration.EventSnsPlatform;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -39,7 +41,7 @@ public class PublicEventRegistrationController {
             @Valid @RequestBody RegisterRequest request
     ) {
         long id = registrationService.register(
-                eventId, request.toForm(), request.photoUploadKey(), request.privacyAgreed()
+                eventId, request.toForm(), request.photoUploadKey(), request.privacyAgreed(), request.requestUuid()
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(new CreatedResponse(id));
     }
@@ -86,8 +88,17 @@ public class PublicEventRegistrationController {
             @Size(max = EventRegistration.MAX_INTRO_LENGTH) String intro,
             boolean privacyAgreed,
             EventSnsPlatform snsPlatform,
-            @Size(max = EventRegistration.MAX_CURRENT_WORK_LENGTH) String currentWork
+            @Size(max = EventRegistration.MAX_CURRENT_WORK_LENGTH) String currentWork,
+            @Pattern(regexp = "(?i)[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                    message = "신청 요청 번호 형식이 올바르지 않습니다.") String requestId
     ) {
+
+        UUID requestUuid() {
+            if (requestId == null) {
+                return null;
+            }
+            return UUID.fromString(requestId);
+        }
 
         EventRegistrationForm toForm() {
             boolean card = participantType == EventParticipantType.ACTOR && businessCardRequested;

@@ -4,7 +4,7 @@ export function parsePostRecommendations(value: unknown): PostRecommendations | 
   if (!isRecord(value)) return null;
   const { popular, deadline, category } = value;
   if (!isCardList(popular) || !isCardList(deadline) || !isNullableText(category)) return null;
-  return { popular, deadline, category };
+  return { popular, deadline, category, hasMoreDeadlinePosts: value.hasMoreDeadlinePosts === true };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,4 +1,4 @@
-import type { EventPaymentStatus } from "@/features/events/types";
+import { registrationTypeOf, type EventPaymentStatus } from "@/features/events/types";
 import { withCsrfHeaders } from "../csrf";
 import { safeUpload } from "../files/safe-upload";
 import { reportUploadDiagnostic } from "../files/upload-diagnostics";
@@ -36,6 +36,8 @@ import type {
   AdminEventBusinessCardVisitStats,
   AdminEventStatus,
   AdminEventWrite,
+  AdminProfileReview,
+  AdminProfileReviewSummary,
   AdminPostCompanyProfile,
   CompanyPhotoUpload,
   EventImageUpload,
@@ -607,17 +609,29 @@ export function fetchAdminEvent(eventId: number): Promise<AdminEvent> {
   return getJson(`/events/${eventId}`, "이벤트를 불러오지 못했습니다.");
 }
 
+async function saveEvent(path: string, method: "POST" | "PUT", write: AdminEventWrite, failure: string) {
+  if (write.registrationType === "PROFILE_REVIEW") path += "/profile-review";
+  const payload = { ...write, registrationEnabled: write.registrationType === "GENERAL" };
+  const saved = await sendJson(path, method, payload, failure) as AdminEvent;
+  if (!saved || registrationTypeOf(saved) !== write.registrationType || saved.registrationEnabled !== payload.registrationEnabled) {
+    throw new Error("저장한 신청 방식을 확인할 수 없어요. 이벤트 목록에서 저장 결과를 확인해 주세요.");
+  }
+  return saved;
+}
+
 /** 새 이벤트는 검토 전으로 만들어지고, 공개해야 이벤트 화면과 메인 배너에 보인다. */
 export async function createEvent(write: AdminEventWrite): Promise<AdminEvent> {
-  return await sendJson("/events", "POST", write, "이벤트를 만들지 못했습니다.") as AdminEvent;
+  return saveEvent("/events", "POST", write, "이벤트를 만들지 못했습니다.");
 }
 
 export async function updateEvent(eventId: number, write: AdminEventWrite): Promise<AdminEvent> {
-  return await sendJson(`/events/${eventId}`, "PUT", write, "이벤트를 저장하지 못했습니다.") as AdminEvent;
+  return saveEvent(`/events/${eventId}`, "PUT", write, "이벤트를 저장하지 못했습니다.");
 }
 
-export async function changeEventStatus(eventId: number, status: AdminEventStatus): Promise<AdminEvent> {
-  return await sendJson(`/events/${eventId}/status`, "PATCH", { status }, "공개 상태를 바꾸지 못했습니다.") as AdminEvent;
+export async function changeEventStatus(
+  eventId: number, status: AdminEventStatus, expectedUpdatedAt: string,
+): Promise<AdminEvent> {
+  return await sendJson(`/events/${eventId}/status`, "PATCH", { status, expectedUpdatedAt }, "공개 상태를 바꾸지 못했습니다.") as AdminEvent;
 }
 
 /** 안내·신청자를 유지하면서 모집만 마감하거나 다시 연다. */
@@ -631,8 +645,9 @@ export async function changeEventPaymentStatus(eventId: number, registrationId: 
 }
 
 /** 글과 이미지를 되돌릴 수 없게 지운다. */
-export async function deleteEvent(eventId: number): Promise<void> {
-  const response = await fetch(`${API_BASE_PATH}/events/${eventId}`, {
+export async function deleteEvent(eventId: number, expectedUpdatedAt: string): Promise<void> {
+  const query = new URLSearchParams({ expectedUpdatedAt });
+  const response = await fetch(`${API_BASE_PATH}/events/${eventId}?${query}`, {
     method: "DELETE",
     credentials: "include",
     headers: await withCsrfHeaders(),
@@ -654,14 +669,61 @@ export async function downloadBusinessCardArchive(eventId: number): Promise<void
     credentials: "include",
   });
   if (!response.ok) throw await readAdminError(response, "명함 자료를 내려받지 못했습니다.");
-  const url = URL.createObjectURL(await response.blob());
+  saveAdminFile(await response.blob(), `business-cards-event-${eventId}.zip`);
+}
+
+function saveAdminFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `business-cards-event-${eventId}.zip`;
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function reviewAdminPath(eventId: number) {
+  return `${API_BASE_PATH}/events/${eventId}/profile-review-registrations`;
+}
+
+async function requestReview(path: string, signal: AbortSignal) {
+  const response = await fetch(path, { credentials: "include", cache: "no-store", signal });
+  if (!response.ok) throw await readAdminError(response, "점검 신청 자료를 불러오지 못했습니다.");
+  return response;
+}
+
+export async function fetchAdminProfileReviews(eventId: number, signal: AbortSignal): Promise<AdminProfileReviewSummary> {
+  const response = await requestReview(reviewAdminPath(eventId), signal);
+  return response.json();
+}
+
+export class ProfileReviewDownloadValidationError extends Error {}
+
+async function reviewFile(path: string, type: string, signal: AbortSignal) {
+  const response = await requestReview(path, signal);
+  if (response.status !== 200 || response.headers.get("Content-Type")?.split(";")[0] !== type) {
+    throw new ProfileReviewDownloadValidationError("파일 형식을 확인할 수 없습니다. 다시 시도해 주세요.");
+  }
+  return response.blob();
+}
+
+export async function downloadProfileReviewPdf(eventId: number, row: AdminProfileReview, signal: AbortSignal) {
+  const path = `${reviewAdminPath(eventId)}/${row.id}/pdf`;
+  const blob = await reviewFile(path, "application/pdf", signal);
+  signal.throwIfAborted();
+  if (blob.size !== row.sizeBytes) throw new ProfileReviewDownloadValidationError("PDF 전송이 중단됐어요. 다시 시도해 주세요.");
+  saveAdminFile(blob, `profile-${row.id}.pdf`);
+}
+
+export async function downloadProfileReviewArchive(eventId: number, signal: AbortSignal) {
+  const blob = await reviewFile(reviewAdminPath(eventId) + "/archive", "application/zip", signal);
+  const end = new DataView(await blob.slice(-22).arrayBuffer());
+  signal.throwIfAborted();
+  if (end.byteLength !== 22 || end.getUint32(0, true) !== 0x06054b50 || end.getUint16(10, true) === 0) {
+    throw new ProfileReviewDownloadValidationError("ZIP 전송이 중단됐어요. 다시 시도해 주세요.");
+  }
+  saveAdminFile(blob, `profiles-event-${eventId}.zip`);
 }
 
 export function fetchEventBusinessCardVisitStats(eventId: number, days = 14): Promise<AdminEventBusinessCardVisitStats> {

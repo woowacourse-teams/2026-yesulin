@@ -53,13 +53,15 @@ def sample_pdf(text="Yesulin PDF test", image=True, pages=1, rotation=0):
 
 
 class MemoryStore:
-    def __init__(self, data):
+    def __init__(self, data, current_version=None):
         self.data = data
+        self.current_version = current_version
         self.objects = {}
         self.downloads = 0
 
     def inspect(self, key, version=None):
-        return {"eTag": hashlib.sha256(self.data).hexdigest(), "sizeBytes": len(self.data), "versionId": version}
+        return {"eTag": hashlib.sha256(self.data).hexdigest(), "sizeBytes": len(self.data),
+                "versionId": version or self.current_version}
 
     def read_json(self, key):
         return copy.deepcopy(self.objects.get(key))
@@ -110,6 +112,45 @@ class JobsTest(unittest.TestCase):
                         .startswith(root + "images/"))
         with self.assertRaises(ValueError):
             process_job({**event, "reviewId": self.job_id}, self.settings, store, lambda value: None)
+
+    def test_versioned_review_keeps_the_event_version(self):
+        review_id = "34c1f694-43b5-400c-b987-e1194d05b931"
+        self.event["reviewId"] = review_id
+        self.event["source"].update(key=f"{self.settings.input_prefix}{review_id}/{self.job_id}/source.pdf",
+                                    versionId="submitted")
+        store = MemoryStore(sample_pdf(), current_version="later")
+        result = process_job(self.event, self.settings, store, lambda value: None)
+        self.assertEqual("submitted", store.objects[result["resultKey"]]["source"]["versionId"])
+
+    def test_current_version_reuses_the_original_result_and_callback(self):
+        self.event["source"]["versionId"] = "submitted"
+        store = MemoryStore(sample_pdf(), current_version="submitted")
+        notifications = []
+        first = process_job(self.event, self.settings, store, notifications.append)
+        second = process_job(self.event, self.settings, store, notifications.append)
+        self.assertEqual("submitted", store.objects[first["resultKey"]]["source"]["versionId"])
+        self.assertEqual({**first, "reused": True}, second)
+        self.assertEqual([first, second], notifications)
+        self.assertEqual(1, store.downloads)
+
+    def test_stale_version_cannot_recreate_deleted_images_or_result(self):
+        self.event["source"]["versionId"] = "cancelled"
+        store = MemoryStore(sample_pdf(), current_version="later")
+        with self.assertRaisesRegex(ValueError, "SOURCE_VERSION_CHANGED"):
+            process_job(self.event, self.settings, store, self.fail)
+        self.assertEqual(0, store.downloads)
+        self.assertEqual({}, store.objects)
+
+    def test_current_source_check_never_falls_back_to_an_older_version(self):
+        self.event["source"]["versionId"] = "cancelled"
+        store = MemoryStore(sample_pdf())
+        for failure in (FileNotFoundError, PermissionError):
+            with self.subTest(failure=failure), patch.object(store, "inspect", side_effect=failure) as inspect:
+                with self.assertRaises(failure):
+                    process_job(self.event, self.settings, store, self.fail)
+                inspect.assert_called_once_with(self.event["source"]["key"])
+        self.assertEqual(0, store.downloads)
+        self.assertEqual({}, store.objects)
 
     def test_callback_retry_reuses_result_without_downloading_pdf(self):
         store = MemoryStore(sample_pdf())

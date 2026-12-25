@@ -31,6 +31,7 @@ import { profileImportHandlers } from "./applicants/profile-import-handlers";
 import { screeningHandlers } from "./auditions/screening-handlers";
 import { validatePostingDraft } from "./auditions/posting-validation";
 import { authHandlers } from "./auth-handlers";
+import { memberProfileResponse } from "./profile-member";
 import { adminHandlers } from "./admin-handlers";
 import { adminLogHandlers } from "./admin-log-handlers";
 import { adminFileHandlers } from "./admin-file-handlers";
@@ -94,10 +95,10 @@ export const handlers = [
   ...showHandlers,
   ...timetableHandlers,
   http.post(`${apiPath}/v1/upload-diagnostics`, () => new HttpResponse(null, { status: 204 })),
-  http.get(`${apiPath}/v1/producers/me`, async () => {
+  http.get(`${apiPath}/v1/producers/me`, async ({ request }) => {
     if (realProducerApiEnabled) return passthrough();
     await delay(180);
-    return HttpResponse.json(producerProfile());
+    return memberProfileResponse(request, "PRODUCER", producerProfile);
   }),
 
   http.patch(`${apiPath}/v1/producers/me`, async ({ request }) => {

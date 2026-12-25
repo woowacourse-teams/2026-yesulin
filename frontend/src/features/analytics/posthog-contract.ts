@@ -1,3 +1,4 @@
+import { LINK_PLACEMENTS, SOCIAL_PLATFORMS, type SocialLink } from "./home-landing";
 import { ACQUISITION_CHANNELS, type AcquisitionChannel } from "./acquisition";
 import { isReminderCampaign, type ReminderCampaign } from "@/features/audition-posts/openchat-reminder-tag";
 
@@ -16,7 +17,7 @@ export function reviewDocumentFormat(extension: unknown) {
 export type RecommendationSection = "popular" | "deadline";
 export type RecommendationPlacement = "desktop_sidebar" | "mobile_top" | "mobile_bottom";
 
-export type ProductProperties = {
+export type ProductProperties = Partial<SocialLink> & {
   recommendation_section?: RecommendationSection;
   recommendation_placement?: RecommendationPlacement;
   recommendation_rank?: number;
@@ -72,7 +73,7 @@ export type ProductProperties = {
 };
 
 export const PRODUCT_EVENTS = [
-  "site_visited",
+  "site_visited", "social_link_landed",
   "audition_recommendation_impression", "audition_recommendation_clicked",
   "audition_recommendation_landed", "audition_recommendation_application_clicked", "email_signature_landed",
   "review_basic_action", "review_original_pdf_clicked", "review_document_preview_observed", "review_document_original_download_requested",
@@ -116,7 +117,7 @@ const PROPERTY_KEYS = new Set<keyof ProductProperties>([
   "has_application_form", "source", "reminder_campaign", "workflow", "step", "outcome", "error_code", "duration_ms", "active_ms",
   "extraction_status", "ticket_count", "eligible", "round", "total_count", "completed_count", "missing_field_count",
   "capacity", "reserved_tickets", "cancelled_count", "reservation_count", "session_id",
-  "acquisition_channel", "attribution_version", "liked", "community_target",
+  "social_platform", "link_placement", "acquisition_channel", "attribution_version", "liked", "community_target",
 ]);
 
 /** 실행 시에도 허용 키를 제한해 PDF 본문·URL·이름의 혼입을 방지한다. */
@@ -126,6 +127,8 @@ export function safeProductProperties(properties: ProductProperties): ProductPro
     if (key === "document_format") return reviewDocumentFormat(value) !== undefined;
     if (key === "preview_status") return reviewPreviewStatus(value) !== undefined;
     if (key === "banner_id") return value === "audition-alert" || value === "producer-partnership";
+    if (key === "social_platform") return SOCIAL_PLATFORMS.some(platform => platform === value);
+    if (key === "link_placement") return LINK_PLACEMENTS.some(placement => placement === value);
     if (key === "acquisition_channel") return ACQUISITION_CHANNELS.includes(value as AcquisitionChannel);
     if (key === "reminder_campaign") return isReminderCampaign(value);
     if (key === "attribution_version") return value === 1;

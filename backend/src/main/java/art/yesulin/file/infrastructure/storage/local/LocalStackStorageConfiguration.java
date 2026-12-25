@@ -19,6 +19,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.CORSConfiguration;
 import software.amazon.awssdk.services.s3.model.CORSRule;
@@ -77,13 +78,15 @@ public class LocalStackStorageConfiguration {
 
     @Bean
     S3Client localS3Client(LocalStackConnection connection, S3StorageProperties properties) {
+        return localClient(connection, properties).httpClientBuilder(UrlConnectionHttpClient.builder()).build();
+    }
+
+    private S3ClientBuilder localClient(LocalStackConnection connection, S3StorageProperties properties) {
         return S3Client.builder()
                 .endpointOverride(connection.endpoint())
                 .credentialsProvider(credentials(connection))
                 .region(Region.of(connection.resolveRegion(properties.region())))
-                .forcePathStyle(true)
-                .httpClientBuilder(UrlConnectionHttpClient.builder())
-                .build();
+                .forcePathStyle(true);
     }
 
     @Bean
@@ -105,7 +108,7 @@ public class LocalStackStorageConfiguration {
     ) {
         configureBucket(s3Client, properties);
         S3StorageProperties localProperties = localStorageProperties(connection, properties);
-        return new S3ObjectStorage(s3Client, presigner, localProperties);
+        return new S3ObjectStorage(s3Client, presigner, localProperties, localClient(connection, properties));
     }
 
     private StaticCredentialsProvider credentials(LocalStackConnection connection) {
@@ -147,7 +150,7 @@ public class LocalStackStorageConfiguration {
                         .exposeHeaders("ETag")
                         .build()).build())
                 .build());
-        String resource = "arn:aws:s3:::%s/%s/*".formatted(properties.bucket(), properties.keyPrefix());
+        String resource = "arn:aws:s3:::%s/%s/public/*".formatted(properties.bucket(), properties.keyPrefix());
         String policy = """
                 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":["s3:GetObject"],"Resource":["%s"]}]}
                 """.formatted(resource).strip();

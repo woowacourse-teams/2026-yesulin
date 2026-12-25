@@ -13,6 +13,9 @@ Logback 로그로 확인한다. 세 도구의 역할을 섞지 않는 게 기본
 - 관리자 인증 메일 재전송과 회원 상태 변경도 네트워크 실패와 5xx를 수집한다. `feature=admin`과
   `operation=resend_member_verification` 또는 `change_member_status`로 찾을 수 있다. 요청에 보낸 ID와
   HTTP 상태가 있는 경우 그 상태만 전달하며, 서버 응답과 브라우저 예외 원문은 담지 않는다.
+- 관리자 점검 명단의 JSON 파싱 실패는 `operation=parse_profile_review_list`, PDF·ZIP 전송 검증 실패는
+  `operation=validate_profile_review_download`로 찾을 수 있다. 두 경우 모두 `feature=admin`과 고정된 오류 문구를
+  사용하며 명단·응답 원문, 파일명, 원인 예외는 보내지 않는다.
 
 iOS WebKit의 `NotFoundError: The object can not be found here`처럼 HTTP 응답이 없는 오류도 수집 대상이다.
 지원 사진, 프로필 사진, 공연 포스터 업로드가 이 오류를 잡아 재시도한 뒤 최종 실패하면
@@ -36,6 +39,8 @@ Sentry 실패 이벤트에는 검색 가능한 `request_id` 태그로 붙는다.
 - 성능 trace는 개발 환경 100%, production 5%다.
 - Session Replay와 Sentry Logs는 현재 사용하지 않는다.
 - 사용자 정보, 쿠키, HTTP 헤더·본문, URL query, 로컬 변수는 수집하지 않는다.
+- 브라우저에서 S3 서명 URL과 `/private/` 경로는 요청 성능 추적과 breadcrumb에서 제외한다.
+  전송 직전에도 해당 URL이 남은 하위 span을 제외하고 오류 메시지에 포함된 주소를 가린다.
 - console 및 클릭 breadcrumb도 입력값 노출 가능성을 줄이기 위해 제외한다.
 
 ## 연결 확인

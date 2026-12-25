@@ -1,3 +1,5 @@
+import { validProfileReviewEnd } from "./korea-time";
+
 export const MAX_EVENT_DETAIL_IMAGES = 10;
 
 /** 운영자가 신청 확인 팝업에 공개하는 입금 계좌. */
@@ -9,6 +11,15 @@ export type EventBankAccount = {
 
 /** 진행 기간으로 본 이벤트 단계. 백엔드가 한국 날짜로 계산한다. 기간을 비운 이벤트는 늘 진행 중이다. */
 export type EventPhase = "UPCOMING" | "ONGOING" | "ENDED";
+export type EventRegistrationType = "EXTERNAL" | "GENERAL" | "PROFILE_REVIEW";
+export type ProfileReviewTransfer = { readonly countries: string; readonly retentionPeriod: string };
+
+export function registrationTypeOf(event: { registrationType?: EventRegistrationType; registrationEnabled: boolean }): EventRegistrationType {
+  if (event.registrationType) return event.registrationType;
+  if (event.registrationEnabled) return "GENERAL";
+  return "EXTERNAL";
+}
+
 export type EventRegistrationStatus = "OPEN" | "CLOSED" | "FULL" | "ENDED" | "DISABLED";
 export type EventPaymentStatus = "PENDING" | "CONFIRMED";
 export const EVENT_REGISTRATION_STATUS_LABELS: Readonly<Record<EventRegistrationStatus, string>> = {
@@ -17,6 +28,18 @@ export const EVENT_REGISTRATION_STATUS_LABELS: Readonly<Record<EventRegistration
 export const EVENT_PAYMENT_STATUS_LABELS: Readonly<Record<EventPaymentStatus, string>> = {
   PENDING: "입금 미확인", CONFIRMED: "입금 확인",
 };
+
+export function profileReviewOpen(event: PublicEvent): event is PublicEvent & {
+  endsOn: string;
+  profileReviewTransfer: ProfileReviewTransfer;
+} {
+  const transfer = event.profileReviewTransfer;
+  return event.registrationType === "PROFILE_REVIEW" && event.registrationOpen && validProfileReviewEnd(event.endsOn)
+    && typeof transfer?.countries === "string" && Boolean(transfer.countries.trim())
+    && typeof transfer.retentionPeriod === "string" && Boolean(transfer.retentionPeriod.trim())
+    && event.registrationStatus === "OPEN" && !event.registrationClosed && event.phase !== "ENDED"
+    && (event.registrationCapacity === null || event.registrationCount < event.registrationCapacity);
+}
 
 export function registrationClosedMessage(status: EventRegistrationStatus): string {
   if (status === "FULL") return "선착순 모집 정원이 마감되었습니다.";
@@ -41,6 +64,7 @@ export type PublicEventSummary = {
 
 /** 이벤트 상세. 백엔드 `PublicEventResult`와 같다. */
 export type PublicEvent = PublicEventSummary & {
+  readonly profileReviewTransfer?: ProfileReviewTransfer | null;
   /** 대표 이미지 옆의 자유 형식 개요. 줄바꿈을 유지한다. */
   readonly body: string;
   /** 하단의 상세 설명과 표시 순서대로 정렬한 이미지. */
@@ -51,6 +75,7 @@ export type PublicEvent = PublicEventSummary & {
   readonly applyLabel: string | null;
   /** 예술in 참가 신청서를 쓰는 글인지 */
   readonly registrationEnabled: boolean;
+  readonly registrationType: EventRegistrationType;
   /** 지금 참가 신청을 받는지. 신청서를 켠 글이 마감되면 false다. */
   readonly registrationOpen: boolean;
   readonly registrationCapacity: number | null;
@@ -114,6 +139,7 @@ export const MAX_EVENT_SNS_HANDLE_LENGTH = 20;
 
 /** 참가 신청 요청. 백엔드 `RegisterRequest`와 같다. 구분에 맞지 않는 칸은 서버가 저장하지 않는다. */
 export type EventRegistrationWrite = {
+  readonly requestId?: string | null;
   readonly participantType: EventParticipantType;
   readonly name: string;
   readonly phone: string;

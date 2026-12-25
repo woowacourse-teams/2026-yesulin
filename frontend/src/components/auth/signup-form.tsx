@@ -1,6 +1,6 @@
 "use client";
 
-import { PRODUCER_DASHBOARD_PATH, PRODUCER_LOGIN_PATH } from "@/features/auth/producer-navigation";
+import { openProducerWorkspace, PRODUCER_DASHBOARD_PATH, PRODUCER_LOGIN_PATH } from "@/features/auth/producer-navigation";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,7 +12,7 @@ import { AuthInput, PasswordInput } from "./auth-fields";
 import { ProducerSignupFields } from "./producer-signup-fields";
 import { useAuthSession } from "./auth-session";
 import { frontendEnvironment } from "@/config/environment";
-import { openProducerWorkspace } from "@/features/auth/producer-navigation";
+import { eventAuthLink, eventRegistrationReturnTo } from "@/features/auth/return-to";
 
 type SignupField = "company" | "phone" | "email" | "password" | "passwordConfirm" | "terms";
 type SignupErrors = Partial<Record<SignupField, string>>;
@@ -32,7 +32,8 @@ function formatPhoneNumber(value: string) {
   return `${digits.slice(0, 3)}-${digits.slice(3, digits.length - 4)}-${digits.slice(-4)}`;
 }
 
-export function SignupForm() {
+export function SignupForm({ returnTo }: { readonly returnTo?: string }) {
+  const eventTarget = eventRegistrationReturnTo(returnTo);
   const toast = useToast();
   const router = useRouter();
   const { setSession } = useAuthSession();
@@ -81,6 +82,7 @@ export function SignupForm() {
       setAccountCreated(true);
       const serverSession = await requestLogin(response.email, values.password);
       setSession({
+        memberId: serverSession.memberId,
         credential: `member-${serverSession.memberId}`,
         // 이 흐름으로 만들어지는 계정은 기획사/제작사뿐이다.
         role: "PRODUCER",
@@ -89,10 +91,10 @@ export function SignupForm() {
       });
       toast("기획사/제작사 가입과 로그인이 완료되었습니다.", { type: "success" });
       if (!frontendEnvironment.apiMockingEnabled || frontendEnvironment.producerLoginEnabled) {
-        openProducerWorkspace();
+        openProducerWorkspace(eventTarget);
         return;
       }
-      router.replace(PRODUCER_DASHBOARD_PATH);
+      router.replace(eventTarget ?? PRODUCER_DASHBOARD_PATH);
     } catch (cause) {
       console.error("[회원가입 실패]", cause);
       toast(cause instanceof Error ? cause.message : "기획사/제작사 계정을 만들지 못했습니다.", { type: "error" });
@@ -105,7 +107,7 @@ export function SignupForm() {
       <section className="space-y-4" role="status">
         <h2 className="text-xl font-bold">회원가입은 완료됐습니다</h2>
         <p>자동 로그인에 실패했습니다. 아래 링크에서 다시 로그인해 주세요.</p>
-        <Link href={PRODUCER_LOGIN_PATH} className="inline-flex min-h-12 items-center font-semibold text-brand">로그인 화면으로 이동</Link>
+        <Link href={eventAuthLink(PRODUCER_LOGIN_PATH, eventTarget)} className="inline-flex min-h-12 items-center font-semibold text-brand">로그인 화면으로 이동</Link>
       </section>
     );
   }

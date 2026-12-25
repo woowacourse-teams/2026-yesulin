@@ -4,6 +4,32 @@
  */
 
 const KOREA_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function isEventDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function validProfileReviewEnd(value: unknown): value is string {
+  return isEventDate(value) && value <= "9998-12-30";
+}
+
+export function profileReviewExpiry(endsOn: string) {
+  const end = new Date(endsOn + "T00:00:00Z");
+  const anniversary = new Date(end);
+  anniversary.setUTCFullYear(end.getUTCFullYear() + 1);
+  if (anniversary.getUTCMonth() !== end.getUTCMonth()) anniversary.setUTCDate(0);
+  return {
+    retentionExpiresAt: new Date(end.getTime() + 31 * DAY_MS - KOREA_OFFSET_MS).toISOString(),
+    improvementExpiresAt: new Date(anniversary.getTime() + DAY_MS - KOREA_OFFSET_MS).toISOString(),
+  };
+}
+
+export function lastProfileReviewDay(expiresAt: string) {
+  return toKoreaLocalInput(new Date(Date.parse(expiresAt) - 1).toISOString()).slice(0, 10);
+}
 
 /** 서버 ISO 시각을 `datetime-local` 입력 값(`YYYY-MM-DDTHH:mm`, 한국 시각)으로 바꾼다. */
 export function toKoreaLocalInput(iso: string | null): string {

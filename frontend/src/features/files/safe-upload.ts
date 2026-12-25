@@ -52,18 +52,19 @@ export async function safeUpload(input: SafeUploadInput): Promise<SafeUploadResu
     throw finalFailure(input, context, "PREPARE", 1, classifyPrepareFailure(cause), cause);
   }
 
-  let resource: UploadResource;
-  try {
-    resource = await input.requestUpload(
-      { originalFilename: input.originalFilename, contentType: body.type, size: body.size },
-      context,
-    );
-    input.signal?.throwIfAborted();
-  } catch (cause) {
-    input.signal?.throwIfAborted();
-    throw finalFailure(input, context, "UPLOAD_REQUEST", 1, classifyRequestFailure(cause), cause);
+  const metadata = { originalFilename: input.originalFilename, contentType: body.type, size: body.size };
+  async function prepareUpload(attempt: 1 | 2) {
+    try {
+      const resource = await input.requestUpload(metadata, context);
+      input.signal?.throwIfAborted();
+      return resource;
+    } catch (cause) {
+      input.signal?.throwIfAborted();
+      throw finalFailure(input, context, "UPLOAD_REQUEST", attempt, classifyRequestFailure(cause), cause);
+    }
   }
 
+  let resource = await prepareUpload(1);
   const put = input.put ?? putBlob;
   try {
     await uploadAttempt(resource, body, context, input.completeUpload, put, input.signal);
@@ -72,10 +73,13 @@ export async function safeUpload(input: SafeUploadInput): Promise<SafeUploadResu
     input.signal?.throwIfAborted();
     const failure = attemptFailure(caught);
     const classification = classifyAttemptFailure(failure);
-    if (!classification.retryable) {
+    const createOnly = new Headers(resource.headers).get("If-None-Match") === "*";
+    const conflict = failure.cause instanceof PutRejectedError && [409, 412].includes(failure.cause.status);
+    if (!classification.retryable && !(createOnly && conflict)) {
       throw finalFailure(input, context, failure.stage, 1, classification, failure.cause);
     }
 
+    if (createOnly) resource = await prepareUpload(2);
     try {
       await uploadAttempt(resource, body, context, input.completeUpload, put, input.signal);
       emitDiagnostic(input, {

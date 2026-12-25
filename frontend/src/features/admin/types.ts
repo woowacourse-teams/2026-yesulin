@@ -2,7 +2,7 @@ import type { ActorPageAutoHiddenReason, ActorPageSettings } from "../actor-page
 import type { ActorPageContent } from "../actor-pages/types";
 import type { VenueAddress } from "../auditions/creation-types";
 import type { CompanyField, CompanyWrite } from "../companies/profile-draft";
-import type { EventActivityField, EventBankAccount, EventParticipantType, EventPhase, EventRegistrationCareer, EventSnsPlatform, EventPaymentStatus, EventRegistrationStatus } from "../events/types";
+import type { EventActivityField, EventBankAccount, EventParticipantType, EventPhase, EventRegistrationCareer, EventSnsPlatform, EventPaymentStatus, EventRegistrationStatus, EventRegistrationType, ProfileReviewTransfer } from "../events/types";
 
 export type MemberStatus = "PENDING" | "ACTIVE";
 
@@ -610,6 +610,7 @@ export type AdminEvent = {
   readonly applyLabel: string | null;
   /** 켜면 신청 버튼이 외부 주소 대신 예술in 참가 신청서를 연다. */
   readonly registrationEnabled: boolean;
+  readonly registrationType: EventRegistrationType;
   /** 참가 신청서 위에 보일 보증금·계좌 같은 안내 */
   readonly registrationNotice: string | null;
   /** 신청 전 확인 팝업 설정. 켜면 안내 내용을 확인한 뒤 신청한다. */
@@ -628,6 +629,7 @@ export type AdminEvent = {
   readonly updatedAt: string;
   readonly registrationCapacity: number | null;
   readonly registrationCount: number;
+  readonly hasRetainedImprovements?: boolean;
   readonly registrationClosed: boolean;
   readonly registrationStatus: EventRegistrationStatus;
 };
@@ -644,6 +646,7 @@ export type AdminEventWrite = {
   readonly applyUrl: string | null;
   readonly applyLabel: string | null;
   readonly registrationEnabled: boolean;
+  readonly registrationType: EventRegistrationType;
   readonly registrationNotice: string | null;
   /** 신청 전 확인 팝업 설정. 켜면 안내 내용을 확인한 뒤 신청한다. */
   readonly registrationConfirmationEnabled: boolean;
@@ -768,4 +771,36 @@ export type AdminFeedbackItem = {
 export type AdminFeedbackPage = {
   readonly items: readonly AdminFeedbackItem[];
   readonly hasNext: boolean;
+};
+
+export type AdminProfileReview = {
+  readonly id: number;
+  readonly name: string;
+  readonly phone: string;
+  readonly email: string;
+  readonly createdAt: string;
+  readonly sizeBytes: number;
+  readonly noticeVersion: string;
+  readonly privacyAgreedAt: string;
+  readonly aiReviewAgreedAt: string;
+  readonly overseasTransferAgreedAt: string | null;
+  readonly agreedTransfer: ProfileReviewTransfer | null;
+  readonly transferCurrent: boolean;
+  readonly improvementAgreedAt: string | null;
+  readonly retentionExpiresAt: string | null;
+  readonly improvementExpiresAt: string | null;
+};
+
+export type AdminProfileReviewImprovement = {
+  readonly registrationId: number;
+  readonly noticeVersion: string | null;
+  readonly improvementAgreedAt: string | null;
+  readonly improvementExpiresAt: string | null;
+  readonly usable: boolean;
+};
+
+export type AdminProfileReviewSummary = {
+  readonly registrations: readonly AdminProfileReview[];
+  readonly averageSizeBytes: number | null;
+  readonly improvements?: readonly AdminProfileReviewImprovement[];
 };

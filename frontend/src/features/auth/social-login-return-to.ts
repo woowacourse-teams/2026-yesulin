@@ -1,4 +1,4 @@
-import { safeAuthReturnTo } from "./return-to";
+import { eventRegistrationReturnTo, safeAuthReturnTo } from "./return-to";
 
 const SOCIAL_LOGIN_RETURN_TO_KEY = "yesulin:social-login:return-to";
 export const DEFAULT_APPLICANT_LOGIN_RETURN_TO = "/";
@@ -15,6 +15,16 @@ export function rememberSocialLoginReturnTo(returnTo?: string) {
     }
   } catch {
     // 저장소를 사용할 수 없어도 소셜 로그인 자체는 계속 진행한다.
+  }
+}
+
+export function storedEventRegistrationReturnTo() {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const stored = window.sessionStorage.getItem(SOCIAL_LOGIN_RETURN_TO_KEY);
+    return eventRegistrationReturnTo(stored ?? undefined);
+  } catch {
+    return undefined;
   }
 }
 

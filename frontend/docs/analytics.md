@@ -59,24 +59,38 @@ PostHog는 GA와 별도 수집 경로다. `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLI
   오픈채팅은 기존 `?src=kakao_openchat`을 유지한다. 이미 쿼리가 있으면 `&`로 붙인다.
   표시는 공유 채널일 뿐 실제 클릭한 앱이나 방 참여 여부의 증거가 아니다.
 
-### 인스타그램 프로필 링크
+### SNS 링크로 홈에 도착한 방문자
 
-프로필에는 `https://yesulin.art/?src=instagram`을 사용한다. 분석을 켠 브라우저가 이 표시로 홈페이지에 도착하고
-PostHog 컨텍스트가 준비되면 공고 조회 없이 `instagram_profile_landed`를 문서당 한 번 보낸다. 원문 주소와 쿼리는 보내지 않는다.
-첫 컨텍스트 요청이 네트워크 오류나 HTTP 5xx로 실패하면 1초 뒤 한 번 재시도한다. 분석을 끄거나 컨텍스트가
-무효화되면 대기 중인 이전 요청의 재시도를 중단한다.
-`utm_source=instagram`만 있는 링크와 인스타그램 도메인에서 이어진 방문은 기존 유입 경로 표에서 확인한다.
+| 위치 | 주소 예시 |
+| --- | --- |
+| 틱톡 프로필 | `https://yesulin.art/?src=tiktok` |
+| 인스타그램 프로필 | `https://yesulin.art/?src=instagram` |
+| 유튜브 채널 프로필 | `https://yesulin.art/?src=youtube` |
+| 영상 설명 · 고정 댓글 | `https://yesulin.art/?src=youtube&pos=video` · `https://yesulin.art/?src=youtube&pos=comment` |
+| 스토리 · 게시물 | `https://yesulin.art/?src=instagram&pos=story` · `https://yesulin.art/?src=tiktok&pos=post` |
 
-`01 예술in 한눈에 보기`의 프로필 링크 카드는 선택 기간의 운영 이벤트에서 `person_id` 고유 수를 표시한다.
-내부·테스트 기록은 제외한다. 복사해 공유한 같은 주소도 포함되므로 다른 인스타그램 게재 위치에는 프로필용 주소를 재사용하지 않는다.
-카드 데이터는 이벤트 배포 이후부터 쌓인다.
+세 플랫폼에서 같은 위치 값을 조합할 수 있다. `src`만 쓰면 프로필이다. `utm_source`도 지원하며
+`utm_source=youtube&utm_medium=social&utm_campaign=channel_profile`은 유튜브 프로필로 분류한다.
+`utm_campaign`에는 같은 위치 값 또는 `channel_profile`, `video_description`, `pinned_comment`를 쓸 수 있다.
+`utm_source`만 있거나 위치를 모르면 미지정이다. 출처나 위치 키가 중복되거나 두 형식이 한 항목에 함께 있으면 제외한다.
+`utm_medium`은 없거나 `social` 한 개여야 한다. 원문 URL, 임의 캠페인 값, 동영상·계정 식별자는 보내지 않는다.
+
+분석을 켠 브라우저가 홈에서 처음 초기화하면 문서당 한 번 기록한다. 첫 컨텍스트 요청의 네트워크 오류·HTTP 5xx는
+1초 뒤 한 번 재시도한다. 분석을 끄거나 컨텍스트가 무효화되면 이전 요청의 재시도를 중단한다.
+기존 `src=instagram` 프로필은 `instagram_profile_landed`만 유지한다. 그 외에는 `social_link_landed`에
+`social_platform`과 `link_placement`를 보낸다. 기존 공고 유입 분류 v1에서는 유튜브·틱톡이 계속 `other_tagged`다.
+
+`01 예술in 한눈에 보기`의 SNS 표는 두 이벤트를 합쳐 플랫폼·위치별 고유 방문자와 도착 횟수를 센다.
+기존 인스타그램 프로필 카드와 달리 UTM 프로필도 포함한다. 다른 링크는 수집 배포 이후부터 집계한다.
+운영 집계에서 내부·테스트를 제외한다. 같은 사람이 여러 행에 포함될 수 있다. 전달한 링크와 새로고침도 도착으로 잡힌다.
+링크 클릭 후 홈이 열리지 않으면 집계되지 않는다. 앱의 실제 클릭 위치는 알 수 없으므로 게재 위치별 주소를 구분한다.
 
 ### 이메일 서명 링크
 
 Gmail과 자동 발송용 HTML 서명의 로고와 사이트 주소에 같은 링크
 `https://yesulin.art/?utm_source=gmail&utm_medium=email&utm_campaign=signature`를 사용한다. 수신자·공고별 값은 넣지 않는다.
 홈에서 분석 초기화 시 세 값이 각각 하나씩 일치하고 `src`가 없으면 `email_signature_landed`를 문서당 한 번 보낸다.
-첫 컨텍스트 요청의 네트워크 오류·HTTP 5xx에는 인스타그램 프로필과 같은 재시도 규칙을 적용한다.
+첫 컨텍스트 요청의 네트워크 오류·HTTP 5xx에는 SNS 링크와 같은 재시도 규칙을 적용한다.
 URL과 UTM 원문은 보내지 않는다. 기존 유입 분류 v1에서는 `other_tagged`다.
 
 `01 예술in 한눈에 보기`에서 배포 이후 선택 기간의 운영 고유 방문자와 전체 도착 횟수를 확인한다.
@@ -154,6 +168,8 @@ PDF 추출은 브라우저에서 결과를 관측한 작업에 한정된다. 전
 재분석 링크 방문·버튼 클릭은 분석 성공 이벤트가 아니다. 기존 대시보드의 PDF 작업 수 분모는 유지한다.
 `duration_ms`는 업로드/생성부터 **결과를 확인하기까지**의 시간이며 서버 순수 처리 시간으로 쓰지 않는다.
 `PARTIAL`은 부분 완료로 별도 표시한다. 2026-10-30 표시 수정으로 PDF 단계 표에서 `일부 추출` 행을 분리했다. 기존 이벤트의 `extraction_status`로 재분류하며 성공 이벤트 자체의 의미나 전체 작업 수는 바꾸지 않는다. 배우 PDF에서 적용한 뒤 저장에 성공해야 `save` 단계를 기록한다.
+점검 신청 PDF 가져오기는 서버가 복사하므로 브라우저 업로드(`upload`)를 기록하지 않는다.
+기존 작업 ID로 결과를 관측한 `extract`부터 집계하고 신청 번호·파일 정보는 보내지 않는다.
 화면을 떠나 저장하지 않은 적용 기록을 다음 편집의 저장에 연결하지 않는다.
 
 심사 시간은 포커스와 상호작용 기반 근사치이며 주의 집중을 보장하지 않는다. 여러 날·재열람은 합산하고,

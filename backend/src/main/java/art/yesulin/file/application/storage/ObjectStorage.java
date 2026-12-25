@@ -10,6 +10,14 @@ public interface ObjectStorage {
 
     PresignedUpload createUpload(String objectKey, String contentType, long size);
 
+    PresignedUpload createUploadIfAbsent(String objectKey, String contentType);
+
+    PresignedUpload createUploadIfAbsent(String objectKey, String contentType, long size);
+
+    Optional<byte[]> readExact(String key, StoredObjectMetadata expected, Duration timeout);
+
+    Optional<byte[]> downloadExact(String key, StoredObjectMetadata expected, Duration timeout);
+
     /** 서버가 외부에서 받은 파일을 그대로 올린다. 키마다 내용이 바뀌지 않는 객체에만 쓴다. */
     void put(String objectKey, ObjectUpload upload);
 
@@ -33,6 +41,10 @@ public interface ObjectStorage {
     Optional<StoredObjectMetadata> inspect(String objectKey);
 
     String createDownloadUrl(String objectKey);
+
+    Optional<StoredObjectMetadata> inspectOnce(String objectKey, Duration timeout);
+
+    Optional<byte[]> readPrefix(String objectKey, StoredObjectMetadata expected, int maxBytes, Duration timeout);
 
     Optional<StoredObjectContent> read(String objectKey);
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ApplicantPageContainer as Container } from "./applicant-page-container";
+import { useAuthSession } from "@/components/auth/auth-session";
 import { useState } from "react";
 import { getApplicantProfile } from "@/features/applicants/api";
 import type { ApplicantProfileResponse } from "@/features/applicants/types";
@@ -10,7 +11,16 @@ import { ProfileEditor, type ProfileTab } from "./profile-editor";
 import { WorkspaceBreadcrumb, WorkspacePageHeading } from "@/components/landing/workspace-page-heading";
 
 export function ApplicantProfileWorkspace({ initialTab }: { readonly initialTab?: ProfileTab }) {
-  const query = useAuditionQuery("applicant-profile", getApplicantProfile, "프로필을 불러오지 못했습니다.");
+  const { session, serverSessionEnabled } = useAuthSession();
+  const memberId = session?.memberId;
+  if (serverSessionEnabled && (!memberId || !Number.isSafeInteger(memberId) || memberId < 1)) {
+    return <Container><ScreenError message="로그인한 계정을 확인할 수 없어요." onRetry={() => window.location.reload()} /></Container>;
+  }
+  return <MemberProfile key={memberId ?? session?.credential} memberId={memberId} initialTab={initialTab} />;
+}
+
+function MemberProfile({ memberId, initialTab }: { memberId?: number; initialTab?: ProfileTab }) {
+  const query = useAuditionQuery("applicant-profile", () => getApplicantProfile(memberId), "프로필을 불러오지 못했습니다.");
   const [saved, setSaved] = useState<ApplicantProfileResponse | null>(null);
   const [completed, setCompleted] = useState(false);
   if (query.loading) return <ProfileSkeleton />;
@@ -21,7 +31,7 @@ export function ApplicantProfileWorkspace({ initialTab }: { readonly initialTab?
     {!completed ? <WorkspacePageHeading eyebrow="배우 프로필" title="내 프로필"
       description={<>기본정보와 사진으로 내 배우 페이지를 만들어 보세요.<br />추가정보와 영상은 나중에 채워도 괜찮아요.</>}
     /> : null}
-    <ProfileEditor profile={profile} onSaved={setSaved} initialTab={initialTab} onCompletionChange={setCompleted} />
+    <ProfileEditor expectedMemberId={memberId} profile={profile} onSaved={setSaved} initialTab={initialTab} onCompletionChange={setCompleted} />
   </Container>;
 }
 
