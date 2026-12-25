@@ -1,5 +1,6 @@
 package art.yesulin.actor.presentation.scheduler;
 
+import art.yesulin.actor.application.profileimport.ProfileCopyCleanup;
 import art.yesulin.actor.application.profileimport.ProfileImportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,12 +17,13 @@ import org.springframework.stereotype.Component;
 public class ProfileImportCleanupScheduler {
 
     private final ProfileImportService profileImportService;
+    private final ProfileCopyCleanup cleanup;
 
     @Scheduled(cron = "0 */30 * * * *", zone = "Asia/Seoul")
     @SchedulerLock(name = "profileImportCleanup", lockAtLeastFor = "PT1M")
     public void cleanUp() {
         deleteExpired();
-        profileImportService.retryCopyCleanup();
+        cleanup.retryDueCopies();
     }
 
     private void deleteExpired() {

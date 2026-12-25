@@ -200,6 +200,40 @@ CodeDeploy가 새 ASG를 복제하고 `ValidateService`의 readiness(DB 포함) 
 4. **최초 공개·모집 재개 전** CodeDeploy 배포 완료와 구버전 대상의 요청 종료를 확인한다. 삭제 보호와 회원별 임시 PDF 발급
    한도가 적용되지 않은 서버가 요청을 받거나 자동 롤백 대상이 될 수 있는 동안에는 공개하지 않는다.
 
+#### 점검 PDF 가져오기 중단과 사본 정리
+
+점검 PDF 가져오기는 접수증에서 다시 시작할 수 있다. 행사를 숨겨도 기존 접수증의 요청이 남을 수 있다.
+복사 취소 시 입력과 추출 결과가 뒤늦게 저장될 수 있어 **첫 삭제 성공도 정리 대기**에 포함한다.
+롤백 시 `V20261224214500`과 `V20261225110600`의 열·인덱스와 대기 기록을 보존한다.
+
+1. **배포 준비** · [현재 입력 버전을 확인하는 추출기](../../../ops/pdf-extraction-lambda/README.md#멱등실패)를 먼저 배포한다.
+   구버전 호출과 재시도가 남지 않도록 대상 버전과 알림 경로를 확인한다. 복귀 후보에도 같은 검사를 유지한다.
+   DEV에서 `s3:ObjectCreated:Copy`와 콜백, 취소 후 재확인을 검증하고, [재확인 유예 2시간](../storage.md#이벤트-프로필-점검-pdf)보다
+   워커 최대 실행 시간이 짧은지 확인한다.
+2. **신규 요청 차단** · 정리 기능이 없는 버전이나 첫 삭제 직후 대기 표시를 지우는 버전으로 복귀할 때는 모든 진입 경로에서
+   `POST /api/v1/applicants/me/profile-imports/from-profile-review`만 막고 서버에 요청이 도달하지 않는지 확인한다.
+   진행 중인 요청이 끝난 뒤 아래 쿼리로 전체 대기 건수를 기록한다. 자동 복귀 가능성이 있으면 배포 전에 차단과 복구 담당을 준비한다.
+3. **계획된 복귀** · 정리 기능이 있는 버전에서 PDF 기능과 예약 실행을 유지한다. 현재 시각 이후 재확인할 항목까지
+   모두 0건이 된 뒤 전환한다. 0건이 되지 않으면 정리 로그에서 작업 ID를 확인하고 저장소 접근과 삭제 권한을 복구한다.
+4. **긴급·자동 복귀** · 구버전의 만료 정리는 취소된 행을 처리하지 않는다. 대기가 남아 있으면 요청 차단을 유지하고
+   정리 로직을 이식한 복귀 버전 또는 정리가 가능한 현 버전을 즉시 재배포한다. 첫 삭제만 수행하는 구버전과 정리 작업을
+   병행하지 않는다. 전환 전에 처리 중이던 작업도 확인한다. DB 대기 표시를 수동으로 지우지 않는다.
+5. **재개** · 아래 조회를 반복해 전체 대기 0건을 확인한다. 기록한 작업의 환경별 `private/pdf-extractions/inputs/{jobId}/`와
+   `private/pdf-extractions/results/{jobId}/`가 비어 있고 해당 행사 신청 원본이 유지되는지 대조한다. 모든 서버와 복귀 후보가 정리를 지원하고
+   추출기·알림을 확인한 뒤에만 가져오기 차단을 해제한다.
+
+```sql
+SELECT COUNT(*) AS pending
+FROM pdf_extraction_jobs
+WHERE purpose = 'ACTOR_PROFILE' AND deleted_at IS NOT NULL AND copy_cleanup_pending = 1;
+
+SELECT id, deleted_at, next_copy_cleanup_at, copy_cleanup_recheck
+FROM pdf_extraction_jobs
+WHERE purpose = 'ACTOR_PROFILE' AND deleted_at IS NOT NULL AND copy_cleanup_pending = 1
+ORDER BY next_copy_cleanup_at, id
+LIMIT 100;
+```
+
 #### 남은 ASG 정리와 후속 확인
 
 11-18의 `CodeDeploy_yesulin-backend-prod_d-XHMT89IZL`·`_d-QRHTX3BYL`은 원본 계속 실행으로 남았던 micro 그룹이고,

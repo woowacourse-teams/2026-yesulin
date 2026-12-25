@@ -225,13 +225,14 @@ public class PdfExtractionStorageService implements PdfExtractionStorage, Docume
     }
 
     @Override
-    public void deleteAll(PdfExtractionJob job) {
+    public int deleteAll(PdfExtractionJob job) {
+        int deleted = 0;
         if (job.requiresConversion()) {
-            objects.deleteAll(ROOT + "originals/" + scope(job) + job.getId() + "/");
-            objects.deleteAll(ROOT + "previews/" + scope(job) + job.getId() + "/");
+            deleted += objects.deleteAll(ROOT + "originals/" + scope(job) + job.getId() + "/");
+            deleted += objects.deleteAll(ROOT + "previews/" + scope(job) + job.getId() + "/");
         }
-        objects.deleteAll(ROOT + "inputs/" + scope(job) + job.getId() + "/");
-        objects.deleteAll(ROOT + "results/" + scope(job) + job.getId() + "/");
+        deleted += objects.deleteAll(ROOT + "inputs/" + scope(job) + job.getId() + "/");
+        return deleted + objects.deleteAll(ROOT + "results/" + scope(job) + job.getId() + "/");
     }
 
     private String originalKey(PdfExtractionJob job) {

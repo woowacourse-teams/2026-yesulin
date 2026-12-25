@@ -38,7 +38,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -113,7 +112,7 @@ public class ProfileImportService {
             throw new BusinessException(PROFILE_IMPORT_DAILY_LIMIT,
                     "PDF로 채우기는 하루에 한 번 쓸 수 있습니다. 내일 다시 시도해 주세요.");
         }
-        if (preserveResult && recent.stream().anyMatch(job -> !job.isDeleted())) {
+        if (preserveResult && recent.stream().anyMatch(job -> !job.isDeleted() && job.isFinished())) {
             throw new BusinessException(PROFILE_IMPORT_RESULT_EXISTS, "기존 결과를 확인하고 지운 뒤 다시 시도해 주세요.");
         }
     }
@@ -126,28 +125,6 @@ public class ProfileImportService {
         }
         job.cancelUnconfirmedCopy(clock.instant());
         return Optional.empty();
-    }
-
-    @Transactional(propagation = Propagation.NEVER)
-    public void cleanCancelledCopy(String jobId) {
-        jobs.findById(jobId).ifPresent(this::deletePendingCopy);
-    }
-
-    @Transactional(propagation = Propagation.NEVER)
-    public void retryCopyCleanup() {
-        jobs.findPendingCopyCleanups(PageRequest.of(0, CLEANUP_BATCH)).forEach(this::deletePendingCopy);
-    }
-
-    private void deletePendingCopy(PdfExtractionJob job) {
-        if (!job.isActorProfile() || !job.isDeleted() || !job.isCopyCleanupPending()) {
-            return;
-        }
-        try {
-            storage.deleteAll(job);
-            jobs.completeCopyCleanup(job.getId());
-        } catch (RuntimeException failure) {
-            log.warn("점검 PDF 사본 정리 재시도 예정 jobId={} ({})", job.getId(), failure.getClass().getSimpleName());
-        }
     }
 
     /** 브라우저가 올린 PDF를 확인한다. 이미 확인했거나 결과가 먼저 왔으면 그대로 둔다. */

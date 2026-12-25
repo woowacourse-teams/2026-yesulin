@@ -34,7 +34,7 @@ public interface PdfExtractionStorage {
     Optional<byte[]> readImage(PdfExtractionJob job, String imageFileKey, int maxBytes);
 
     /** 원본 PDF와 추출 결과·이미지를 모두 지운다. 이미 지웠으면 아무것도 하지 않는다. */
-    void deleteAll(PdfExtractionJob job);
+    int deleteAll(PdfExtractionJob job);
 
     record UploadTarget(String url, String method, Instant expiresAt, Map<String, String> headers) {
     }

@@ -1333,6 +1333,7 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
   서버가 새 작업으로 복사하고 업로드 확인까지 처리한다. 복사 응답 유실 시에도 콜백으로 이미 확인된 작업은 그대로 반환한다.
   미확정 작업은 예약을 취소하고 `502 PROFILE_IMPORT_COPY_FAILED`로 응답한다. 사본 삭제가 지연돼도 다시 시도할 수 있다.
   직접 업로드와 진행 중 작업·하루 한도를 공유한다. 지우지 않은 이전 결과도 `409 PROFILE_IMPORT_RESULT_EXISTS`로 보호한다.
+  업로드 기한과 60초 유예가 모두 지난 미확정 예약(`UPLOAD_EXPIRED`)은 지우지 않아도 접수한 PDF를 가져올 수 있다.
   응답이 유실되면 목록의 `current`에서 확인한다. 프로필 저장과 공개는 별도다.
 - `current`는 완료 후 24시간 이내(미완료 시 생성 후 24시간 이내)의 지우지 않은 가장 최근 작업이고 없으면 null이다.
   `usedToday`는 오늘(한국 날짜)에 시작한 작업 중 제안 값이 나온 적이 있는지다.

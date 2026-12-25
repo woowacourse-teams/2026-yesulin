@@ -24,6 +24,7 @@ public class ProfileReviewImportService {
     private final ProfileReviewService reviews;
     private final ProfileImportService imports;
     private final PdfExtractionStorage storage;
+    private final ProfileCopyCleanup cleanup;
 
     @Transactional(propagation = Propagation.NEVER)
     public ProfileImportResult start(long ownerId, long eventId) {
@@ -43,7 +44,7 @@ public class ProfileReviewImportService {
         if (confirmed.isPresent()) {
             return confirmed.get();
         }
-        imports.cleanCancelledCopy(jobId);
+        cleanup.cleanCancelledCopy(jobId);
         throw new BusinessException(PROFILE_IMPORT_COPY_FAILED, "점검 PDF를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
     }
 }

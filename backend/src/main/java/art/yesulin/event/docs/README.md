@@ -7,6 +7,7 @@
 - 모바일 명함 사진 조사: [2026-10-30 평가 기록](reviews/2026-10-30-event-photo-upload-investigation.md)
 - 명함 사진 복구·진단 변경: [평가 기록](reviews/2026-10-30-event-photo-upload-recovery.md)
 - [참가 신청 재전송·사진 처리 통합 검증](reviews/2026-12-22-event-registration-integration.md)
+- [점검 PDF 사본 정리와 만료된 업로드 처리](reviews/2026-12-25-event-copy-cleanup.md)
 - [점검 PDF 가져오기와 배우 프로필 계정 전환 검증](reviews/2026-12-24-event-import-review.md)
 - [점검 신청 PDF로 배우 프로필 채우기](reviews/2026-12-24-event-profile-import.md)
 - [점검 행사 롤백과 회원별 임시 PDF 발급 한도](reviews/2026-12-24-event-upload-limit.md)

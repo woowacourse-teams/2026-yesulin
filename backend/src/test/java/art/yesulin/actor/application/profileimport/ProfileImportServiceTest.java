@@ -54,11 +54,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,7 +71,6 @@ class ProfileImportServiceTest {
     private static final String TEXT = "성명: 김하린\n생년월일: 1998.07.04\n키: 165cm\n연극 햄릿 오필리아 2025";
 
     private final Map<String, PdfExtractionJob> jobs = new HashMap<>();
-    private final Set<String> completedCleanups = new HashSet<>();
     private final Map<String, PdfExtractionPayload> storedPayloads = new HashMap<>();
     private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
     private final FakePdfExtractionStorage storage = new FakePdfExtractionStorage();
@@ -84,13 +81,16 @@ class ProfileImportServiceTest {
     private PdfExtractionService extraction;
     private PdfExtractionResultReceiver receiver;
     private ProfileImportService service;
+    private ProfileCopyCleanup cleanup;
+    private PdfExtractionJobRepository repository;
 
     @BeforeEach
     void setUp() {
-        PdfExtractionJobRepository repository = jobRepository();
+        repository = jobRepository();
         PdfExtractionPayloadRepository payloads = payloadRepository();
         Clock clock = mock(Clock.class);
         when(clock.instant()).thenAnswer(call -> now.get());
+        cleanup = new ProfileCopyCleanup(repository, storage, clock);
         extraction = new PdfExtractionService(repository, payloads, storage, MAPPER, clock,
                 mock(PdfAiJobRepository.class), new ReviewUploadReceipt(repository, event -> {}, clock));
         when(aiJobs.save(any())).thenAnswer(call -> call.getArgument(0));
@@ -154,6 +154,27 @@ class ProfileImportServiceTest {
     }
 
     @Test
+    void successfulFirstDeletionStillSchedulesCleanupForLostCallbacks() {
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
+                errorOf(() -> failingImporter().start(ACTOR, 17)));
+        String cancelled = jobs.keySet().iterator().next();
+        assertEquals(List.of(cancelled), storage.deletedJobs());
+        verify(repository).updateCopyCleanup(cancelled, NOW, NOW.plus(Duration.ofHours(2)), true, true);
+    }
+
+    @Test
+    void receiptCanReplaceAnUnconfirmedUploadOnlyAfterItsGracePeriod() {
+        final String pending = service.prepare(ACTOR, "abandoned.pdf", 1_000).jobId();
+        ProfileReviewImportService importer = reviewImporter(storage);
+        now.set(NOW.plus(Duration.ofMinutes(11)));
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_IN_PROGRESS, errorOf(() -> importer.start(ACTOR, 17)));
+        now.set(now.get().plusSeconds(1));
+        assertEquals("UPLOAD_EXPIRED", service.find(ACTOR, pending).status());
+        assertEquals("QUEUED", importer.start(ACTOR, 17).status());
+        assertFalse(service.findCurrent(ACTOR).usedToday());
+    }
+
+    @Test
     void failedCopyAndCleanupAllowReviewRetryButRejectLateResults() {
         storage.failNextDeletes(1);
         assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
@@ -175,26 +196,6 @@ class ProfileImportServiceTest {
         assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
                 errorOf(() -> failingImporter().start(ACTOR, 17)));
         assertDoesNotThrow(() -> service.prepare(ACTOR, "retry.pdf", 1_000));
-    }
-
-    @Test
-    void cancelledCopyIsRetriedUntilCleanupSucceedsWithoutTouchingNewUpload() {
-        storage.failNextDeletes(2);
-        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
-                errorOf(() -> failingImporter().start(ACTOR, 17)));
-        String cancelled = jobs.keySet().iterator().next();
-        assertTrue(jobs.get(cancelled).isDeleted());
-        assertTrue(jobs.get(cancelled).isCopyCleanupPending());
-        final String next = reviewImporter(storage).start(ACTOR, 17).jobId();
-
-        service.retryCopyCleanup();
-        assertTrue(completedCleanups.isEmpty());
-        service.retryCopyCleanup();
-        service.retryCopyCleanup();
-
-        assertEquals(Set.of(cancelled), completedCleanups);
-        assertEquals(List.of(cancelled), storage.deletedJobs());
-        assertEquals(next, service.findCurrent(ACTOR).current().jobId());
     }
 
     @Test
@@ -253,7 +254,7 @@ class ProfileImportServiceTest {
         ProfileReviewService reviews = mock(ProfileReviewService.class);
         when(reviews.submittedPdf(17, ACTOR)).thenReturn(
                 new ProfileReviewService.SubmittedPdf("private/event-profile-reviews/test.pdf", 1000));
-        return new ProfileReviewImportService(reviews, service, destination);
+        return new ProfileReviewImportService(reviews, service, destination, cleanup);
     }
 
     @Test
@@ -478,11 +479,6 @@ class ProfileImportServiceTest {
             return job;
         });
         when(repository.findById(anyString())).thenAnswer(call -> Optional.ofNullable(jobs.get(call.getArgument(0))));
-        when(repository.findPendingCopyCleanups(any())).thenAnswer(call -> jobs.values().stream()
-                .filter(PdfExtractionJob::isCopyCleanupPending)
-                .filter(job -> !completedCleanups.contains(job.getId()))
-                .toList());
-        doAnswer(call -> completedCleanups.add(call.getArgument(0))).when(repository).completeCopyCleanup(anyString());
         when(repository.findForUpdate(anyString()))
                 .thenAnswer(call -> Optional.ofNullable(jobs.get(call.getArgument(0))));
         when(repository.findByIdAndOwnerIdAndPurpose(anyString(), anyLong(), any())).thenAnswer(call ->

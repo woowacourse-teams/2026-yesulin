@@ -84,18 +84,21 @@ public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJ
             select job from PdfExtractionJob job
             where job.copyCleanupPending = true and job.deletedAt is not null
               and job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.ACTOR_PROFILE
-            order by job.deletedAt, job.id
+              and (job.nextCopyCleanupAt is null or job.nextCopyCleanupAt <= :now)
+            order by job.nextCopyCleanupAt, job.id
             """)
-    List<PdfExtractionJob> findPendingCopyCleanups(Pageable pageable);
+    List<PdfExtractionJob> findPendingCopyCleanups(Instant now, Pageable pageable);
 
     @Transactional
     @Modifying
     @Query("""
-            update PdfExtractionJob job set job.copyCleanupPending = false
+            update PdfExtractionJob job
+            set job.nextCopyCleanupAt = :next, job.copyCleanupRecheck = :recheck, job.copyCleanupPending = :pending
             where job.id = :jobId and job.copyCleanupPending = true and job.deletedAt is not null
               and job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.ACTOR_PROFILE
+              and (job.nextCopyCleanupAt = :observed or (job.nextCopyCleanupAt is null and :observed is null))
             """)
-    void completeCopyCleanup(String jobId);
+    void updateCopyCleanup(String jobId, Instant observed, Instant next, boolean recheck, boolean pending);
 
     /** 정리 후보는 ID만 읽어 AI → 원본 행 순서로 잠그기 전의 오래된 엔티티를 보관하지 않는다. */
     @Query("""

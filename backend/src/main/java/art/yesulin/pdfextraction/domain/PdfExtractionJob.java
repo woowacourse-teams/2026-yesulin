@@ -86,6 +86,11 @@ public class PdfExtractionJob {
     @Column(nullable = false)
     private boolean copyCleanupPending;
 
+    private Instant nextCopyCleanupAt;
+
+    @Column(nullable = false)
+    private boolean copyCleanupRecheck;
+
     public PdfExtractionJob(long ownerId, String filename, long size, Instant now, Instant expiresAt) {
         this(ownerId, filename, size, now, expiresAt, null);
     }
@@ -293,6 +298,7 @@ public class PdfExtractionJob {
         }
         markDeleted(now);
         copyCleanupPending = true;
+        nextCopyCleanupAt = now;
     }
 
     public void markDeleted(Instant now) {
