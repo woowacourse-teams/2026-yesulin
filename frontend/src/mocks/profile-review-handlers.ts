@@ -5,7 +5,7 @@ import {
 } from "@/features/events/profile-review";
 import { formatPhoneInput } from "@/features/events/registration-draft";
 import { isEventDate, profileReviewExpiry, validProfileReviewEnd } from "@/features/events/korea-time";
-import { activeReviews, adminProfileReviewHandlers, type ReviewSubmission } from "./admin-profile-review-handlers";
+import { adminProfileReviewHandlers, MockReviewSubmissions } from "./admin-profile-review-handlers";
 import { importSubmittedReview } from "./applicants/profile-import-handlers";
 import { mockCurrentSession } from "./auth-handlers";
 import { realMemberLinkEnabled } from "./member-link-codes";
@@ -102,12 +102,10 @@ async function hasPdfMarkers(file: Blob) {
 export function profileReviewHandlers(
   published: (id: number) => ReviewEvent | undefined,
   isReview = (id: number) => Boolean(published(id)),
-  receipts = new Map<string, ReviewSubmission>(),
+  receipts = new MockReviewSubmissions(),
   onAccepted?: (eventId: number, retentionExpiresAt: string) => void,
 ) {
   const uploads = new Map<string, Upload>();
-  let nextId = 1;
-  for (const { row } of receipts.values()) nextId = Math.max(nextId, row.id + 1);
   const missing = () => failure(404, "EVENT_NOT_FOUND", "이벤트를 찾을 수 없습니다.");
 
   function pendingUploadCount(member: number) {
@@ -126,8 +124,9 @@ export function profileReviewHandlers(
   function admission(id: number, owner: string, noticeEndsOn: string) {
     const event = published(id);
     if (!event) return missing();
-    if (activeReviews(receipts).has(owner)) return failure(409, "EVENT_REGISTRATION_DUPLICATE", "이미 신청한 이벤트입니다.");
-    const reviews = [...receipts.keys()].filter((key) => key.startsWith(id + "/")).length;
+    const active = receipts.active();
+    if (active.has(owner)) return failure(409, "EVENT_REGISTRATION_DUPLICATE", "이미 신청한 이벤트입니다.");
+    const reviews = [...active.keys()].filter((key) => key.startsWith(id + "/")).length;
     const count = event.registrationCount + reviews;
     if (!validProfileReviewEnd(event.endsOn) || event.registrationClosed || event.phase === "ENDED"
       || (event.registrationCapacity !== null && count >= event.registrationCapacity)) {
@@ -188,13 +187,13 @@ export function profileReviewHandlers(
       const pdf = uploads.get(form.uploadKey);
       if (!pdf?.file || pdf.owner !== owner || pdf.expires <= Date.now()) return invalid();
       uploads.delete(form.uploadKey);
-      const receipt = { id: nextId++, createdAt: new Date().toISOString() };
+      const receipt = receipts.issueReceipt();
       const { name, phone, email, noticeVersion } = form;
       const row = { ...receipt, name: name.trim(), phone: formatPhoneInput(phone), email: email.trim(),
         noticeVersion, sizeBytes: pdf.size, agreedTransfer: { ...mockProfileReviewTransfer },
         privacyAgreedAt: receipt.createdAt, aiReviewAgreedAt: receipt.createdAt, overseasTransferAgreedAt: receipt.createdAt,
         ...improvementConsent(form, receipt.createdAt) };
-      receipts.set(owner, { row, eventId: Number(params.eventId), file: pdf.file });
+      receipts.active().set(owner, { row, eventId: Number(params.eventId), file: pdf.file });
       onAccepted?.(Number(params.eventId), row.retentionExpiresAt);
       return HttpResponse.json(receipt, { status: 201 });
     }),
@@ -205,14 +204,14 @@ export function profileReviewHandlers(
       if (typeof member !== "number") return member;
       if (mockCurrentSession()?.role !== "APPLICANT") return failure(403, "AUTH_FORBIDDEN", "권한이 없습니다.");
       if (!body?.eventId || body.eventId < 1 || !Number.isSafeInteger(body.eventId)) return malformed();
-      const receipt = activeReviews(receipts).get(body.eventId + "/" + member);
+      const receipt = receipts.active().get(body.eventId + "/" + member);
       if (!receipt?.file) return failure(404, "EVENT_REGISTRATION_NOT_FOUND", "본인이 제출한 점검 PDF를 찾을 수 없습니다.");
       return importSubmittedReview();
     }),
     http.get(route + "/me", ({ request, params }) => {
       const member = currentMember(request);
       if (typeof member !== "number") return member;
-      const receipt = activeReviews(receipts).get(params.eventId + "/" + member);
+      const receipt = receipts.active().get(params.eventId + "/" + member);
       if (!receipt && !published(Number(params.eventId))) return missing();
       return HttpResponse.json({ id: receipt?.row.id ?? null, createdAt: receipt?.row.createdAt ?? null });
     }),

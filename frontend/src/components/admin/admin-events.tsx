@@ -24,7 +24,9 @@ function capacityLabel(event: AdminEvent) {
 }
 
 function managementRoute(event: AdminEvent) {
-  if (event.registrationType === "PROFILE_REVIEW" && event.registrationCount === 0) return adminEventRoutes.settings(event.id);
+  if (event.registrationType === "PROFILE_REVIEW" && event.registrationCount === 0 && !event.hasRetainedImprovements) {
+    return adminEventRoutes.settings(event.id);
+  }
   return adminEventRoutes.detail(event.id);
 }
 
@@ -78,6 +80,7 @@ export function AdminEvents() {
             <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
               <AuditionPostStatusBadge status={event.status} />
               {event.registrationType === "PROFILE_REVIEW" && <span className="font-semibold text-brand">AI 프로필 점검 리포트</span>}
+              {event.hasRetainedImprovements && <span className="text-muted-strong">개선용 PDF 보관 중</span>}
               <EventPhaseBadge phase={event.phase} registrationStatus={event.registrationStatus} />
               {event.bannerVisible ? <span className="text-brand">배너 노출 중</span> : null}
             </div>

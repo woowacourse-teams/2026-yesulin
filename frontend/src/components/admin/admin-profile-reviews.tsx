@@ -7,7 +7,7 @@ import {
   AdminApiError, downloadProfileReviewArchive, downloadProfileReviewPdf, fetchAdminProfileReviews,
   ProfileReviewDownloadValidationError,
 } from "@/features/admin/api";
-import type { AdminProfileReview, AdminProfileReviewSummary } from "@/features/admin/types";
+import type { AdminProfileReview, AdminProfileReviewImprovement, AdminProfileReviewSummary } from "@/features/admin/types";
 import { withReviewDeadline } from "@/features/events/profile-review-deadline";
 import { reportError } from "@/features/monitoring/report-error";
 import { AdminEventRegistrations } from "./admin-event-registrations";
@@ -17,6 +17,7 @@ import { AdminActionButton, AdminEmptyState } from "./admin-shell";
 type Props = {
   readonly eventId: number;
   readonly total: number;
+  readonly hasRetainedImprovements?: boolean;
   readonly onUnauthorized: () => void;
   readonly onRefresh: () => void;
 };
@@ -136,18 +137,84 @@ export function AdminProfileReviews(props: Props) {
   const { eventId, onUnauthorized, onRefresh, total } = props;
   const { summary: result, error, checking, refresh } = useReviewSummary(props);
   if (!result && !error) return <p role="status">점검 신청자를 확인하고 있어요.</p>;
-  const showLegacy = !result || total > result.registrations.length;
+  const showLegacy = total > 0 && (!result || total > result.registrations.length);
+  const improvements = retainedRecords(result?.improvements);
+  const showImprovements = props.hasRetainedImprovements || improvements.length > 0;
   return <>
     {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-fail">
       {error} 동의를 확인할 때까지 국외 이전과 품질 개선용 사용을 보류해 주세요.
       <AdminActionButton onClick={onRefresh}>다시 시도</AdminActionButton>
     </div>}
     {result && <ReviewList {...props} summary={result} refresh={refresh} checking={checking} />}
+    {result && showImprovements && <ImprovementConsents eventId={eventId} records={improvements} checking={checking} />}
     {showLegacy && <section aria-label="기존 일반 신청" className="border-t border-border pt-6">
       <h3 className="mb-4 text-lg font-bold">기존 일반 신청</h3>
       <AdminEventRegistrations eventId={eventId} onUnauthorized={onUnauthorized} onChanged={onRefresh} />
     </section>}
   </>;
+}
+
+function retainedRecords(records: AdminProfileReviewSummary["improvements"]): readonly AdminProfileReviewImprovement[] {
+  if (!Array.isArray(records)) return [];
+  return records.filter(row => Number.isSafeInteger(row?.registrationId) && row.registrationId > 0);
+}
+
+function ConsentRefresh({ busy, refresh }: { readonly busy: boolean; readonly refresh: Refresh }) {
+  return <AdminActionButton className="gap-2" disabled={busy} onClick={() => void refresh()}>
+    <FiRefreshCw aria-hidden />동의 새로고침
+  </AdminActionButton>;
+}
+
+function ImprovementConsents({ eventId, records, checking }: {
+  readonly eventId: number;
+  readonly records: readonly AdminProfileReviewImprovement[];
+  readonly checking: boolean;
+}) {
+  return <section aria-label="품질 개선 동의 확인" className="flex min-w-0 flex-col gap-3">
+    <h3 className="text-lg font-bold">품질 개선 동의 확인 <span className="num text-sm font-normal text-muted-strong">행사 번호 {eventId}</span></h3>
+    <p className="text-sm leading-6 text-muted-strong">
+      기본 보관 기간이 끝난 자료예요. 사용 직전에 동의를 새로고침하고 행사 번호와 접수 번호를 대조해 주세요.
+      목록에 없거나 동의를 확인할 수 없는 자료는 사용하지 마세요. 시각은 한국 시간 기준이에요.
+    </p>
+    {checking && <p role="status">동의 확인 중…</p>}
+    {!checking && !records.length && <AdminEmptyState title="확인할 수 있는 개선 동의 기록이 없습니다." />}
+    {!checking && records.length > 0 && <ImprovementRecords records={records} />}
+  </section>;
+}
+
+function ImprovementRecords({ records }: { readonly records: readonly AdminProfileReviewImprovement[] }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    let next = Infinity;
+    for (const row of records) {
+      const expiry = Date.parse(row.improvementExpiresAt ?? "");
+      if (row.usable && expiry > now && expiry < next) next = expiry;
+    }
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - Date.now(), 86_400_000));
+    return () => window.clearTimeout(timer);
+  }, [now, records]);
+  return <ul className="divide-y divide-border rounded-card border border-border bg-card">
+    {records.map(row => <ImprovementRecord key={row.registrationId} row={row} now={now} />)}
+  </ul>;
+}
+
+function ImprovementRecord({ row, now }: { readonly row: AdminProfileReviewImprovement; readonly now: number }) {
+  const agreed = consentTime(row.improvementAgreedAt);
+  const expiry = consentTime(row.improvementExpiresAt);
+  const version = typeof row.noticeVersion === "string" && row.noticeVersion.trim();
+  const usable = row.usable === true && version && agreed && expiry && Date.parse(row.improvementAgreedAt ?? "") <= now
+    && now < Date.parse(row.improvementExpiresAt ?? "");
+  return <li className="grid min-w-0 gap-2 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+    <strong className="num wrap-anywhere">접수 #{row.registrationId}</strong>
+    <div className="wrap-anywhere">
+      {usable && <strong className="text-pass">품질 개선용 사용 가능</strong>}
+      {!usable && <strong className="text-warn">품질 개선용 사용 불가</strong>}
+      <p className="text-xs text-muted-strong">고지 버전 {version || "기록 없음"}</p>
+    </div>
+    <p>동의 시각 <span className="num block">{agreed ?? "기록 없음"}</span></p>
+    <p>파기 기준 <span className="num block">{expiry ?? "기록 없음"}</span></p>
+  </li>;
 }
 
 function ReviewList(props: Props & { readonly summary: AdminProfileReviewSummary; readonly refresh: Refresh; readonly checking: boolean }) {
@@ -160,7 +227,11 @@ function ReviewList(props: Props & { readonly summary: AdminProfileReviewSummary
   const pageCount = Math.ceil(filtered.length / pageSize);
   const page = Math.min(requestedPage, Math.max(1, pageCount));
   const start = (page - 1) * pageSize;
-  if (!registrations.length) return <AdminEmptyState title="아직 접수된 프로필 점검 신청이 없습니다." />;
+  const refreshButton = <ConsentRefresh busy={busy} refresh={props.refresh} />;
+  if (!registrations.length) return <>
+    <div className="flex justify-end">{refreshButton}</div>
+    {!props.hasRetainedImprovements && !props.summary.improvements?.length && <AdminEmptyState title="현재 조회 가능한 프로필 점검 신청이 없습니다." />}
+  </>;
   return <section aria-label="프로필 점검 신청자" className="flex min-w-0 flex-col gap-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -168,9 +239,7 @@ function ReviewList(props: Props & { readonly summary: AdminProfileReviewSummary
         <p className="num mt-1 text-sm text-muted-strong">PDF 평균 {fileSize(averageSizeBytes)} · 전체 {fileSize(registrations.reduce((n, row) => n + row.sizeBytes, 0))}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <AdminActionButton className="gap-2" disabled={busy} onClick={() => void props.refresh()}>
-          <FiRefreshCw aria-hidden />동의 새로고침
-        </AdminActionButton>
+        {refreshButton}
         <AdminActionButton tone="primary" className="gap-2" disabled={busy} onClick={() => void downloads.download()}>
           <FiDownload aria-hidden />{downloads.busy === "archive" && "ZIP 준비 중…"}
           {downloads.busy !== "archive" && "전체 PDF 내려받기 (ZIP)"}

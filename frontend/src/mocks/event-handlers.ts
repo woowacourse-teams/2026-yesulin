@@ -6,7 +6,7 @@ import type { AdminEvent, AdminEventBusinessCard, AdminEventRegistration, AdminE
 import { MAX_EVENT_DETAIL_IMAGES, registrationClosedMessage } from "@/features/events/types";
 import type { EventBanner, EventPhase, EventRegistrationStatus, EventRegistrationWrite, PublicEvent, PublicEventSummary } from "@/features/events/types";
 import { mockSessionRole } from "./auth-handlers";
-import { activeReviews, type ReviewSubmission } from "./admin-profile-review-handlers";
+import { MockReviewSubmissions } from "./admin-profile-review-handlers";
 import { lastProfileReviewDay, validProfileReviewEnd } from "@/features/events/korea-time";
 import { mockProfileReviewTransfer, profileReviewHandlers } from "./profile-review-handlers";
 import { cleanRegistrationWrite, EVENT_BODY_MAX_LENGTH } from "@/features/events/draft";
@@ -135,7 +135,7 @@ function refreshed(event: Mutable<AdminEvent>): AdminEvent {
   event.registrationCount = countOf(event.id);
   event.registrationStatus = registrationStatusOf(event);
   event.bannerVisible = shownBanners(today).some((shown) => shown.id === event.id);
-  return { ...event };
+  return { ...event, hasRetainedImprovements: reviews.improvements(event.id).length > 0 };
 }
 
 function toSummary(event: AdminEvent): PublicEventSummary {
@@ -151,7 +151,7 @@ function toSummary(event: AdminEvent): PublicEventSummary {
   };
 }
 
-const reviews = new Map<string, ReviewSubmission>();
+const reviews = new MockReviewSubmissions();
 const reviewEndLimits = new Map<number, string>();
 
 function recordReviewLimit(eventId: number, retentionExpiresAt: string) {
@@ -161,7 +161,7 @@ function recordReviewLimit(eventId: number, retentionExpiresAt: string) {
 }
 
 function countOf(eventId: number): number {
-  return generalCount(eventId) + [...activeReviews(reviews).values()].filter((review) => review.eventId === eventId).length;
+  return generalCount(eventId) + [...reviews.active().values()].filter((review) => review.eventId === eventId).length;
 }
 
 function generalCount(eventId: number): number {
@@ -300,6 +300,7 @@ function invalidWrite(write: AdminEventWrite, event?: AdminEvent): string | null
   if (event && (write.registrationType === "PROFILE_REVIEW") !== (event.registrationType === "PROFILE_REVIEW")) {
     if (event.status === "PUBLISHED") return "신청 방식을 변경하려면 먼저 이벤트를 숨겨 주세요.";
     if (countOf(event.id)) return "기존 신청자가 있어 신청 방식을 변경할 수 없습니다.";
+    if (reviews.improvements(event.id).length) return "품질 개선용 PDF를 모두 파기한 뒤 신청 방식을 변경할 수 있어요.";
   }
   if (!write.title?.trim() || !write.body?.trim()) return "제목과 본문은 필수입니다.";
   if ((write.body?.length ?? 0) > EVENT_BODY_MAX_LENGTH || (write.detailBody?.length ?? 0) > EVENT_BODY_MAX_LENGTH) {
@@ -696,6 +697,9 @@ export const eventHandlers = [
     const expected = new URL(request.url).searchParams.get("expectedUpdatedAt");
     if (isStale(event, expected)) return eventChanged();
     if (event.registrationType === "PROFILE_REVIEW" && (isPublic(event) || countOf(eventId) > 0)) return eventChanged();
+    if (reviews.improvements(eventId).length) {
+      return apiError(409, "EVENT_CHANGED", "품질 개선용 PDF를 모두 파기한 뒤 이벤트를 삭제할 수 있어요.");
+    }
     for (let registrationIndex = registrations.length - 1; registrationIndex >= 0; registrationIndex--) {
       if (registrationSources.get(registrations[registrationIndex].id)?.eventId !== eventId) continue;
       removeRegistration(registrationIndex);

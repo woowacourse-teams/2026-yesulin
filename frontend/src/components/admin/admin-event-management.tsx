@@ -34,6 +34,7 @@ function nextStatus(event: AdminEvent) {
 
 function reviewRestriction(event: AdminEvent) {
   if (event.registrationType === "PROFILE_REVIEW") {
+    if (event.hasRetainedImprovements) return "개선용 PDF를 보관하는 동안 이벤트를 삭제하거나 신청 방식을 변경할 수 없어요.";
     if (event.registrationCount > 0) return "신청 내역이 있는 점검 이벤트는 다른 신청 방식으로 변경할 수 없어요.";
     if (event.status === "PUBLISHED") return "다른 신청 방식으로 변경하려면 먼저 이벤트를 숨겨 주세요.";
     return;
@@ -99,11 +100,11 @@ function ManagedEvent({ eventId, tab }: Props) {
   }, [load]);
 
   const review = event?.registrationType === "PROFILE_REVIEW";
-  const reviewWithRegistrations = review && event.registrationCount > 0;
-  const showParticipants = !review || reviewWithRegistrations;
+  const reviewWithRecords = review && (event.registrationCount > 0 || event.hasRetainedImprovements === true);
+  const showParticipants = !review || reviewWithRecords;
   const settings = tab === "settings" || (review && (tab === "history" || !showParticipants));
   const canEdit = Boolean(event?.registrationType);
-  const canDelete = canEdit && !reviewWithRegistrations && !(review && event.status === "PUBLISHED");
+  const canDelete = canEdit && !reviewWithRecords && !(review && event.status === "PUBLISHED");
   const noticeMissing = review && event.status === "PUBLISHED" && event.registrationStatus === "DISABLED";
   const canClose = event?.registrationType === "GENERAL" || (review && event.status === "PUBLISHED");
   useEffect(() => {
@@ -190,7 +191,8 @@ function ManagedEvent({ eventId, tab }: Props) {
         <Link href={adminEventRoutes.settings(eventId)} {...tabProps(settings)}>이벤트 설정</Link>
         {!review && <Link href={adminEventRoutes.history(eventId)} {...tabProps(tab === "history")}>기록</Link>}
       </nav>
-      {reviewWithRegistrations && tab === "participants" && <AdminProfileReviews key={eventId + "-" + reloadToken}
+      {reviewWithRecords && tab === "participants" && <AdminProfileReviews key={eventId + "-" + reloadToken}
+        hasRetainedImprovements={event.hasRetainedImprovements}
         eventId={eventId} total={event.registrationCount} onUnauthorized={unauthorized} onRefresh={refresh} />}
       {!review && tab === "participants" && <AdminEventRegistrations key={eventId} eventId={eventId} onUnauthorized={unauthorized} onChanged={refresh} />}
       {!review && tab === "history" && <AdminEventBusinessCardStats key={eventId} eventId={eventId} onUnauthorized={unauthorized} />}

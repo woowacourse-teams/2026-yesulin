@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import EventNotFound from "@/app/events/not-found";
 import type { FrontendAuthSession } from "@/components/auth/auth-session";
 import { startReviewProfileImport } from "@/features/applicants/profile-import";
 import { ApplicantRequestError } from "@/features/applicants/request";
@@ -14,7 +15,8 @@ import { EventRoute } from "./event-detail";
 import { EventRegistrationRoute } from "./event-registration";
 
 const auth = vi.hoisted(() => ({ sessionReady: true, session: null as FrontendAuthSession | null, setSession: vi.fn(), replace: vi.fn(), push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => auth }));
+const pathname = vi.hoisted(() => vi.fn<() => string>());
+vi.mock("next/navigation", () => ({ useRouter: () => auth, usePathname: pathname }));
 vi.mock("@sentry/nextjs", () => ({ captureEvent: vi.fn() }));
 vi.mock("@/components/auth/auth-session", () => ({ useAuthSession: () => auth }));
 vi.mock("./event-screen", () => ({
@@ -138,7 +140,43 @@ it("로그인하지 않아도 종료된 점검 행사에서 철회 연락처와 
   expect(container.textContent).toContain("동의 철회");
   expect(container.textContent).toContain("접수 번호를 모르면");
   expect(container.textContent).toContain("신청할 때 사용한 이메일");
+  expect(container.textContent).toContain("행사 번호 7");
   expect(lookup).not.toHaveBeenCalled();
+});
+
+it.each(["/events/73", "/events/73/register"])("서버가 %s를 찾지 못해도 주소의 행사 번호와 철회 방법만 안내한다", async path => {
+  auth.session = null;
+  pathname.mockReturnValue(path);
+  await act(async () => root.render(<EventNotFound />));
+  expect(container.textContent).toContain("이벤트를 찾을 수 없어요");
+  expect(container.textContent).toContain("프로필 점검을 신청하셨다면");
+  expect(container.textContent).toContain("행사 번호 73");
+  expect(container.textContent).toContain("접수 번호를 모르면");
+  expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
+  expect(container.textContent).not.toContain(event.body);
+  expect(request).not.toHaveBeenCalled();
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+it("이벤트 주소가 잘못된 경우 주소 문자열을 행사 번호로 보여주지 않는다", async () => {
+  pathname.mockReturnValue("/events/73example");
+  await act(async () => root.render(<EventNotFound />));
+  expect(container.textContent).not.toContain("73example");
+  expect(container.textContent).not.toContain("행사 번호");
+});
+
+it.each([EventRoute, EventRegistrationRoute])("브라우저에서 404를 받아도 행사 번호와 철회 문의처를 유지한다", async Route => {
+  const logger = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    vi.mocked(request).mockRejectedValueOnce(new AuditionRequestError("", 404, "", "EVENT_NOT_FOUND"));
+    await act(async () => root.render(<Route eventId="73" initial={null} />));
+    expect(container.textContent).toContain("행사 번호 73");
+    expect(container.textContent).toContain("동의 철회");
+    expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
+    expect(lookup).not.toHaveBeenCalled();
+  } finally {
+    logger.mockRestore();
+  }
 });
 
 it("일반 명함 행사는 비로그인으로 신청서에 진입하고 외부 행사는 새 창을 유지한다", async () => {
@@ -349,7 +387,8 @@ it("상세보기를 열어도 동의하지 않으며 연장 보관은 별도 선
   await submit();
   expect(register.mock.calls[0][1].improvementAgreed).toBe(true);
   expect(container.textContent).toContain("신청서에 적은 이메일");
-  expect(container.textContent).toContain("행사명과 접수 번호를 보관해 주세요");
+  expect(container.textContent).toContain("행사 번호 7");
+  expect(container.textContent).toContain("행사 번호와 접수 번호를 보관해 주세요");
   expect(container.querySelector('a[href="mailto:minjun@yesulin.art"]')).not.toBeNull();
 });
 

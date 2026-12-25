@@ -50,7 +50,7 @@ function RegistrationLookup({ eventId, initial }: RouteProps) {
   return (
     <EventScreen backToList>
       {state.status === "loading" ? <ContentSkeleton label="신청서 불러오는 중" className="mt-3 rounded-card border border-border bg-card p-6"><div className="h-8 w-2/3 rounded bg-border-soft" /><div className="mt-6 h-64 rounded bg-border-soft" /></ContentSkeleton> : null}
-      {state.status === "missing" ? <MissingEvent /> : null}
+      {state.status === "missing" && <MissingEvent eventId={eventId} />}
       {state.status === "error" ? <ScreenError message="정보를 불러오지 못했습니다." onRetry={() => { setState({ status: "loading" }); setReloadToken((value) => value + 1); }} /> : null}
     </EventScreen>
   );

@@ -14,6 +14,7 @@ import art.yesulin.event.application.EventRegistrationPolicy;
 import art.yesulin.event.application.EventRegistrationPolicy.Transfer;
 import art.yesulin.event.application.review.AdminProfileReviewService.Applicant;
 import art.yesulin.event.application.review.AdminProfileReviewService.Document;
+import art.yesulin.event.application.review.AdminProfileReviewService.Improvement;
 import art.yesulin.event.application.review.AdminProfileReviewService.Summary;
 import art.yesulin.event.domain.Event;
 import art.yesulin.event.domain.EventContent;
@@ -39,12 +40,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest(properties = {
@@ -69,6 +72,8 @@ class AdminProfileReviewServiceTest {
     private ProfileReviewRegistrationRepository registrations;
     @Autowired
     private ProfileReviewUploadRepository uploads;
+    @Autowired
+    private ProfileReviewRetention retention;
     @Autowired
     private EventRepository events;
     @Autowired
@@ -111,7 +116,7 @@ class AdminProfileReviewServiceTest {
     }
 
     private void assertTransferOnHold(long event, EventRegistrationPolicy policy) {
-        AdminProfileReviewService changed = new AdminProfileReviewService(events, policy, registrations, audit,
+        AdminProfileReviewService changed = new AdminProfileReviewService(events, policy, registrations, uploads, audit,
                 Clock.systemUTC());
         Applicant applicant = changed.list(event).registrations().getFirst();
         assertEquals(new Transfer("US", "TEST ONLY"), applicant.agreedTransfer());
@@ -163,6 +168,82 @@ class AdminProfileReviewServiceTest {
         assertEquals(List.of(current), result.registrations().stream().map(Applicant::id).toList());
         assertEquals(List.of(current), service.prepareArchive(7, event).stream().map(Document::id).toList());
         rejected(REGISTRATION_NOT_FOUND, () -> service.preparePdf(7, event, expired));
+    }
+
+    @Test
+    void onlyDetachedConsentRemainsAfterBaseExpiryAndItCannotReopenExports() {
+        long event = draft();
+        long id = register(event, 51, FIRST);
+        assertTrue(service.list(event).improvements().isEmpty());
+        expireBase(id);
+        assertTrue(service.list(event).improvements().isEmpty());
+        assertTrue(service.list(event).registrations().isEmpty());
+        detach();
+
+        Summary summary = service.list(event);
+        assertEquals(List.of(new Improvement(id, ProfileReviewForm.NOTICE_VERSION, AT,
+                Instant.parse("2041-02-28T15:00:00Z"), true)), summary.improvements());
+        assertTrue(summary.registrations().isEmpty());
+        assertNull(summary.averageSizeBytes());
+        assertTrue(service.list(draft()).improvements().isEmpty());
+        rejected(REGISTRATION_NOT_FOUND, () -> service.preparePdf(7, event, id));
+        rejected(REGISTRATION_NOT_FOUND, () -> service.prepareArchive(7, event));
+    }
+
+    @Test
+    void expiryAndDeletionRetryCannotExtendOrReactivateImprovementConsent() {
+        long event = draft();
+        long id = register(event, 52, FIRST);
+        expireBase(id);
+        detach();
+        Instant end = Instant.parse("2041-02-28T15:00:00Z");
+        assertTrue(at(event, end.minusSeconds(1)).usable());
+        assertFalse(at(event, end).usable());
+
+        Instant withdrawn = end.minusSeconds(3600);
+        jdbc.update("update profile_review_uploads set cleanup_at = ? where improvement_registration_id = ?",
+                withdrawn, id);
+        assertFalse(at(event, withdrawn).usable());
+        ProfileReviewUpload upload = uploads.retainedImprovements(event).getFirst();
+        assertEquals(1, uploads.reserveCleanup(upload.getUploadKey(), withdrawn, end));
+        Improvement retrying = at(event, withdrawn.plusSeconds(1));
+        assertEquals(end, retrying.improvementExpiresAt());
+        assertFalse(retrying.usable());
+    }
+
+    @Test
+    void incompleteOrStoppedGrantFailsClosedWithoutChangingTheOtherReceipts() {
+        long event = draft();
+        long first = register(event, 53, FIRST);
+        long second = register(event, 54, SECOND);
+        expireBase(first);
+        expireBase(second);
+        detach();
+        jdbc.update("update profile_review_uploads set improvement_expires_at = null "
+                + "where improvement_registration_id = ?", first);
+        List<Improvement> results = service.list(event).improvements();
+        assertEquals(List.of(first, second), results.stream().map(Improvement::registrationId).toList());
+        assertNull(results.getFirst().improvementExpiresAt());
+        assertFalse(results.getFirst().usable());
+        assertTrue(results.getLast().usable());
+        jdbc.update("update profile_review_uploads set improvement_use_stopped = true "
+                + "where improvement_registration_id = ?", second);
+        assertFalse(service.list(event).improvements().getLast().usable());
+    }
+
+    private Improvement at(long event, Instant now) {
+        Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+        EventRegistrationPolicy policy = new EventRegistrationPolicy("US", "TEST ONLY");
+        return new AdminProfileReviewService(events, policy, registrations, uploads, audit, clock)
+                .list(event).improvements().getFirst();
+    }
+
+    private void expireBase(long id) {
+        jdbc.update("update profile_review_registrations set retention_expires_at = ? where id = ?", AT, id);
+    }
+
+    private void detach() {
+        retention.expire(AT, PageRequest.of(0, 200));
     }
 
     @Test

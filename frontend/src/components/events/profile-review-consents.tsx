@@ -4,6 +4,7 @@ import type { ProfileReviewTransfer } from "@/features/events/types";
 import { RequiredMark } from "./event-registration-field";
 
 export type ReviewNotice = {
+  readonly id: number;
   readonly endsOn: string;
   readonly profileReviewTransfer: ProfileReviewTransfer;
 };
@@ -13,11 +14,11 @@ export type Choices = typeof initialChoices;
 
 const contact = "minjun@yesulin.art";
 
-export function WithdrawalContact() {
+export function WithdrawalContact({ eventId }: { readonly eventId: string | number }) {
   return <p className="mt-3 wrap-anywhere text-sm leading-6 text-muted-strong">
-    신청 취소, 동의 철회, 자료 삭제를 원하시면 행사명과 접수 번호를{" "}
+    신청 취소, 동의 철회, 자료 삭제를 원하시면 <strong>행사 번호 {eventId}</strong>와 접수 번호를{" "}
     <a href={"mailto:" + contact} className="font-medium text-brand underline underline-offset-2">{contact}</a>로
-    보내 주세요. 접수 번호를 모르면 신청할 때 사용한 이메일로 행사명과 요청 내용을 보내 주세요.
+    보내 주세요. 접수 번호를 모르면 신청할 때 사용한 이메일로 행사 번호와 요청 내용을 보내 주세요.
     운영자가 본인 확인 후 처리합니다.
   </p>;
 }
@@ -86,6 +87,6 @@ export function ProfileReviewConsents({ notice, ...props }: Props) {
         <p>이 동의에는 외부 AI 모델 학습이나 캐스팅을 위한 활용이 포함되지 않습니다.</p>
       </Agreement>
     </div>
-    <WithdrawalContact />
+    <WithdrawalContact eventId={notice.id} />
   </section>;
 }

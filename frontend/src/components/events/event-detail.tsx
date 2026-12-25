@@ -40,7 +40,7 @@ export function EventRoute({ eventId, initial }: { readonly eventId: string; rea
   return (
     <EventScreen backToList contentClassName={`event-detail-layout ${state.status === "ready" && !state.event.coverImageUrl ? "event-detail-layout--text" : ""}`}>
       {state.status === "loading" ? <ContentSkeleton label="이벤트 불러오는 중" className="mt-3 rounded-card border border-border bg-card p-6"><div className="h-8 w-2/3 rounded bg-border-soft" /><div className="mt-6 h-48 rounded bg-border-soft" /></ContentSkeleton> : null}
-      {state.status === "missing" ? <MissingEvent /> : null}
+      {state.status === "missing" && <MissingEvent eventId={eventId} />}
       {state.status === "error" ? <ScreenError message="정보를 불러오지 못했어요." onRetry={() => { setState({ status: "loading" }); setReloadToken((value) => value + 1); }} /> : null}
       {state.status === "ready" ? <EventDetail event={state.event} /> : null}
     </EventScreen>
@@ -71,7 +71,7 @@ function EventDetail({ event }: { readonly event: PublicEvent }) {
       {hasAction ? (
         <footer className="event-detail-action border-t border-border-soft px-5 py-5 sm:px-8">
           <EventAction event={event} />
-          {review && <WithdrawalContact />}
+          {review && <WithdrawalContact eventId={event.id} />}
         </footer>
       ) : null}
       <EventDetailContent event={event} />
@@ -161,6 +161,13 @@ function EventDetailContent({ event }: { readonly event: PublicEvent }) {
   );
 }
 
-export function MissingEvent() {
-  return <ContentState headingLevel={1} className="mt-3" title="이벤트를 찾을 수 없어요" description="이벤트가 숨겨졌거나 주소가 바뀌었을 수 있어요." action={<SecondaryLink href={eventRoutes.list}>이벤트 목록 보기</SecondaryLink>} />;
+export function MissingEvent({ eventId }: { readonly eventId?: string }) {
+  return <>
+    <ContentState headingLevel={1} className="mt-3" title="이벤트를 찾을 수 없어요" description="이벤트가 숨겨졌거나 주소가 바뀌었을 수 있어요."
+      action={<SecondaryLink href={eventRoutes.list}>이벤트 목록 보기</SecondaryLink>} />
+    {eventId && <section className="mx-auto mt-6 max-w-xl rounded-card border border-border bg-card p-5">
+      <h2 className="font-semibold">프로필 점검을 신청하셨다면</h2>
+      <WithdrawalContact eventId={eventId} />
+    </section>}
+  </>;
 }

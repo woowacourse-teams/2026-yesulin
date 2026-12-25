@@ -38,6 +38,8 @@ public class ProfileReviewUpload {
     @Column(length = 32)
     private String improvementNoticeVersion;
     private Instant improvementAgreedAt;
+    private Instant improvementExpiresAt;
+    private boolean improvementUseStopped = true;
 
     public ProfileReviewUpload(long eventId, long memberId, String filename, String contentType, long size) {
         if (!PDF.equals(contentType) || !pdfName(filename) || size < 1 || size > PdfFileMetadata.MAX_BYTES) {
@@ -95,7 +97,17 @@ public class ProfileReviewUpload {
         improvementRegistrationId = registration.getId();
         improvementNoticeVersion = registration.getNoticeVersion();
         improvementAgreedAt = registration.getImprovementAgreedAt();
-        cleanupAt = registration.getImprovementExpiresAt();
+        improvementExpiresAt = registration.getImprovementExpiresAt();
+        improvementUseStopped = false;
+        cleanupAt = improvementExpiresAt;
+    }
+
+    public boolean canImproveAt(Instant now) {
+        return memberId == null && improvementRegistrationId != null && !improvementUseStopped
+                && ProfileReviewForm.NOTICE_VERSION.equals(improvementNoticeVersion)
+                && improvementAgreedAt != null && !improvementAgreedAt.isAfter(now)
+                && improvementExpiresAt != null && now.isBefore(improvementExpiresAt)
+                && improvementExpiresAt.equals(cleanupAt);
     }
 
     public static BusinessException unavailable() {

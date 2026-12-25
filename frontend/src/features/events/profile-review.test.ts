@@ -4,7 +4,7 @@ import { fetchAdminProfileReviews, downloadProfileReviewArchive, downloadProfile
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
-import { adminProfileReviewHandlers, type ReviewSubmission } from "@/mocks/admin-profile-review-handlers";
+import { adminProfileReviewHandlers, MockReviewSubmissions } from "@/mocks/admin-profile-review-handlers";
 import { mockProfileReviewTransfer, profileReviewHandlers } from "@/mocks/profile-review-handlers";
 import {
   getMyProfileReviewRegistration, MAX_PROFILE_REVIEW_BYTES, profileReviewPdfError, PROFILE_REVIEW_NOTICE_VERSION,
@@ -266,13 +266,24 @@ it("접수 뒤 행사 기간을 늘려도 원래 약속한 기한까지 본인·
   vi.setSystemTime(new Date("2030-12-09T15:00:00Z"));
   session.role = "ADMIN";
   const signal = new AbortController().signal;
-  await expect(fetchAdminProfileReviews(7, signal)).resolves.toEqual({ registrations: [], averageSizeBytes: null });
+  const improvement = {
+    registrationId: receipt.id, noticeVersion: PROFILE_REVIEW_NOTICE_VERSION, improvementAgreedAt: receipt.createdAt,
+    improvementExpiresAt: "2031-11-09T15:00:00.000Z", usable: true,
+  };
+  await expect(fetchAdminProfileReviews(7, signal)).resolves.toEqual({
+    registrations: [], averageSizeBytes: null, improvements: [improvement],
+  });
+  await expect(fetchAdminProfileReviews(8, signal)).resolves.toMatchObject({ improvements: [] });
   const path = "/api/v1/admin/events/7/profile-review-registrations";
   expect((await fetch(path + "/1/pdf")).status).toBe(404);
   expect((await fetch(path + "/archive")).status).toBe(404);
   session.role = "APPLICANT";
   await expect(getMyProfileReviewRegistration(review)).resolves.toEqual({ id: null, createdAt: null });
   await expect(startReviewProfileImport(7, 10, signal)).rejects.toMatchObject({ status: 404 });
+  await expect(fetchAdminProfileReviews(7, signal)).rejects.toMatchObject({ status: 403 });
+  session.role = "ADMIN";
+  vi.setSystemTime(new Date("2031-11-09T15:00:00Z"));
+  await expect(fetchAdminProfileReviews(7, signal)).resolves.toEqual({ registrations: [], averageSizeBytes: null, improvements: [] });
 });
 
 it("다른 신청자와 행사, 최종 마감을 구분한다", async () => {
@@ -433,14 +444,14 @@ it("관리자는 확정한 PDF만 조회하며 개별 파일과 ZIP에 신청자
   const contents = unzipSync(new Uint8Array(await archive.arrayBuffer()));
   expect(Object.keys(contents)).toEqual(["profile-1.pdf", "profile-2.pdf"]);
   expect(new TextDecoder().decode(contents["profile-2.pdf"])).toEqual(await longer.text());
-  await expect(fetchAdminProfileReviews(8, signal)).resolves.toEqual({ registrations: [], averageSizeBytes: null });
+  await expect(fetchAdminProfileReviews(8, signal)).resolves.toEqual({ registrations: [], averageSizeBytes: null, improvements: [] });
   await expect(fetchAdminProfileReviews(9, signal)).rejects.toMatchObject({ status: 404 });
   await expect(downloadProfileReviewPdf(8, summary.registrations[0], signal)).rejects.toMatchObject({ status: 404 });
   await expect(downloadProfileReviewArchive(8, signal)).rejects.toMatchObject({ status: 404 });
 });
 
 it("관리자 조회 시 신청 당시 고지 내용을 보존하고 현재 이전 조건과 일치하는지 다시 비교한다", async () => {
-  const receipts = new Map<string, ReviewSubmission>();
+  const receipts = new MockReviewSubmissions();
   server.use(...profileReviewHandlers(() => event, () => true, receipts));
   const uploadKey = await uploadProfileReviewPdf(review, pdf, consent);
   await registerForProfileReview(review, { ...form, uploadKey });

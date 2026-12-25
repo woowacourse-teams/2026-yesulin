@@ -14,6 +14,7 @@ import art.yesulin.event.domain.EventImages;
 import art.yesulin.event.domain.EventRegistrationType;
 import art.yesulin.event.domain.EventRepository;
 import art.yesulin.event.domain.EventStatus;
+import art.yesulin.event.domain.review.ProfileReviewUploadRepository;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
@@ -57,6 +58,7 @@ public class EventService {
     private final EventImageStorage imageStorage;
     private final EventRegistrationService registrations;
     private final EventRegistrationCounts registrationCounts;
+    private final ProfileReviewUploadRepository reviewUploads;
     private final EventRegistrationPolicy policy;
     private final Clock clock;
 
@@ -66,9 +68,10 @@ public class EventService {
         Set<Long> shown = shownBannerIds(today);
         List<Event> events = repository.findAllByOrderByIdDesc(PageRequest.of(0, ADMIN_LIST_LIMIT));
         Map<Long, Long> counts = registrationCounts.forEvents(events);
+        Set<Long> retained = retainedImprovementEventIds(events);
         return events.stream()
                 .map(event -> AdminEventResult.from(event, this::urlOf, today, shown.contains(event.getId()),
-                        counts.getOrDefault(event.getId(), 0L), policy))
+                        counts.getOrDefault(event.getId(), 0L), retained.contains(event.getId()), policy))
                 .toList();
     }
 
@@ -133,6 +136,9 @@ public class EventService {
         if (event.isPublished() || registrationCounts.forEvent(event) > 0) {
             throw new BusinessException(CHANGED, "공개 중이거나 신청자가 있는 프로필 점검 이벤트는 삭제할 수 없어요.");
         }
+        if (hasRetainedImprovements(event)) {
+            throw new BusinessException(CHANGED, "품질 개선용 PDF를 모두 파기한 뒤 이벤트를 삭제할 수 있어요.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -180,6 +186,23 @@ public class EventService {
         if (registrationCounts.forEvent(event) > 0) {
             throw new BusinessException(INVALID_INPUT, "기존 신청자가 있어 AI 프로필 점검과 다른 신청 방식 사이에서 변경할 수 없습니다.");
         }
+        if (hasRetainedImprovements(event)) {
+            throw new BusinessException(INVALID_INPUT, "품질 개선용 PDF를 모두 파기한 뒤 신청 방식을 변경할 수 있어요.");
+        }
+    }
+
+    private Set<Long> retainedImprovementEventIds(List<Event> events) {
+        List<Long> ids = events.stream()
+                .filter(event -> event.getRegistrationType() == EventRegistrationType.PROFILE_REVIEW)
+                .map(Event::getId).toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return reviewUploads.retainedImprovementEventIds(ids);
+    }
+
+    private boolean hasRetainedImprovements(Event event) {
+        return !retainedImprovementEventIds(List.of(event)).isEmpty();
     }
 
     private Set<Long> shownBannerIds(LocalDate today) {
@@ -190,7 +213,7 @@ public class EventService {
     private AdminEventResult adminResult(Event event) {
         LocalDate today = today();
         return AdminEventResult.from(event, this::urlOf, today, shownBannerIds(today).contains(event.getId()),
-                registrationCounts.forEvent(event), policy);
+                registrationCounts.forEvent(event), hasRetainedImprovements(event), policy);
     }
 
     private EventImages resolve(long adminId, EventImages current, EventImageUrls urls) {

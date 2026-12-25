@@ -147,7 +147,7 @@ const reviewWrite = {
 };
 const legacyWrite = { title: "이전 요청", body: "본문", registrationEnabled: true, registrationConfirmationEnabled: false };
 
-async function submitReview(eventId: number, memberId: number) {
+async function submitReview(eventId: number, memberId: number, improvementAgreed = false) {
   session.role = "APPLICANT";
   session.memberId = memberId;
   const event = await (await request("/public/events/" + eventId)).json();
@@ -164,7 +164,7 @@ async function submitReview(eventId: number, memberId: number) {
   expect(upload.status).toBe(201);
   const target = await upload.json();
   expect((await fetch(new URL(target.url, origin), { method: "PUT", headers: target.headers, body: pdf })).status).toBe(200);
-  const form = { ...notice, uploadKey: target.uploadKey, name: "배우", phone: "01012345678", email: "actor@example.test" };
+  const form = { ...notice, improvementAgreed, uploadKey: target.uploadKey, name: "배우", phone: "01012345678", email: "actor@example.test" };
   expect((await fetch(url, { method: "POST", headers, body: JSON.stringify(form) })).status).toBe(201);
   session.role = "ADMIN";
 }
@@ -188,6 +188,30 @@ it("점검 신청의 가장 이른 기본 보관일까지 연장할 수 있고 �
   await request(path + "/status", "PATCH", { status: "HIDDEN", expectedUpdatedAt: current.updatedAt });
   await rejected(await change("2027-01-31"), 400, "EVENT_INVALID_INPUT");
   expect((await (await request(path)).json()).endsOn).toBeNull();
+});
+
+it("개선용 PDF만 보관하는 동안 숨겨도 삭제와 유형 변경을 막고 최종 파기 후 해제한다", async () => {
+  await start();
+  const draft = await (await request("/admin/events/profile-review", "POST", reviewWrite)).json();
+  const path = "/admin/events/" + draft.id;
+  const published = await (await request(path + "/status", "PATCH", { status: "PUBLISHED", expectedUpdatedAt: draft.updatedAt })).json();
+  await submitReview(draft.id, 10, true);
+  await submitReview(draft.id, 11);
+  const visible = await (await request("/public/events/" + draft.id)).json();
+  expect(visible).not.toHaveProperty("hasRetainedImprovements");
+  vi.setSystemTime(new Date("2026-12-10T00:00:00+09:00"));
+  const hidden = await (await request(path + "/status", "PATCH", { status: "HIDDEN", expectedUpdatedAt: published.updatedAt })).json();
+  expect(hidden).toMatchObject({ registrationCount: 0, hasRetainedImprovements: true });
+  const summary = await (await request(path + "/profile-review-registrations")).json();
+  expect(summary.improvements).toHaveLength(1);
+  expect(summary.improvements[0]).toMatchObject({ registrationId: 1, usable: true });
+  expect(summary.registrations).toEqual([]);
+  const remove = () => request(path + "?expectedUpdatedAt=" + encodeURIComponent(hidden.updatedAt), "DELETE");
+  await rejected(await remove(), 409, "EVENT_CHANGED");
+  await rejected(await request(path, "PUT", { ...legacyWrite, registrationType: "GENERAL" }), 400, "EVENT_INVALID_INPUT");
+  vi.setSystemTime(new Date("2027-11-10T00:00:00+09:00"));
+  expect(await (await request(path)).json()).toMatchObject({ hasRetainedImprovements: false });
+  expect((await remove()).status).toBe(204);
 });
 
 it("종료일이 없는 점검 글은 공개해도 관리자와 공개 화면 모두 접수 불가다", async () => {

@@ -629,6 +629,7 @@ export type AdminEvent = {
   readonly updatedAt: string;
   readonly registrationCapacity: number | null;
   readonly registrationCount: number;
+  readonly hasRetainedImprovements?: boolean;
   readonly registrationClosed: boolean;
   readonly registrationStatus: EventRegistrationStatus;
 };
@@ -790,7 +791,16 @@ export type AdminProfileReview = {
   readonly improvementExpiresAt: string | null;
 };
 
+export type AdminProfileReviewImprovement = {
+  readonly registrationId: number;
+  readonly noticeVersion: string | null;
+  readonly improvementAgreedAt: string | null;
+  readonly improvementExpiresAt: string | null;
+  readonly usable: boolean;
+};
+
 export type AdminProfileReviewSummary = {
   readonly registrations: readonly AdminProfileReview[];
   readonly averageSizeBytes: number | null;
+  readonly improvements?: readonly AdminProfileReviewImprovement[];
 };

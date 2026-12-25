@@ -556,6 +556,45 @@ class ProfileReviewServiceTest {
     }
 
     @Test
+    void retainedImprovementProtectsHiddenEventWithoutCountingAsRegistration() {
+        long event = accepting(1);
+        String key = uploaded(event, 1);
+        Receipt receipt = service.register(event, 1, form(key, true));
+        ProfileReviewRegistration row = registrations.findById(receipt.id()).orElseThrow();
+        assertFalse(admin.findForAdmin(event).hasRetainedImprovements());
+        sweepAt(row.getRetentionExpiresAt());
+        assertTrue(admin.changeStatus(1, event, EventStatus.HIDDEN, admin.findForAdmin(event).updatedAt())
+                .hasRetainedImprovements());
+        assertProtectedImprovement(event);
+        assertProtectedThroughDeletionRetry(event, key, row.getImprovementExpiresAt());
+    }
+
+    private void assertProtectedImprovement(long event) {
+        assertEquals(0, admin.findForAdmin(event).registrationCount());
+        assertTrue(admin.findForAdmin(event).hasRetainedImprovements());
+        assertTrue(admin.findAllForAdmin().stream().filter(row -> row.id() == event)
+                .findFirst().orElseThrow().hasRetainedImprovements());
+        Instant hidden = admin.findForAdmin(event).updatedAt();
+        rejected(CHANGED, () -> admin.delete(1, event, hidden));
+        EventContent general = new EventContent("명함", null, "안내", null, END, null, null,
+                true, null, null, null, false, null, 3, null, EventRegistrationType.GENERAL);
+        rejected(INVALID_INPUT, () -> admin.update(1, event, general, null, null));
+    }
+
+    private void assertProtectedThroughDeletionRetry(long event, String key, Instant due) {
+        String object = uploads.findById(key).orElseThrow().objectKey();
+        doThrow(new IllegalStateException("삭제 실패")).doCallRealMethod().when(storage).delete(object);
+        sweepAt(due);
+        assertTrue(storage.contains(object));
+        assertProtectedImprovement(event);
+        sweepAt(uploads.findById(key).orElseThrow().getCleanupAt());
+        assertFalse(storage.contains(object));
+        assertFalse(admin.findForAdmin(event).hasRetainedImprovements());
+        admin.delete(1, event, admin.findForAdmin(event).updatedAt());
+        assertFalse(events.existsById(event));
+    }
+
+    @Test
     void deletingAnEmptyHiddenReviewPreservesTemporaryPdfExpiry() {
         long event = accepting(1);
         String key = uploaded(event, 1);

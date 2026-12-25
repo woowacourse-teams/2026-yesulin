@@ -13,6 +13,7 @@ import art.yesulin.event.domain.review.ProfileReviewRegistration;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository;
 import art.yesulin.event.domain.review.ProfileReviewRegistrationRepository.Entry;
 import art.yesulin.event.domain.review.ProfileReviewUpload;
+import art.yesulin.event.domain.review.ProfileReviewUploadRepository;
 import art.yesulin.global.audit.AdminAction;
 import art.yesulin.global.audit.AdminAuditLog;
 import art.yesulin.global.audit.AdminAuditLogRepository;
@@ -31,6 +32,7 @@ public class AdminProfileReviewService {
     private final EventRepository events;
     private final EventRegistrationPolicy policy;
     private final ProfileReviewRegistrationRepository registrations;
+    private final ProfileReviewUploadRepository uploads;
     private final AdminAuditLogRepository audit;
     private final Clock clock;
 
@@ -38,11 +40,17 @@ public class AdminProfileReviewService {
     public Summary list(long eventId) {
         List<Applicant> applicants = entries(eventId, null).stream()
                 .map(entry -> Applicant.from(entry, policy)).toList();
+        List<ProfileReviewUpload> retained = uploads.retainedImprovements(eventId);
+        Instant now = clock.instant();
+        return new Summary(applicants, averageSize(applicants),
+                retained.stream().map(upload -> Improvement.from(upload, now)).toList());
+    }
+
+    private Double averageSize(List<Applicant> applicants) {
         if (applicants.isEmpty()) {
-            return new Summary(applicants, null);
+            return null;
         }
-        double average = applicants.stream().mapToLong(Applicant::sizeBytes).average().orElseThrow();
-        return new Summary(applicants, average);
+        return applicants.stream().mapToLong(Applicant::sizeBytes).average().orElseThrow();
     }
 
     @Transactional
@@ -85,7 +93,17 @@ public class AdminProfileReviewService {
         }
     }
 
-    public record Summary(List<Applicant> registrations, Double averageSizeBytes) {
+    public record Summary(List<Applicant> registrations, Double averageSizeBytes, List<Improvement> improvements) {
+    }
+
+    public record Improvement(
+            long registrationId, String noticeVersion, Instant improvementAgreedAt, Instant improvementExpiresAt,
+            boolean usable
+    ) {
+        static Improvement from(ProfileReviewUpload upload, Instant now) {
+            return new Improvement(upload.getImprovementRegistrationId(), upload.getImprovementNoticeVersion(),
+                    upload.getImprovementAgreedAt(), upload.getImprovementExpiresAt(), upload.canImproveAt(now));
+        }
     }
 
     public record Applicant(

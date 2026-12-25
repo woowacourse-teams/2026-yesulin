@@ -63,6 +63,24 @@ class EventRegistrationTypeMigrationTest {
     }
 
     @Test
+    void legacyCleanupScheduleCannotBecomeEvidenceOfActiveConsent() {
+        migrate("20261225140900");
+        jdbc.update("""
+                insert into profile_review_uploads (upload_key, event_id, size_bytes, expires_at, cleanup_at,
+                    improvement_registration_id, improvement_notice_version, improvement_agreed_at)
+                values ('detached', 1, 10, current_timestamp, '2030-01-01', 17, 'profile-review-v2', current_timestamp)
+                """);
+
+        migrate("20261225143500");
+
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from profile_review_uploads where improvement_registration_id = 17
+                    and improvement_expires_at is null and improvement_use_stopped = true
+                    and cleanup_at = '2030-01-01'
+                """, Integer.class));
+    }
+
+    @Test
     void addingRetentionDoesNotInventConsentOrExpiryForAcceptedLegacyReviews() {
         migrate("20261225110600");
         insertPublished(1, "PROFILE_REVIEW", false);
