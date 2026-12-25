@@ -94,9 +94,12 @@ public class ProfileImportService {
     private PdfExtractionJob reserve(long ownerId, String filename, long size, boolean preserveResult) {
         members.findForUpdate(ownerId)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND, "회원을 찾을 수 없습니다."));
+        List<PdfExtractionJob> unconfirmed = jobs.findUnconfirmedActorImportsForUpdate(ownerId);
         Instant now = clock.instant();
-        List<PdfExtractionJob> recent = recent(ownerId, now);
-        requireAvailable(recent, now, preserveResult);
+        requireAvailable(recent(ownerId, now), now, preserveResult);
+        unconfirmed.stream()
+                .filter(job -> !job.isInProgress(now))
+                .forEach(job -> job.cancelUnconfirmedImport(now));
         PdfExtractionJob job = jobs.save(
                 PdfExtractionJob.forActorProfile(ownerId, filename, size, now, now.plus(UPLOAD_WINDOW))
         );
@@ -123,7 +126,7 @@ public class ProfileImportService {
         if (job.getUploadedAt() != null) {
             return Optional.of(view(job));
         }
-        job.cancelUnconfirmedCopy(clock.instant());
+        job.cancelUnconfirmedImport(clock.instant());
         return Optional.empty();
     }
 

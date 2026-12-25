@@ -52,6 +52,21 @@ class ProfileCopyCleanupDatabaseTest {
     }
 
     @Test
+    @Transactional
+    void onlyTheOwnersUnconfirmedActorUploadsAreLockedForReplacement() {
+        long otherId = members.save(Member.ofApplicant()).getId();
+        jobs.save(PdfExtractionJob.forActorProfile(otherId, "other.pdf", 100, NOW, NOW.plusSeconds(600)));
+        jobs.save(new PdfExtractionJob(ownerId, "review.pdf", 100, NOW, NOW.plusSeconds(600)));
+        cancelled(NOW);
+        PdfExtractionJob confirmed = newUpload();
+        confirmed.confirmUpload(NOW);
+        jobs.save(confirmed);
+        PdfExtractionJob pending = jobs.save(newUpload());
+
+        assertEquals(List.of(pending), jobs.findUnconfirmedActorImportsForUpdate(ownerId));
+    }
+
+    @Test
     void lostCallbackDoesNotLeaveAnImageAfterRestart() {
         PdfExtractionJob cancelled = cancelled(NOW);
         PdfExtractionJob next = jobs.save(newUpload());
@@ -124,7 +139,7 @@ class ProfileCopyCleanupDatabaseTest {
 
     private PdfExtractionJob cancelled(Instant at) {
         PdfExtractionJob job = newUpload();
-        job.cancelUnconfirmedCopy(at);
+        job.cancelUnconfirmedImport(at);
         return jobs.save(job);
     }
 

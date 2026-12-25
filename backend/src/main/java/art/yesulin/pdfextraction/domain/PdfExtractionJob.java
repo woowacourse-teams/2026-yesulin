@@ -292,7 +292,7 @@ public class PdfExtractionJob {
         return Objects.requireNonNullElse(finishedAt, createdAt);
     }
 
-    public void cancelUnconfirmedCopy(Instant now) {
+    public void cancelUnconfirmedImport(Instant now) {
         if (!isActorProfile() || uploadedAt != null || isDeleted()) {
             throw new IllegalStateException("확정 전 배우 가져오기만 취소할 수 있습니다.");
         }

@@ -211,7 +211,8 @@ CodeDeploy가 새 ASG를 복제하고 `ValidateService`의 readiness(DB 포함) 
    DEV에서 `s3:ObjectCreated:Copy`와 콜백, 취소 후 재확인을 검증하고, [재확인 유예 2시간](../storage.md#이벤트-프로필-점검-pdf)보다
    워커 최대 실행 시간이 짧은지 확인한다.
 2. **신규 요청 차단** · 정리 기능이 없는 버전이나 첫 삭제 직후 대기 표시를 지우는 버전으로 복귀할 때는 모든 진입 경로에서
-   `POST /api/v1/applicants/me/profile-imports/from-profile-review`만 막고 서버에 요청이 도달하지 않는지 확인한다.
+   `POST /api/v1/applicants/me/profile-imports/from-profile-review`와 `POST /api/v1/applicants/me/profile-imports/uploads`를
+   막고 서버에 요청이 도달하지 않는지 확인한다. 두 경로 모두 만료된 이전 작업을 취소하며 정리 일정을 추가할 수 있다.
    진행 중인 요청이 끝난 뒤 아래 쿼리로 전체 대기 건수를 기록한다. 자동 복귀 가능성이 있으면 배포 전에 차단과 복구 담당을 준비한다.
 3. **계획된 복귀** · 정리 기능이 있는 버전에서 PDF 기능과 예약 실행을 유지한다. 현재 시각 이후 재확인할 항목까지
    모두 0건이 된 뒤 전환한다. 0건이 되지 않으면 정리 로그에서 작업 ID를 확인하고 저장소 접근과 삭제 권한을 복구한다.

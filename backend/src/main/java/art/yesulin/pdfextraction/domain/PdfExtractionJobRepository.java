@@ -72,6 +72,16 @@ public interface PdfExtractionJobRepository extends JpaRepository<PdfExtractionJ
             """)
     Optional<PdfExtractionJob> findOwnedForUpdate(String id, long ownerId, PdfExtractionPurpose purpose);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select job from PdfExtractionJob job
+            where job.ownerId = :ownerId
+              and job.purpose = art.yesulin.pdfextraction.domain.PdfExtractionPurpose.ACTOR_PROFILE
+              and job.status = art.yesulin.pdfextraction.domain.PdfExtractionStatus.UPLOADING
+              and job.uploadedAt is null and job.deletedAt is null
+            """)
+    List<PdfExtractionJob> findUnconfirmedActorImportsForUpdate(long ownerId);
+
     /** 배우 가져오기의 진행 중 작업과 하루 1회 집계에 쓴다. 지운 작업도 하루 1회에는 그대로 센다. */
     @Query("""
             select job from PdfExtractionJob job

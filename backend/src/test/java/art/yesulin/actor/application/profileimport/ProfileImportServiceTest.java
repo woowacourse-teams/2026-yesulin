@@ -175,6 +175,52 @@ class ProfileImportServiceTest {
     }
 
     @Test
+    void onlyTheReplacementCountsWhenTheExpiredUploadReportsSuccessLate() {
+        String expired = expiredUpload();
+        String replacement = reviewImporter(storage).start(ACTOR, 17).jobId();
+
+        receive(expired, true);
+        assertFalse(service.findCurrent(ACTOR).usedToday());
+        receive(replacement, true);
+
+        assertEquals(List.of(replacement), List.copyOf(storedPayloads.keySet()));
+        assertFalse(jobs.get(expired).isDailyQuotaUsed());
+        assertTrue(jobs.get(replacement).isDailyQuotaUsed());
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_DAILY_LIMIT, prepareError());
+    }
+
+    @Test
+    void ordinaryRetrySchedulesCleanupEvenWithoutCallback() {
+        String expired = expiredUpload();
+        final String replacement = service.prepare(ACTOR, "retry.pdf", 1_000).jobId();
+
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_NOT_FOUND, errorOf(() -> service.complete(ACTOR, expired)));
+        assertTrue(jobs.get(expired).isCopyCleanupPending());
+        assertEquals(now.get(), jobs.get(expired).getNextCopyCleanupAt());
+        assertEquals(replacement, service.findCurrent(ACTOR).current().jobId());
+        assertFalse(service.findCurrent(ACTOR).usedToday());
+    }
+
+    @Test
+    void delayedConfirmationBeforeReplacementStillProtectsTheOriginalImport() {
+        String expired = expiredUpload();
+        ProfileReviewImportService importer = reviewImporter(storage);
+        service.complete(ACTOR, expired);
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_IN_PROGRESS, errorOf(() -> importer.start(ACTOR, 17)));
+
+        receive(expired, true);
+        assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_DAILY_LIMIT, errorOf(() -> importer.start(ACTOR, 17)));
+        assertEquals(expired, service.findCurrent(ACTOR).current().jobId());
+        assertFalse(jobs.get(expired).isCopyCleanupPending());
+    }
+
+    private String expiredUpload() {
+        String jobId = service.prepare(ACTOR, "late.pdf", 1_000).jobId();
+        now.set(NOW.plus(Duration.ofMinutes(11)).plusSeconds(1));
+        return jobId;
+    }
+
+    @Test
     void failedCopyAndCleanupAllowReviewRetryButRejectLateResults() {
         storage.failNextDeletes(1);
         assertEquals(ProfileImportErrorCode.PROFILE_IMPORT_COPY_FAILED,
@@ -485,6 +531,11 @@ class ProfileImportServiceTest {
                 owned(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
         when(repository.findOwnedForUpdate(anyString(), anyLong(), any())).thenAnswer(call ->
                 owned(call.getArgument(0), call.getArgument(1), call.getArgument(2)));
+        when(repository.findUnconfirmedActorImportsForUpdate(anyLong())).thenAnswer(call ->
+                jobs.values().stream()
+                        .filter(job -> job.getOwnerId() == (long) call.getArgument(0) && job.isActorProfile())
+                        .filter(job -> !job.isDeleted() && job.getUploadedAt() == null)
+                        .toList());
         when(repository.findTop800ByOwnerIdAndPurposeOrderByCreatedAtDesc(anyLong(), any())).thenAnswer(call ->
                 jobs.values().stream()
                         .filter(job -> job.getOwnerId() == (long) call.getArgument(0))

@@ -1345,6 +1345,9 @@ proposals: name, birthDate, age, height, education ({value, evidence} 또는 nul
 - 하루 1회(한국 날짜)다. 실패와 제안 값이 하나도 없는 결과는 세지 않고, 일부만 나온 결과는 1회로 센다. 닫거나 지운 작업도
   센다. 이미 썼으면 업로드 준비가 `409 PROFILE_IMPORT_DAILY_LIMIT`이다. 올리는 중이거나 읽는 중인 작업이 있으면 새 업로드와
   닫기가 `409 PROFILE_IMPORT_IN_PROGRESS`다. 업로드 준비는 회원 행을 잠가 순서대로 처리하므로 첫 업로드가 겹쳐도 작업은 하나만 만든다.
+  직접 업로드나 점검 PDF 가져오기를 새로 예약하면 유예가 끝난 미확정 작업을 함께 취소한다. 취소된 작업의 완료 요청은
+  `404 PROFILE_IMPORT_NOT_FOUND`이며 늦게 도착한 추출 결과는 저장하거나 사용 횟수에 포함하지 않는다.
+  새 예약보다 먼저 확정된 작업에는 기존 진행 중·하루 제한을 적용한다.
 - 사진 추가는 결과의 사진 후보 키만 받는다(아니면 `404 PROFILE_IMPORT_PHOTO_NOT_FOUND`, 결과 전이면
   `409 PROFILE_IMPORT_NOT_FINISHED`). 이미지를 새 비공개 배우 사진 파일로 복사해 사진 보관함 맨 뒤에 넣으며, 보관함 한도는
   기존 `409 PHOTO_LIBRARY_LIMIT_EXCEEDED`다. 넣은 사진은 추출 결과를 지워도 남는다.
