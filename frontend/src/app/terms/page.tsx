@@ -196,7 +196,7 @@ export default function TermsPage() {
         <ul className="list-disc space-y-2 pl-5 marker:text-brand">
           <li>운영 주체: 예술in 프로젝트팀</li>
           <li>대표자: 강민준</li>
-          <li>개인정보 보호 담당자: 이동건</li>
+          <li>개인정보 보호 담당자: 강민준</li>
           <li>이메일: <a href="mailto:contact@yesulin.art" className="text-brand hover:underline">contact@yesulin.art</a></li>
         </ul>
       </PolicySection>

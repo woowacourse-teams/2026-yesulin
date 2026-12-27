@@ -2,7 +2,6 @@
 
 import { PRODUCER_DASHBOARD_PATH, PRODUCER_LOGIN_PATH } from "@/features/auth/producer-navigation";
 import Image from "next/image";
-import { PiArrowUpRightBold, PiEnvelopeSimple } from "react-icons/pi";
 import Link from "next/link";
 import { FeedbackLauncher } from "@/components/feedback/feedback-launcher";
 import { usePathname } from "next/navigation";
@@ -130,11 +129,11 @@ function FooterHelp({ service, prefetchInfoLinks }: NotebookFooterProps) {
     </div>
     <div>
       <h2>고객 지원</h2>
-      <SupportLinks showArrow />
+      <SupportLinks />
     </div>
     <div className="notebook-collaboration">
       <h2>협업 문의</h2>
-      <a href={`mailto:${contactEmail}`}><PiEnvelopeSimple aria-hidden size={19} />{contactEmail}</a>
+      <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
     </div>
   </nav>;
   return <nav aria-label="도움말·문의" className="notebook-footer-links">
@@ -145,11 +144,10 @@ function FooterHelp({ service, prefetchInfoLinks }: NotebookFooterProps) {
   </nav>;
 }
 
-function SupportLinks({ showArrow = false }: { readonly showArrow?: boolean }) {
-  const arrow = showArrow && <PiArrowUpRightBold aria-hidden size={13} />;
+function SupportLinks() {
   return <>
-    <a href="https://pf.kakao.com/_pbTBX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 문의 (새 창에서 열림)">카카오톡 문의{arrow}</a>
-    <a href={AUDITION_ALERT_CHAT_URL} target="_blank" rel="noopener noreferrer" aria-label="공고 알림 (새 창에서 열림)">공고 알림{arrow}</a>
+    <a href="https://pf.kakao.com/_pbTBX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 문의 (새 창에서 열림)">카카오톡 문의</a>
+    <a href={AUDITION_ALERT_CHAT_URL} target="_blank" rel="noopener noreferrer" aria-label="공고 알림 (새 창에서 열림)">공고 알림</a>
   </>;
 }
 
