@@ -14,12 +14,12 @@
   margin-top: 24px;
   font-size: clamp(34px, 3.6vw, 48px);
   letter-spacing: -.055em;
-  font-weight: 800;
+  font-weight: 500;
   line-height: 1;
   color: var(--blue);
 }
 
-.cost b { font-size: clamp(64px, 6vw, 88px); font-weight: 850; }
+.cost b { font-size: clamp(64px, 6vw, 88px); font-weight: 700; }
 .cost + p { margin-top: 16px; }
 .price ul { display: grid; gap: 22px; padding-left: min(4vw, 70px); }
 .price li {
@@ -28,7 +28,7 @@
   align-items: center;
   font-size: clamp(17px, 1.6vw, 21px);
   letter-spacing: -.035em;
-  font-weight: 650;
+  font-weight: 500;
   line-height: 1.4;
 }
 
@@ -56,7 +56,7 @@
   list-style: none;
   cursor: pointer;
   font-size: clamp(17px, 1.6vw, 21px);
-  font-weight: 680;
+  font-weight: 500;
   line-height: 1.5;
   letter-spacing: -.034em;
 }
@@ -102,7 +102,6 @@
 .stage::after { right: 0; transform: translateX(76%) skewX(8deg); }
 .stage > h2 {
   font-size: clamp(27px, 3.4vw, 44px);
-  font-weight: 800;
   line-height: 1.32;
   letter-spacing: -.047em;
   color: white;

@@ -12,7 +12,7 @@ import { LogoutButton } from "@/components/auth/logout-button";
 import { actorPageRoutes } from "@/features/actor-pages/types";
 import { applicantRoutes } from "@/features/applicants/routes";
 import { TrackedLoginLink } from "@/components/analytics/tracked-login-link";
-import { PolicyLinks } from "@/components/policies/policy-links";
+import { type FooterNavigation, PolicyLinks } from "@/components/policies/policy-links";
 import { AUDITION_ALERT_CHAT_URL, auditionPostRoutes } from "@/features/audition-posts/types";
 import { eventRoutes } from "@/features/events/types";
 import { showRoutes } from "@/features/shows/types";
@@ -91,71 +91,65 @@ function MobileNavigation({ current, service }: { readonly current?: string; rea
 }
 
 type NotebookFooterProps = {
-  readonly service?: "applicant" | "producer";
-  readonly className?: string;
+  readonly service?: "applicant" | "producer" | "about";
   readonly prefetchInfoLinks?: boolean;
+  readonly includeConsent?: boolean;
+  readonly keepPageOpen?: boolean;
 };
 
-export function NotebookFooter({ className = "", service = "applicant", prefetchInfoLinks }: NotebookFooterProps) {
-  return <footer className={`notebook-footer ${className}`} data-service={service}>
+function footerNavigation({ keepPageOpen, prefetchInfoLinks }: NotebookFooterProps): FooterNavigation {
+  if (keepPageOpen) return {
+    target: "_blank", rel: "noopener noreferrer", prefetch: false,
+    title: "새 창에서 열림", "aria-description": "새 창에서 열림",
+  };
+  return { prefetch: prefetchInfoLinks };
+}
+
+export function NotebookFooter(props: NotebookFooterProps) {
+  const navigation = footerNavigation(props);
+  return <footer className="notebook-footer public-theme">
     <div className="notebook-container">
       <div className="notebook-footer-top">
-        <div className="notebook-footer-brand">
-          <Link className="notebook-footer-logo" href="/" aria-label="예술in 홈">
-            <Image src="/images/yesulin-wordmark.png" alt="예술in" width={707} height={320} />
-          </Link>
-          <p className="notebook-footer-slogan">예술의 문을 열다, 예술in</p>
-        </div>
-        <FooterHelp service={service} prefetchInfoLinks={prefetchInfoLinks} />
+        <FooterBrand {...navigation} />
+        <FooterHelp service={props.service} {...navigation} />
       </div>
       <div className="notebook-footer-bottom">
         <p>© 2026 예술in 프로젝트팀. All rights reserved.</p>
-        <FooterPolicies service={service} prefetchInfoLinks={prefetchInfoLinks} />
+        <PolicyLinks includeConsent={props.includeConsent} {...navigation} />
       </div>
     </div>
     <FeedbackLauncher />
   </footer>;
 }
 
+function FooterBrand(navigation: FooterNavigation) {
+  return <div className="notebook-footer-brand">
+    <Link className="notebook-footer-logo" href="/" aria-label="예술in 홈" {...navigation}>
+      <Image src="/images/yesulin-wordmark.png" alt="예술in" width={707} height={320} sizes="(max-width: 600px) 76px, 90px" />
+    </Link>
+    <p className="notebook-footer-slogan">예술의 문을 열다, 예술in</p>
+  </div>;
+}
+
 const contactEmail = "contact@yesulin.art";
 
-function FooterHelp({ service, prefetchInfoLinks }: NotebookFooterProps) {
-  const about = <Link href="/about" prefetch={prefetchInfoLinks}>서비스 소개</Link>;
-  if (service === "producer") return <nav aria-label="도움말·문의" className="notebook-footer-menu">
+function FooterHelp({ service, ...navigation }: Pick<NotebookFooterProps, "service"> & FooterNavigation) {
+  return <nav aria-label="도움말·문의" className="notebook-footer-menu">
     <div>
       <h2>서비스 안내</h2>
-      {about}
-      <a href="#faq">자주 묻는 질문</a>
+      {service === "about" && <a href="#landing-top" aria-label="서비스 소개 맨 위로">서비스 소개</a>}
+      {service !== "about" && <Link href="/about" {...navigation}>서비스 소개</Link>}
+      {service === "producer" && <a href="#faq">자주 묻는 질문</a>}
+      {service !== "producer" && <Link href="/#faq" {...navigation}>자주 묻는 질문</Link>}
     </div>
     <div>
       <h2>고객 지원</h2>
-      <SupportLinks />
+      <a href="https://pf.kakao.com/_pbTBX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 문의 (새 창에서 열림)">카카오톡 문의</a>
+      <a href={AUDITION_ALERT_CHAT_URL} target="_blank" rel="noopener noreferrer" aria-label="공고 알림 (새 창에서 열림)">공고 알림</a>
     </div>
     <div className="notebook-collaboration">
       <h2>협업 문의</h2>
       <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
     </div>
   </nav>;
-  return <nav aria-label="도움말·문의" className="notebook-footer-links">
-    {about}
-    <Link href="/#faq">자주 묻는 질문</Link>
-    <SupportLinks />
-    <span className="notebook-email-address">{contactEmail}</span>
-  </nav>;
-}
-
-function SupportLinks() {
-  return <>
-    <a href="https://pf.kakao.com/_pbTBX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 문의 (새 창에서 열림)">카카오톡 문의</a>
-    <a href={AUDITION_ALERT_CHAT_URL} target="_blank" rel="noopener noreferrer" aria-label="공고 알림 (새 창에서 열림)">공고 알림</a>
-  </>;
-}
-
-function FooterPolicies({ service, prefetchInfoLinks }: NotebookFooterProps) {
-  const links = <PolicyLinks includeConsent={false} includeContact={false} prefetch={prefetchInfoLinks} />;
-  if (service !== "producer") return links;
-  return <div className="notebook-footer-policies">
-    {links}
-    <Link href="/privacy/analytics" prefetch={prefetchInfoLinks}>방문 분석 안내</Link>
-  </div>;
 }
