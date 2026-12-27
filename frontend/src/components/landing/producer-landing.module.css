@@ -7,14 +7,17 @@
   --tint: #ecf3ff;
   --ease: cubic-bezier(.22,.75,.22,1);
   --bar: 89px;
+  --feedback-clearance: 150px;
+  --vote-width: calc(100vw - 2 * var(--feedback-clearance));
 }
 .page main { scroll-margin-top: var(--bar); line-height: 1.55; letter-spacing: -.027em; }
 .page :where(main) :where(h1, h2, h3, h4) { line-height: 1.27; }
 .page main :is(section, h2, button, a, [tabindex]) { scroll-margin-top: calc(var(--bar) + 12px); }
+.page :is(a, button, summary, [tabindex]) { scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom)); }
 .page main button { cursor: pointer; touch-action: manipulation; }
 
 @media (max-width:760px) {
-  .page { --bar: 73px; }
+  .page { --bar: 73px; --feedback-clearance: 68px; }
 }
 .wrap { width: min(1200px,100% - clamp(56px,9vw,142px)); margin-inline: auto; }
 .sectionTitle { font-size: clamp(34px,3.3vw,44px); font-weight: 850; line-height: 1.27; }
@@ -47,6 +50,19 @@
 }
 .page .hero h1 { font-size: clamp(40px,4.12vw,56px); font-weight: 900; letter-spacing: -.052em; line-height: 1.2; }
 .page .hero h1 span { display: block; }
+.marker { position: relative; isolation: isolate; display: inline-block; font-style: normal; }
+.marker::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto -.07em .055em;
+  height: .34em;
+  background: #abebff;
+  clip-path: polygon(1% 18%, 35% 8%, 94% 0, 100% 6%, 98% 92%, 63% 87%, 12% 100%, 0 95%);
+  transform-origin: left;
+}
+.hero .marker::before { animation: highlight .62s .46s var(--ease) backwards; }
+@keyframes highlight { from { transform: scaleX(0); } }
 .heroCopy { padding-bottom: 22px; position: relative; z-index: 1; }
 .heroDescription { font-size: clamp(17px,1.44vw,20px); font-weight: 500; color: var(--body); margin: 23px 0 32px; line-height: 1.66; }
 .heroDescription span { display: block; }
@@ -59,7 +75,7 @@
   text-underline-offset: 4px;
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
 }
 .auditionDemo { isolation: isolate; position: relative; min-height: 466px; user-select: none; }
 .auditionDemo:before {
@@ -181,7 +197,20 @@
   font-size: 16px;
   font-weight: 750;
 }
-.restart { width: 100%; }
+.restart { display: block; width: 100%; }
+.judgeButtons, .restart, .verdictNote:has(.undo) {
+  margin-inline: auto;
+  max-width: var(--vote-width);
+}
+
+@media (min-width:981px) and (max-width:1440px) {
+  .flowPanel { --vote-width: calc(100% - 2 * (var(--feedback-clearance) - 7vw)); }
+}
+
+@media (min-width:981px) and (max-width:1440px) and (max-height:640px) {
+  .heroInner { width: calc(100% - 180px); margin-right: 132px; gap: 22px; }
+  .page .hero h1 { font-size: 3.72vw; }
+}
 
 @media (max-width:1220px) {
   .roster { width: 65%; padding-inline: 16px; }
@@ -194,13 +223,13 @@
   .decisionCard { padding: 16px 15px 7px; }
   .cardContent { gap: 12px; }
   .cardContent small { font-size: 13px; margin-top: 6px; }
-  .heroDescription span { display: inline; }
   .hint { right: 0; }
 }
 
 @media (min-width:981px) and (max-width:1090px) {
   .heroInner { gap: 24px; grid-template-columns: 1fr 1.15fr; }
-  .actorLine { gap: 6px; }
+  .roster { min-width: 0; }
+  .actorLine { padding-inline: 4px; gap: 6px; }
   .actorLine img { width: 32px; height: 32px; }
   .actorLine .status { font-size: 12px; }
   .page .hero h1 { font-size: 3.85vw; }
@@ -213,9 +242,8 @@
   .heroCopy { text-align: center; padding-bottom: 0; }
   .page .hero h1 { font-size: clamp(36px,6.2vw,48px); }
   .heroDescription { margin: 18px auto 22px; }
-  .heroDescription span { display: block; }
   .heroActions { justify-content: center; }
-  .auditionDemo { width: min(100%,585px); min-height: 451px; }
+  .auditionDemo { width: min(var(--vote-width) + 32px,585px); min-height: 451px; }
   .rosterList { width: 56%; }
   .hint { right: 25px; }
 }
@@ -226,7 +254,6 @@
   .heroCopy { text-align: left; width: 100%; max-width: 430px; }
   .page .hero h1 { font-size: clamp(28px,8.5vw,38px); letter-spacing: -.05em; }
   .heroDescription { font-size: 16px; line-height: 1.6; margin: 16px 0 21px; max-width: 360px; }
-  .heroDescription span { display: inline; }
   .heroActions { display: grid; grid-template-columns: 1fr 1.02fr; gap: 8px; }
   .btn { padding: 0 10px; font-size: clamp(14px,4vw,16px); min-height: 50px; }
   .signIn { margin-top: 5px; font-size: 14px; }

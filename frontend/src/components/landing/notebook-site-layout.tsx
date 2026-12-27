@@ -2,6 +2,7 @@
 
 import { PRODUCER_DASHBOARD_PATH, PRODUCER_LOGIN_PATH } from "@/features/auth/producer-navigation";
 import Image from "next/image";
+import { PiArrowUpRightBold, PiEnvelopeSimple } from "react-icons/pi";
 import Link from "next/link";
 import { FeedbackLauncher } from "@/components/feedback/feedback-launcher";
 import { usePathname } from "next/navigation";
@@ -113,22 +114,43 @@ export function NotebookFooter({ className = "", service = "applicant", prefetch
         <FooterPolicies service={service} prefetchInfoLinks={prefetchInfoLinks} />
       </div>
     </div>
-    {service !== "producer" && <FeedbackLauncher />}
+    <FeedbackLauncher />
   </footer>;
 }
 
+const contactEmail = "contact@yesulin.art";
+
 function FooterHelp({ service, prefetchInfoLinks }: NotebookFooterProps) {
-  const producer = service === "producer";
-  return <nav aria-label="도움말·문의" className="notebook-footer-links">
-    <Link href="/about" prefetch={prefetchInfoLinks}>서비스 소개</Link>
-    {producer && <a href="#faq">자주 묻는 질문</a>}
-    {!producer && <Link href="/#faq">자주 묻는 질문</Link>}
-    <a href="https://pf.kakao.com/_pbTBX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 문의 (새 창에서 열림)">카카오톡 문의</a>
-    <a href={AUDITION_ALERT_CHAT_URL} target="_blank" rel="noopener noreferrer" aria-label="공고 알림 (새 창에서 열림)">공고 알림</a>
-    {producer && <a className="notebook-email-address" href="mailto:contact@yesulin.art">contact@yesulin.art</a>}
-    {producer && <FeedbackLauncher />}
-    {!producer && <span className="notebook-email-address">contact@yesulin.art</span>}
+  const about = <Link href="/about" prefetch={prefetchInfoLinks}>서비스 소개</Link>;
+  if (service === "producer") return <nav aria-label="도움말·문의" className="notebook-footer-menu">
+    <div>
+      <h2>서비스 안내</h2>
+      {about}
+      <a href="#faq">자주 묻는 질문</a>
+    </div>
+    <div>
+      <h2>고객 지원</h2>
+      <SupportLinks showArrow />
+    </div>
+    <div className="notebook-collaboration">
+      <h2>협업 문의</h2>
+      <a href={`mailto:${contactEmail}`}><PiEnvelopeSimple aria-hidden size={19} />{contactEmail}</a>
+    </div>
   </nav>;
+  return <nav aria-label="도움말·문의" className="notebook-footer-links">
+    {about}
+    <Link href="/#faq">자주 묻는 질문</Link>
+    <SupportLinks />
+    <span className="notebook-email-address">{contactEmail}</span>
+  </nav>;
+}
+
+function SupportLinks({ showArrow = false }: { readonly showArrow?: boolean }) {
+  const arrow = showArrow && <PiArrowUpRightBold aria-hidden size={13} />;
+  return <>
+    <a href="https://pf.kakao.com/_pbTBX/chat" target="_blank" rel="noopener noreferrer" aria-label="카카오톡 문의 (새 창에서 열림)">카카오톡 문의{arrow}</a>
+    <a href={AUDITION_ALERT_CHAT_URL} target="_blank" rel="noopener noreferrer" aria-label="공고 알림 (새 창에서 열림)">공고 알림{arrow}</a>
+  </>;
 }
 
 function FooterPolicies({ service, prefetchInfoLinks }: NotebookFooterProps) {

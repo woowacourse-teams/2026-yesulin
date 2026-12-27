@@ -33,10 +33,10 @@ function Hero() {
   return <section className={styles.hero} aria-labelledby="producer-hero">
     <div className={`${styles.wrap} ${styles.heroInner}`}>
       <div className={styles.heroCopy}>
-        <h1 id="producer-hero">오디션 공고부터 <span>배우 심사까지, 한곳에서</span></h1>
+        <h1 id="producer-hero">오디션 공고부터 <span>배우 심사까지, <em className={styles.marker}>한곳에서</em></span></h1>
         <p className={styles.heroDescription}>
-          <span>예술in에 오디션 공고를 올려 배우들에게 알리세요.</span>{" "}
-          <span>메일로 받은 PDF도 직접 올려 한 명씩 심사할 수 있어요.</span>
+          <span>공고를 올려 배우들에게 오디션을 알리세요.</span>{" "}
+          <span>메일로 받은 PDF도 직접 올려 심사할 수 있어요.</span>
         </p>
         <StartButtons />
         <LoginPrompt />

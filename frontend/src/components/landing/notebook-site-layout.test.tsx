@@ -76,8 +76,9 @@ describe("공개 푸터", () => {
     expect(html).toContain('id="producer-faq"');
     expect(html).not.toContain('href="/#faq"');
     expect(html).toContain('href="mailto:contact@yesulin.art"');
-    expect(html).toMatch(/<nav aria-label="도움말·문의"[^>]*>.*의견 보내기.*<\/nav>/);
-    expect(html.match(/의견 보내기/g)).toHaveLength(1);
+    expect(html).toContain("<h2>서비스 안내</h2>");
+    expect(html).toContain("<h2>고객 지원</h2>");
+    expect(html).toMatch(/<h2>협업 문의<\/h2><a href="mailto:contact@yesulin.art">/);
     expect(html).toContain('href="/privacy/analytics"');
   });
 
@@ -86,6 +87,9 @@ describe("공개 푸터", () => {
     expect(html).toContain('href="/terms"');
     expect(html).toContain('href="/privacy"');
     expect(html).toContain("분석 설정");
-    expect(html).toContain("의견 보내기");
+    expect(html).toContain("카카오톡 문의");
+    expect(html).toContain("공고 알림");
+    expect(html.match(/의견 보내기/g)).toHaveLength(1);
+    expect(html.lastIndexOf("</nav>")).toBeLessThan(html.indexOf('class="feedback-launcher"'));
   });
 });

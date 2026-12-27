@@ -21,7 +21,7 @@ export function ProducerEnding({ children }: { readonly children: ReactNode }) {
 function BetaPrice() {
   return <section id="price" className={`${landing.wrap} ${styles.price}`} aria-labelledby="producer-price">
     <div>
-      <h2 id="producer-price" className={landing.sectionTitle}>베타 기간에는 무료예요</h2>
+      <h2 id="producer-price" className={landing.sectionTitle}>베타 기간에는 <em className={landing.marker}>무료예요</em></h2>
       <p className={styles.cost}><b>0</b>원</p>
       <p className={landing.sectionNote}>요금제가 생기면 미리 알려 드려요.</p>
     </div>
