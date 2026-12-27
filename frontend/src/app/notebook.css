@@ -626,7 +626,6 @@
   font-size:14px;
 }
 .notebook-footer-policies { display:flex; align-items:center; flex-wrap:wrap; column-gap:18px; }
-.notebook-footer-policies a[href="/privacy"] { color:var(--ink); font-weight:600; }
 .notebook-footer .notebook-container :is(a,button):hover {
   color:var(--brand);
   text-decoration:underline;
