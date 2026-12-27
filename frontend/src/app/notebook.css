@@ -575,6 +575,11 @@
 /* 고정 예매 바가 있는 화면의 Tailwind 하단 여백이 기본 여백보다 우선한다. */
 @layer components {
   .notebook-footer { padding:32px 0 16px; }
+  .notebook-footer[data-service="producer"] { padding:48px 0 36px; }
+  @media(max-width:760px) {
+    .notebook-footer { padding-block:12px 8px; }
+    .notebook-footer[data-service="producer"] { padding-top:35px; }
+  }
 }
 
 /* 내용이 짧은 화면에서도 푸터를 화면 아래에 붙인다. */
@@ -586,6 +591,12 @@
   justify-content:space-between;
   gap:24px 48px;
 }
+
+.notebook-footer-brand { display:flex; align-items:center; gap:16px; min-width:0; }
+.notebook-footer-logo { display:inline-flex; align-items:center; min-height:44px; }
+.notebook-footer-logo img { width:84px; height:auto; }
+.notebook-footer-brand .notebook-footer-slogan { margin:0; font-size:14px; font-weight:400; line-height:1.6; color:var(--ink-60); }
+.notebook-email-address { max-width:100%; overflow-wrap:anywhere; user-select:all; font-size:14px; font-weight:400; color:var(--ink-60); }
 
 .notebook-footer-links { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; min-width:0; gap:0 20px; font-size:14px; }
 
@@ -612,8 +623,79 @@
   font-size:12px;
 }
 
-.notebook-footer-bottom nav {
-  font-size:12px;
+.notebook-footer[data-service="producer"] { background:#f7f9fb; border-top:0; color:var(--muted); }
+.notebook-footer[data-service="producer"] .notebook-container { width:min(1200px,100% - clamp(56px,9vw,142px)); }
+.notebook-footer[data-service="producer"] .notebook-footer-top { flex-wrap:wrap; gap:18px 32px; }
+.notebook-footer[data-service="producer"] .notebook-footer-brand { flex-direction:column; align-items:flex-start; gap:0; }
+.notebook-footer[data-service="producer"] .notebook-footer-logo img { width:88px; }
+.notebook-footer[data-service="producer"] .notebook-footer-links { justify-content:flex-start; column-gap:clamp(16px,2vw,32px); font-size:15px; font-weight:560; }
+.notebook-footer[data-service="producer"] .notebook-email-address { color:inherit; font:inherit; }
+.notebook-footer[data-service="producer"] .notebook-footer-bottom {
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin-top:33px;
+  padding-top:22px;
+  font-size:14px;
+}
+
+.notebook-footer[data-service="producer"] .feedback-launcher {
+  position:static;
+  z-index:auto;
+  width:auto;
+  height:auto;
+  padding:0;
+  border:0;
+  background:none;
+  box-shadow:none;
+  color:inherit;
+  font:inherit;
+}
+.notebook-footer[data-service="producer"] .feedback-launcher span {
+  position:static;
+  width:auto;
+  height:auto;
+  clip:auto;
+  overflow:visible;
+}
+.notebook-footer-policies { display:flex; align-items:center; flex-wrap:wrap; column-gap:16px; }
+.notebook-footer-policies nav { row-gap:0; }
+.notebook-footer-policies > a { display:inline-flex; align-items:center; min-height:44px; font-weight:500; }
+.notebook-footer-policies a[href="/privacy"] { color:var(--ink); font-weight:730; }
+.notebook-footer[data-service="producer"] .notebook-container :is(a,button):hover { color:var(--blue); }
+
+@media(max-width:980px) {
+  .notebook-footer[data-service="producer"] .notebook-container { width:min(100% - 56px,760px); }
+}
+
+@media(max-width:840px) {
+  .notebook-footer[data-service="producer"] .notebook-footer-bottom { flex-direction:column-reverse; align-items:flex-start; margin-top:20px; }
+}
+
+@media(max-width:760px) {
+  .notebook-footer-top { flex-direction:column; align-items:flex-start; gap:8px; }
+  .notebook-footer-links { justify-content:flex-start; column-gap:16px; font-size:13px; }
+  .notebook-footer:not([data-service="producer"]) .notebook-footer-brand,
+  .notebook-footer:not([data-service="producer"]) .notebook-email-address { display:none; }
+  .notebook-footer:not([data-service="producer"]) .notebook-footer-bottom {
+    flex-wrap:wrap;
+    gap:0 16px;
+    margin-top:0;
+    padding-top:0;
+    border-top:0;
+    font-size:13px;
+  }
+  .notebook-footer-bottom > nav { order:-1; }
+  .notebook-footer[data-service="producer"] .notebook-footer-links { font-size:14px; }
+  .notebook-footer[data-service="producer"] .notebook-footer-bottom { font-size:13px; }
+}
+
+@media(max-width:600px) {
+  .notebook-footer[data-service="producer"] .notebook-container { width:calc(100% - 40px); }
+}
+
+@media(max-width:365px) {
+  .notebook-footer[data-service="producer"] .notebook-footer-links { font-size:13px; column-gap:10px; }
+  .notebook-footer-policies, .notebook-footer-policies nav { column-gap:7px; }
 }
 
 .notebook-about-hero {
@@ -832,8 +914,6 @@
     padding:15px 18px 20px 50px;
     font-size:13px;
   }
-  .notebook-footer-top { flex-direction:column; align-items:flex-start; gap:8px; }
-  .notebook-footer-links { justify-content:flex-start; column-gap:16px; }
   .notebook-about-hero {
     grid-template-columns:minmax(0,1fr);
     padding:28px 24px;
@@ -917,11 +997,6 @@
 .notebook-main-nav :is(a,button)::after { content:""; position:absolute; bottom:3px; left:14px; right:14px; height:2px; background:transparent; }
 .notebook-main-nav :is(a,button):hover,.notebook-main-nav a[aria-current=page] { background:transparent; color:var(--brand); }
 .notebook-main-nav :is(a,button):hover::after,.notebook-main-nav a[aria-current=page]::after { background:var(--brand); }
-.notebook-footer-brand { display:flex; align-items:center; gap:16px; min-width:0; }
-.notebook-footer-logo { display:inline-flex; align-items:center; min-height:44px; }
-.notebook-footer-logo img { width:84px; height:auto; }
-.notebook-footer-brand .notebook-footer-slogan { margin:0; font-size:14px; font-weight:400; line-height:1.6; color:var(--ink-60); }
-.notebook-email-address { max-width:100%; overflow-wrap:anywhere; user-select:all; font-size:14px; font-weight:400; color:var(--ink-60); }
 .notebook-show-group+.notebook-show-group { margin-top:40px; padding-top:32px; border-top:1px solid var(--line); }
 .notebook-show-group-heading { display:flex; align-items:baseline; gap:8px; margin-bottom:18px; font-size:22px; }
 .notebook-show-group-heading span { font-size:14px; color:var(--ink-40); font-weight:500; }
@@ -1100,20 +1175,6 @@
 @media(prefers-reduced-motion:reduce) {
   .notebook-poster .notebook-poster-image { transition:none; }
   .notebook-poster-card:hover .notebook-poster-image { transform:none; }
-}
-
-/* 모바일 푸터는 상단과 겹치는 로고·이메일을 숨기고 도움말 링크와 정책 링크 두 줄만 둔다. */
-@layer components {
-  @media(max-width:760px) {
-    .notebook-footer { padding-block:12px 8px; }
-  }
-}
-@media(max-width:760px) {
-  .notebook-footer .notebook-footer-brand,
-  .notebook-footer .notebook-email-address { display:none; }
-  .notebook-footer-links { font-size:13px; }
-  .notebook-footer-bottom { flex-wrap:wrap; gap:0 16px; margin-top:0; padding-top:0; border-top:0; font-size:13px; }
-  .notebook-footer-bottom nav { order:-1; font-size:13px; }
 }
 
 /* 이벤트 목록은 항목이 적어 공고보다 큰 포스터 카드를 쓴다. */

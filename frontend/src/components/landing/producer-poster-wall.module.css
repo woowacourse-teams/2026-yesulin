@@ -1,0 +1,140 @@
+.wall {
+  --step: max(9.6vw, clamp(181px, 16vw, 250px));
+  --gap: clamp(13px, 1.45vw, 23px);
+  padding-block: clamp(70px, 8vw, 112px) clamp(48px, 5.7vw, 86px);
+  background: #f7f9fc;
+  color: var(--ink);
+}
+
+.intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(1200px, 100% - clamp(56px, 9vw, 142px));
+  margin: 0 auto clamp(14px, 2vw, 29px);
+}
+
+.wall .intro h2 { font-size: clamp(34px, 3.3vw, 44px); font-weight: 850; line-height: 1.27; letter-spacing: -.043em; }
+.intro p { margin-top: 14px; font-size: clamp(16px, 1.5vw, 18px); line-height: 1.65; color: var(--muted); }
+
+.controls { display: flex; align-items: center; gap: 8px; flex: none; }
+.icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: white;
+  color: var(--ink);
+  transition: background-color .18s, color .18s;
+}
+
+.strip {
+  display: flex;
+  padding-block: 18px 42px;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+}
+.strip li { flex: 0 0 var(--step); min-width: 0; padding-right: var(--gap); }
+.wall .strip button {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.45;
+  overflow: hidden;
+  border-radius: clamp(10px, 1vw, 15px);
+  background: #edf0f5;
+  box-shadow: 0 10px 25px -12px rgb(8 24 50 / 32%);
+  cursor: zoom-in;
+  transition: box-shadow .22s, transform .22s;
+}
+.strip button:focus-visible { outline-offset: 4px; }
+.strip img { object-fit: cover; object-position: top; pointer-events: none; }
+.strip[data-dragging] button { cursor: grabbing; transition: none; }
+
+.dialog {
+  width: min(530px, 100% - 28px);
+  max-height: 95vh;
+  max-height: 95dvh;
+  overflow-y: auto;
+  border-radius: 20px;
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 20px 80px #091c3a38;
+}
+.heading, .navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+}
+.heading h3 { font-size: 19px; font-weight: 750; word-break: keep-all; overflow-wrap: anywhere; }
+.heading .icon { border: 0; background: #f5f8fc; }
+.large {
+  position: relative;
+  height: calc(95vh - 175px);
+  height: calc(95dvh - 175px);
+  min-height: 120px;
+  max-height: 730px;
+  background: #f2f4f7;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.large img { object-fit: contain; pointer-events: none; }
+.counter { font-size: 14px; padding-inline: 6px; font-variant-numeric: tabular-nums; color: #596879; white-space: nowrap; }
+.navigation a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  background: #2b60e4;
+  color: white;
+  padding: 0 17px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .icon:hover { background: #eaf1ff; color: var(--blue, #2b60e4); }
+  .navigation a:hover { background: #204ec1; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .strip:not([data-dragging]) button:hover { transform: translateY(-8px); box-shadow: 0 15px 30px -11px rgb(8 24 50 / 42%); }
+}
+.icon:active { background: #e5efff; }
+
+@media (max-width: 980px) {
+  .intro { width: min(100% - 56px, 760px); }
+}
+@media (max-width: 700px) {
+  .intro { flex-direction: column; align-items: flex-start; gap: 18px; }
+  .icon { width: 44px; height: 44px; }
+  .strip { mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent); }
+  .navigation { padding: 10px; gap: 4px; flex-wrap: wrap; }
+  .heading { padding: 10px 12px 10px 17px; }
+  .controls { gap: 6px; }
+  .counter { padding: 0 2px; }
+  .navigation a { padding: 0 12px; min-height: 44px; font-size: 14px; }
+}
+@media (max-width: 600px) {
+  .intro { width: calc(100% - 40px); }
+  .wall .intro h2 { font-size: clamp(27px, 7.4vw, 34px); }
+  .intro p { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wall .strip button, .controls .icon, .heading .icon { transition: none; }
+}

@@ -1,11 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrontendAuthSession } from "@/components/auth/auth-session";
-import { NotebookHeader } from "./notebook-site-layout";
+import { NotebookFooter, NotebookHeader } from "./notebook-site-layout";
+import { ProducerEnding } from "./producer-ending";
 
 const auth = vi.hoisted(() => ({ session: null as FrontendAuthSession | null }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/auditions", useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/components/auth/auth-session", () => ({ useAuthSession: () => auth }));
+vi.mock("@/components/analytics/analytics-settings-button", () => ({
+  AnalyticsSettingsButton: () => <button type="button">분석 설정</button>,
+}));
 beforeEach(() => { auth.session = null; });
 
 describe("공개 헤더의 계정 이동", () => {
@@ -50,5 +54,38 @@ describe("공개 헤더의 계정 이동", () => {
     const html = renderToStaticMarkup(<NotebookHeader service="producer" />);
     expect(html).toContain('href="/producers"');
     expect(html).toMatch(/<a[^>]*href="\/"[^>]*>예술in 홈<\/a>/);
+  });
+});
+
+describe("공개 푸터", () => {
+  it("기본 푸터는 홈페이지 FAQ와 복사용 이메일 주소를 유지한다", () => {
+    const html = renderToStaticMarkup(<NotebookFooter />);
+    expect(html).toContain('href="/#faq"');
+    expect(html).toContain("contact@yesulin.art");
+    expect(html).not.toContain("mailto:");
+    expect(html).not.toContain('href="/privacy/analytics"');
+  });
+
+  it("기획사·제작사 페이지는 현재 페이지의 FAQ와 이메일 작성으로 연결한다", () => {
+    const html = renderToStaticMarkup(<>
+      <ProducerEnding>{null}</ProducerEnding>
+      <NotebookFooter service="producer" />
+    </>);
+    expect(html).toContain('href="#faq"');
+    expect(html).toContain('id="faq"');
+    expect(html).toContain('id="producer-faq"');
+    expect(html).not.toContain('href="/#faq"');
+    expect(html).toContain('href="mailto:contact@yesulin.art"');
+    expect(html).toMatch(/<nav aria-label="도움말·문의"[^>]*>.*의견 보내기.*<\/nav>/);
+    expect(html.match(/의견 보내기/g)).toHaveLength(1);
+    expect(html).toContain('href="/privacy/analytics"');
+  });
+
+  it.each(["applicant", "producer"] as const)("%s에서 정책·분석 설정과 의견 보내기를 유지한다", service => {
+    const html = renderToStaticMarkup(<NotebookFooter service={service} />);
+    expect(html).toContain('href="/terms"');
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain("분석 설정");
+    expect(html).toContain("의견 보내기");
   });
 });
