@@ -1,6 +1,6 @@
 # 공개 푸터 링크와 개인정보 보호 담당자 표기
 
-작업 ID `2026-12-27-frontend-footer-contact` · 2026-12-27 KST · 프론트 v1 · 최초 PR PENDING
+작업 ID `2026-12-27-frontend-footer-contact` · 2026-12-27 KST · 프론트 v1 · 최초 PR [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)
 
 ## 평가표
 
@@ -24,4 +24,4 @@
 
 문제 및 상태 사건 없음. 독립 평가 1회. 필수 PASS 3 / FAIL 0 / UNVERIFIED 0 / N/A 0. 필수 검증률 3/3. 선택 N/A 1 / UNVERIFIED 1(모바일 실기기).
 발견 0 / 해결 0 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 0.
-PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR PENDING.
+PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR #702.

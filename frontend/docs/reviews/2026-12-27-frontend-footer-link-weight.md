@@ -1,6 +1,6 @@
 # 공통 푸터 정책 링크 스타일 통일
 
-작업 ID `2026-12-27-frontend-footer-link-weight` · 2026-12-27 KST · 프론트 v1 · 최초 PR PENDING
+작업 ID `2026-12-27-frontend-footer-link-weight` · 2026-12-27 KST · 프론트 v1 · 최초 PR [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)
 
 | ID | 실패 조건 | 기대 결과 | 검증 방법 | 필수 | 판정 |
 | --- | --- | --- | --- | --- | --- |
@@ -15,4 +15,4 @@
 
 필수 PASS 2 / FAIL 0 / UNVERIFIED 0 / N/A 0. 필수 검증률 2/2. 선택 UNVERIFIED 1(모바일 실기기).
 발견 0 / 해결 0 / 미해결 0 / P0 0 / P1 0 / P2 0 / P3 0. 문제·상태 사건 없음.
-PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR PENDING.
+PRECHECK 0 / INDEPENDENT_REVIEW 0 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR #702.

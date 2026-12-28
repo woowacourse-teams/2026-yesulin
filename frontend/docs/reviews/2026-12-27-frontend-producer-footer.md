@@ -1,6 +1,6 @@
 # 기획사·제작사 소개 문구 강조와 푸터 정리
 
-작업 ID `2026-12-27-frontend-producer-footer` · 2026-12-27 KST · 프론트 v1 · 최초 PR PENDING
+작업 ID `2026-12-27-frontend-producer-footer` · 2026-12-27 KST · 프론트 v1 · 최초 PR [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)
 
 ## 평가표
 
@@ -29,8 +29,8 @@
 
 | 문제 ID | 심각도 | 유형 | 유입 | 발견 경로 | 증상 | 조치와 표적 검증 | 상태 | 최초 PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-27-frontend-producer-footer-F01 | P2 | FLOW | INTRODUCED | INDEPENDENT_REVIEW | 공통 고정 버튼 복원 후 1024×540에서 합격 버튼 중앙을 가리고 좁은 화면에서 되돌리기 일부와 겹침 | 화면 폭과 높이에 맞춰 카드와 조작 영역을 조절. 1024×540에서 중앙 클릭으로 다음 지원자 표시, 320×610에서 되돌리기 오른쪽 끝까지 클릭 가능, 이전 판정 복구 확인. 이전 작업의 F02와 관련 | FIXED | PENDING |
-| 2026-12-27-frontend-producer-footer-F02 | P3 | UNUSED | INTRODUCED | INDEPENDENT_REVIEW | 고정 버튼 복원 후 기존 링크 묶음의 버튼 선택자가 불필요하고 작은 화면에서 정책 nav 간격이 무효 | 미사용 분기와 display:contents 제거. 작은 폭에서도 정책 영역이 한 줄 44px이며 nav 자체 간격을 사용 | FIXED | PENDING |
+| 2026-12-27-frontend-producer-footer-F01 | P2 | FLOW | INTRODUCED | INDEPENDENT_REVIEW | 공통 고정 버튼 복원 후 1024×540에서 합격 버튼 중앙을 가리고 좁은 화면에서 되돌리기 일부와 겹침 | 화면 폭과 높이에 맞춰 카드와 조작 영역을 조절. 1024×540에서 중앙 클릭으로 다음 지원자 표시, 320×610에서 되돌리기 오른쪽 끝까지 클릭 가능, 이전 판정 복구 확인. 이전 작업의 F02와 관련 | FIXED | #702 |
+| 2026-12-27-frontend-producer-footer-F02 | P3 | UNUSED | INTRODUCED | INDEPENDENT_REVIEW | 고정 버튼 복원 후 기존 링크 묶음의 버튼 선택자가 불필요하고 작은 화면에서 정책 nav 간격이 무효 | 미사용 분기와 display:contents 제거. 작은 폭에서도 정책 영역이 한 줄 44px이며 nav 자체 간격을 사용 | FIXED | #702 |
 
 ## 상태 사건
 
@@ -41,8 +41,17 @@
 | 2026-12-27-frontend-producer-footer-F02-E02 | 2026-12-27-frontend-producer-footer-F02 | FIXED | 2026-12-27T22:29:30+09:00 | 사용하지 않는 분기와 display:contents 제거 후 29개 너비의 정책 링크 배치 확인 | PENDING |
 | 2026-12-27-frontend-producer-footer-F01-E02 | 2026-12-27-frontend-producer-footer-F01 | FIXED | 2026-12-27T22:30:33+09:00 | 합격·되돌리기 모두 의도한 버튼에 클릭 전달 확인 | PENDING |
 
+### 최초 PR 정정
+
+2026-12-28T11:02:25+09:00에 아래 사건의 최초 PR만 [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)로 확정했다. 기존 상태와 발생 시각은 유지한다.
+
+| 정정 대상 사건 ID | 최초 PR |
+| --- | --- |
+| 2026-12-27-frontend-producer-footer-F01-E01, 2026-12-27-frontend-producer-footer-F01-E02 | #702 |
+| 2026-12-27-frontend-producer-footer-F02-E01, 2026-12-27-frontend-producer-footer-F02-E02 | #702 |
+
 ## 집계
 
 독립 평가 1회. 필수 PASS 5 / FAIL 0 / UNVERIFIED 0 / N/A 0. 필수 검증률 5/5. 선택 N/A 1 / UNVERIFIED 1(모바일 실기기).
 발견 2 / 해결 2 / 미해결 0 / P0 0 / P1 0 / P2 1 / P3 1.
-PRECHECK 0 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR PENDING.
+PRECHECK 0 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR #702.

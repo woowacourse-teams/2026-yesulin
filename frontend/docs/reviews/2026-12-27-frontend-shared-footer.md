@@ -1,6 +1,6 @@
 # 공개 화면 푸터 통일과 글자 굵기 정리
 
-작업 ID `2026-12-27-frontend-shared-footer` · 2026-12-27 KST · 프론트 v1 · 최초 PR PENDING
+작업 ID `2026-12-27-frontend-shared-footer` · 2026-12-27 KST · 프론트 v1 · 최초 PR [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)
 
 ## 평가표
 
@@ -29,8 +29,8 @@
 
 | 문제 ID | 심각도 | 유형 | 유입 | 발견 경로 | 증상 | 조치와 표적 검증 | 상태 | 최초 PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-27-frontend-shared-footer-F01 | P2 | FLOW | INTRODUCED | INDEPENDENT_REVIEW | 지원서 임시 저장 전 추가된 링크로 이동하면 저장 타이머가 해제될 수 있음 | 저장 중·오류 시 작성과 검토의 내부 링크를 새 탭으로 연결. 렌더 테스트 및 브라우저에서 임시 입력 전·저장 중·입력 제거 후 새 탭 링크 수 0→7→0 확인 | FIXED | PENDING |
-| 2026-12-27-frontend-shared-footer-F02 | P3 | UNUSED | INTRODUCED | INDEPENDENT_REVIEW | 서비스 소개 하단 로고가 빠져 상단 로고의 선택적 priority 인수와 기본값이 남음 | 상단 로고에만 우선 로딩 유지. 사용처와 /about·/landing 렌더 및 빌드 확인 | FIXED | PENDING |
+| 2026-12-27-frontend-shared-footer-F01 | P2 | FLOW | INTRODUCED | INDEPENDENT_REVIEW | 지원서 임시 저장 전 추가된 링크로 이동하면 저장 타이머가 해제될 수 있음 | 저장 중·오류 시 작성과 검토의 내부 링크를 새 탭으로 연결. 렌더 테스트 및 브라우저에서 임시 입력 전·저장 중·입력 제거 후 새 탭 링크 수 0→7→0 확인 | FIXED | #702 |
+| 2026-12-27-frontend-shared-footer-F02 | P3 | UNUSED | INTRODUCED | INDEPENDENT_REVIEW | 서비스 소개 하단 로고가 빠져 상단 로고의 선택적 priority 인수와 기본값이 남음 | 상단 로고에만 우선 로딩 유지. 사용처와 /about·/landing 렌더 및 빌드 확인 | FIXED | #702 |
 
 ## 상태 사건
 
@@ -41,8 +41,17 @@
 | 2026-12-27-frontend-shared-footer-F01-E02 | 2026-12-27-frontend-shared-footer-F01 | FIXED | 2026-12-27T22:45:15+09:00 | 미저장 상태의 링크 7개 속성과 모의 지원서에서 전환 확인 | PENDING |
 | 2026-12-27-frontend-shared-footer-F02-E02 | 2026-12-27-frontend-shared-footer-F02 | FIXED | 2026-12-27T22:45:33+09:00 | 상단 로고와 두 서비스 소개 경로 확인 | PENDING |
 
+### 최초 PR 정정
+
+2026-12-28T11:02:25+09:00에 아래 사건의 최초 PR만 [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)로 확정했다. 기존 상태와 발생 시각은 유지한다.
+
+| 정정 대상 사건 ID | 최초 PR |
+| --- | --- |
+| 2026-12-27-frontend-shared-footer-F01-E01, 2026-12-27-frontend-shared-footer-F01-E02 | #702 |
+| 2026-12-27-frontend-shared-footer-F02-E01, 2026-12-27-frontend-shared-footer-F02-E02 | #702 |
+
 ## 집계
 
 독립 평가 1회. 필수 PASS 5 / FAIL 0 / UNVERIFIED 0 / N/A 0. 필수 검증률 5/5. 선택 N/A 1 / UNVERIFIED 1(모바일 실기기).
 발견 2 / 해결 2 / 미해결 0 / P0 0 / P1 0 / P2 1 / P3 1.
-PRECHECK 0 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR PENDING.
+PRECHECK 0 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR #702.

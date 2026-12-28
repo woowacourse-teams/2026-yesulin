@@ -1,6 +1,6 @@
 # 공연사 소개 페이지와 푸터
 
-작업 ID `2026-12-27-frontend-producer-landing-refresh` · 2026-12-27 KST · 프론트 v1 · 최초 PR PENDING
+작업 ID `2026-12-27-frontend-producer-landing-refresh` · 2026-12-27 KST · 프론트 v1 · 최초 PR [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)
 
 ## 평가표
 
@@ -35,10 +35,10 @@
 
 | 문제 ID | 심각도 | 유형 | 유입 | 발견 경로 | 증상 | 조치와 표적 검증 | 상태 | 최초 PR |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-12-27-frontend-producer-landing-refresh-F01 | P3 | TEST | INTRODUCED | PRECHECK | 숫자 애니메이션 테스트의 부분 객체 타입 단언에서 TS2352 발생 | IntersectionObserverEntry의 크기·시간 필드 추가 후 타입 검사 및 지표 테스트 5개 통과 | FIXED | PENDING |
-| 2026-12-27-frontend-producer-landing-refresh-F02 | P2 | FLOW | INTRODUCED | PRECHECK | 320px에서 스크롤 위치에 따라 고정 의견 보내기가 합격 버튼 일부를 가림 | 기획사 푸터의 문의 영역으로 배치. 320px에서 position static, 대화상자 열기·닫기와 푸터 표시 확인 | FIXED | PENDING |
-| 2026-12-27-frontend-producer-landing-refresh-F03 | P3 | DOC | INTRODUCED | INDEPENDENT_REVIEW | 의견 보내기 흐름과 컴포넌트 설명이 모든 페이지의 우측 하단 고정 배치를 가정 | 위치 제한을 제거하고 페이지별 위치는 디자인 문서에 명시. 해당 경로 재검토 | FIXED | PENDING |
-| 2026-12-27-frontend-producer-landing-refresh-F04 | P2 | FLOW | INTRODUCED | INDEPENDENT_REVIEW | 390×610에서 다음 단계를 키보드로 선택하면 포커스가 화면 위 y=-160에 남음 | 고정되지 않은 단계의 직접 선택 시 가장 가까운 위치로 탭을 이동. y=85, 헤더 끝 y=73, End 키와 회귀 테스트 통과 | FIXED | PENDING |
+| 2026-12-27-frontend-producer-landing-refresh-F01 | P3 | TEST | INTRODUCED | PRECHECK | 숫자 애니메이션 테스트의 부분 객체 타입 단언에서 TS2352 발생 | IntersectionObserverEntry의 크기·시간 필드 추가 후 타입 검사 및 지표 테스트 5개 통과 | FIXED | #702 |
+| 2026-12-27-frontend-producer-landing-refresh-F02 | P2 | FLOW | INTRODUCED | PRECHECK | 320px에서 스크롤 위치에 따라 고정 의견 보내기가 합격 버튼 일부를 가림 | 기획사 푸터의 문의 영역으로 배치. 320px에서 position static, 대화상자 열기·닫기와 푸터 표시 확인 | FIXED | #702 |
+| 2026-12-27-frontend-producer-landing-refresh-F03 | P3 | DOC | INTRODUCED | INDEPENDENT_REVIEW | 의견 보내기 흐름과 컴포넌트 설명이 모든 페이지의 우측 하단 고정 배치를 가정 | 위치 제한을 제거하고 페이지별 위치는 디자인 문서에 명시. 해당 경로 재검토 | FIXED | #702 |
+| 2026-12-27-frontend-producer-landing-refresh-F04 | P2 | FLOW | INTRODUCED | INDEPENDENT_REVIEW | 390×610에서 다음 단계를 키보드로 선택하면 포커스가 화면 위 y=-160에 남음 | 고정되지 않은 단계의 직접 선택 시 가장 가까운 위치로 탭을 이동. y=85, 헤더 끝 y=73, End 키와 회귀 테스트 통과 | FIXED | #702 |
 
 ## 상태 사건
 
@@ -53,8 +53,19 @@
 | 2026-12-27-frontend-producer-landing-refresh-F04-E01 | 2026-12-27-frontend-producer-landing-refresh-F04 | CONFIRMED | 2026-12-27T22:19:32+09:00 | 390×610에서 다음 단계를 키보드로 선택하면 포커스가 화면 위 y=-160에 남음 | PENDING |
 | 2026-12-27-frontend-producer-landing-refresh-F04-E02 | 2026-12-27-frontend-producer-landing-refresh-F04 | FIXED | 2026-12-27T22:19:44+09:00 | 고정되지 않은 단계의 직접 선택 시 가장 가까운 위치로 탭을 이동. y=85, 헤더 끝 y=73, End 키와 회귀 테스트 통과 | PENDING |
 
+### 최초 PR 정정
+
+2026-12-28T11:02:25+09:00에 아래 사건의 최초 PR만 [#702](https://github.com/woowacourse-teams/2026-yesulin/pull/702)로 확정했다. 기존 상태와 발생 시각은 유지한다.
+
+| 정정 대상 사건 ID | 최초 PR |
+| --- | --- |
+| 2026-12-27-frontend-producer-landing-refresh-F01-E01, 2026-12-27-frontend-producer-landing-refresh-F01-E02 | #702 |
+| 2026-12-27-frontend-producer-landing-refresh-F02-E01, 2026-12-27-frontend-producer-landing-refresh-F02-E02 | #702 |
+| 2026-12-27-frontend-producer-landing-refresh-F03-E01, 2026-12-27-frontend-producer-landing-refresh-F03-E02 | #702 |
+| 2026-12-27-frontend-producer-landing-refresh-F04-E01, 2026-12-27-frontend-producer-landing-refresh-F04-E02 | #702 |
+
 ## 집계
 
 독립 평가 1회. 필수 PASS 8 / FAIL 0 / UNVERIFIED 0 / N/A 0. 필수 검증률 8/8. 선택 N/A 1 / UNVERIFIED 1(모바일 실기기).
 발견 4 / 해결 4 / 미해결 0 / P0 0 / P1 0 / P2 2 / P3 2.
-PRECHECK 2 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR PENDING.
+PRECHECK 2 / INDEPENDENT_REVIEW 2 / POST_FIX_CHECK 0 / EXTERNAL 0 / 오탐 0. 최초 PR #702.
