@@ -14,20 +14,20 @@ const posters = [138, 123, 147, 154, 156, 85, 107, 143, 73, 137, 122, 97]
 const directions: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 const wrap = (value: number) => (value % posters.length + posters.length) % posters.length;
 
-function usePlayback() {
-  const [paused, setPaused] = useState(false);
+function useReducedMotion() {
+  const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
     const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     if (!preference) return;
-    const update = () => setPaused(preference.matches);
+    const update = () => setReducedMotion(preference.matches);
     update();
     preference.addEventListener?.("change", update);
     return () => preference.removeEventListener?.("change", update);
   }, []);
-  return { paused, toggle: () => setPaused(value => !value) };
+  return reducedMotion;
 }
 
-function usePosterStrip(paused: boolean) {
+function usePosterStrip(paused: boolean, reducedMotion: boolean) {
   const strip = useRef<HTMLUListElement>(null);
   const offset = useRef(0);
   const pitch = useRef(200);
@@ -55,7 +55,7 @@ function usePosterStrip(paused: boolean) {
   function shift(delta: number) {
     stopShift();
     const start = offset.current;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return position(start + delta);
+    if (reducedMotion) return position(start + delta);
     const time = performance.now();
     function slide(now: number) {
       const progress = Math.max(0, Math.min(1, (now - time) / 360));
@@ -152,7 +152,14 @@ function usePosterStrip(paused: boolean) {
 
 type Choose = (delta: number) => void;
 
-function Playback({ paused, toggle, shift }: { paused: boolean; toggle: () => void; shift: Choose }) {
+type PlaybackProps = {
+  readonly paused: boolean;
+  readonly reducedMotion: boolean;
+  readonly toggle: () => void;
+  readonly shift: Choose;
+};
+
+function Playback({ paused, reducedMotion, toggle, shift }: PlaybackProps) {
   let label = "포스터 자동 재생 일시정지";
   let title = "포스터 움직임 멈추기";
   let Icon = PiPauseFill;
@@ -161,8 +168,10 @@ function Playback({ paused, toggle, shift }: { paused: boolean; toggle: () => vo
     title = "포스터 움직임 재개";
     Icon = PiPlayFill;
   }
+  if (reducedMotion) title = "동작 줄이기 설정으로 자동 재생이 꺼져 있어요";
   return <div role="group" className={styles.controls} aria-label="포스터 흐름 조절">
-    <button type="button" className={styles.icon} aria-label={label} title={title} aria-pressed={paused} onClick={toggle}><Icon size={21} aria-hidden /></button>
+    <button type="button" className={`${styles.icon} disabled:opacity-50`} aria-label={label} title={title}
+      aria-pressed={paused} disabled={reducedMotion} onClick={toggle}><Icon size={21} aria-hidden /></button>
     <button type="button" className={styles.icon} aria-label="이전 포스터로 이동" onClick={() => shift(-1)}><SiteIcon name="previous" /></button>
     <button type="button" className={styles.icon} aria-label="다음 포스터로 이동" onClick={() => shift(1)}><SiteIcon name="next" /></button>
   </div>;
@@ -218,8 +227,10 @@ function PosterViewer({ index, change, close }: { index: number; change: Choose;
 
 export function ProducerPosterWall() {
   const [selected, setSelected] = useState<number | null>(null);
-  const playback = usePlayback();
-  const belt = usePosterStrip(playback.paused || selected !== null);
+  const [manuallyPaused, setManuallyPaused] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const paused = manuallyPaused || reducedMotion;
+  const belt = usePosterStrip(paused || selected !== null, reducedMotion);
   function change(delta: number) {
     setSelected(current => wrap((current ?? 0) + delta));
   }
@@ -230,7 +241,7 @@ export function ProducerPosterWall() {
         <h2 id="poster-title">예술in에 올라온 공연들</h2>
         <p>포스터를 눌러 크게 보고 오디션 공고도 확인해 보세요.</p>
       </div>
-      <Playback {...playback} shift={belt.shift} />
+      <Playback paused={paused} reducedMotion={reducedMotion} toggle={() => setManuallyPaused(value => !value)} shift={belt.shift} />
     </div>
     <ul className={styles.strip} aria-label="공연 포스터 모음" {...belt.handlers}>
       {posters.map((poster, index) => <li key={poster.id}>

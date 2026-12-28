@@ -27,6 +27,17 @@ function renderWall(reduced = false) {
   return media;
 }
 
+function setReducedMotion(media: ReturnType<typeof renderWall>, reduced: boolean) {
+  media.matches = reduced;
+  act(() => { media.dispatchEvent(new Event("change")); });
+}
+
+function moves() {
+  const before = position();
+  tick();
+  return before !== position();
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
@@ -66,11 +77,6 @@ describe("공연 포스터", () => {
       disconnect() {}
     });
     const media = renderWall();
-    function moves() {
-      const before = position();
-      tick();
-      return before !== position();
-    }
     expect(moves()).toBe(false);
     visible!(true);
     expect(moves()).toBe(true);
@@ -82,12 +88,26 @@ describe("공연 포스터", () => {
     expect(moves()).toBe(false);
     click("포스터 자동 재생");
     expect(moves()).toBe(true);
-    media.matches = true;
-    act(() => { media.dispatchEvent(new Event("change")); });
+    setReducedMotion(media, true);
     expect(moves()).toBe(false);
+    expect(button("포스터 자동 재생").disabled).toBe(true);
     click("포스터 자동 재생");
+    expect(moves()).toBe(false);
+    setReducedMotion(media, false);
+    expect(moves()).toBe(true);
     visible!(false);
     expect(moves()).toBe(false);
+  });
+
+  it("사용자가 직접 멈춘 포스터는 모션 감소를 켰다 꺼도 재생을 누를 때까지 멈춰 있다", () => {
+    const media = renderWall();
+    click("포스터 자동 재생 일시정지");
+    setReducedMotion(media, true);
+    setReducedMotion(media, false);
+    expect(moves()).toBe(false);
+    expect(button("포스터 자동 재생").disabled).toBe(false);
+    click("포스터 자동 재생");
+    expect(moves()).toBe(true);
   });
 
   it("모션을 줄인 환경에서는 자동 재생 없이 이전·다음 버튼으로 즉시 이동한다", () => {
