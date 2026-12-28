@@ -28,17 +28,17 @@ export default function PrivacyPolicyPage() {
     <PolicyLayout
       title="개인정보 처리방침"
       description="예술in 프로젝트팀은 이용자의 개인정보를 안전하게 처리하고, 이용자가 자신의 정보를 확인하고 통제할 수 있도록 이 처리방침을 공개합니다."
-      version="1.3"
-      announcedDate="2026-11-06"
-      effectiveDate="2026-11-06"
+      version="1.4"
+      effectiveDate="담당자 변경 안내 게시일"
       navigation={navigation}
     >
       <div className="pt-8">
-        <PolicyNotice>2026-10-29부터 추가하는 PostHog 방문 분석의 수집 항목·미국 리전 전송·거부 방법은 <Link href="/privacy/analytics" className="font-semibold text-brand hover:underline">PostHog 방문 분석 안내</Link>에서 확인할 수 있습니다. 기존 분석 끄기 선택은 유지합니다.</PolicyNotice>
         <PolicyNotice>
-          <strong className="text-foreground">개정 안내</strong><br />
-          배우 수다방(커뮤니티)과 화면의 의견 보내기 기능을 더하면서 처리하는 개인정보, 쿠키, Slack 내부 알림 위탁·국외 이전을 추가했습니다. 기존 기능의 처리 내용은 바뀌지 않았습니다. 이 처리방침(1.3)은 2026-11-06에 공고하고 시행하며, 이전 문안은 <Link href="/privacy/v1.2" className="font-semibold text-brand hover:underline">처리방침 1.2</Link>에서 확인할 수 있습니다.
+          <strong className="text-foreground">개인정보 보호 담당자 변경 안내</strong><br />
+          업무 분담 변경에 따라 이 안내를 게시한 날부터 개인정보 문의와 권리 행사 담당자가 이동건에서 강민준으로 바뀝니다.
+          문의 이메일과 개인정보 처리 내용은 그대로입니다. 2026-11-06에 공고한 <Link href="/privacy/v1.3" className="text-brand hover:underline">이전 처리방침 1.3</Link>을 확인할 수 있습니다.
         </PolicyNotice>
+        <PolicyNotice>2026-10-29부터 추가하는 PostHog 방문 분석의 수집 항목·미국 리전 전송·거부 방법은 <Link href="/privacy/analytics" className="font-semibold text-brand hover:underline">PostHog 방문 분석 안내</Link>에서 확인할 수 있습니다. 기존 분석 끄기 선택은 유지합니다.</PolicyNotice>
       </div>
       <PolicySection id="operator" title="1. 운영 주체와 개인정보 문의">
         <PolicyTable headers={["구분", "내용"]} rows={[
@@ -189,7 +189,8 @@ export default function PrivacyPolicyPage() {
       <PolicySection id="changes" title="13. 처리방침 변경">
         <p>이 처리방침이 변경되면 변경 내용, 사유와 시행일을 서비스에 알리고 이전 버전을 확인할 수 있게 보관합니다. 동의 내용이 실질적으로 바뀌면 필요한 경우 새 동의를 받습니다.</p>
         <PolicyTable headers={["버전", "시행일", "주요 내용"]} rows={[
-          ["1.3", "2026-11-06", "배우 수다방(글·댓글·좋아요·신고·받은 댓글 알림, 익명 관리 쿠키), 의견 보내기(연락처·사진 첨부), Slack 내부 알림 위탁·국외 이전 추가. 2026-11-06 공고"],
+          ["1.4", "담당자 변경 안내 게시일", "개인정보 문의와 권리 행사 업무 담당자 변경(이동건 → 강민준)"],
+          [<Link key="v1.3" href="/privacy/v1.3" className="text-brand hover:underline">1.3</Link>, "2026-11-06", "배우 수다방(글·댓글·좋아요·신고·받은 댓글 알림, 익명 관리 쿠키), 의견 보내기(연락처·사진 첨부), Slack 내부 알림 위탁·국외 이전 추가. 2026-11-06 공고"],
           [<Link key="v1.2" href="/privacy/v1.2" className="text-brand hover:underline">1.2</Link>, "2026-11-05", "배우 페이지 공개(배우 목록·검색엔진 노출), 기획사/제작사 관심 배우, PDF로 채우기(Amazon Bedrock 서울 리전 처리) 추가. 2026-10-29 공고"],
           [<Link key="v1.1" href="/privacy/v1.1" className="text-brand hover:underline">1.1</Link>, "2026-10-06", "방문 분석을 별도 동의 방식에서 기본 수집·거부 가능 방식으로 변경(1.0에서 거부한 경우 1회 안내 후 적용), 분석 거부 방법과 국외 이전 시기·방법 보강"],
           [<Link key="v1.0" href="/privacy/v1.0" className="text-brand hover:underline">1.0</Link>, "2026-09-07", "최초 시행"],

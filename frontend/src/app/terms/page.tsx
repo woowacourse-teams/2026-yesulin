@@ -27,6 +27,11 @@ export default function TermsPage() {
     >
       <div className="pt-8">
         <PolicyNotice>
+          <strong className="text-foreground">현재 개인정보 문의</strong><br />
+          제14조에는 약관 공고 당시의 담당자가 기재되어 있습니다. 현재 개인정보 보호 담당자는 강민준입니다.
+          문의 방법은 <Link href="/privacy#operator" className="text-brand hover:underline">개인정보 처리방침</Link>에서 확인하세요.
+        </PolicyNotice>
+        <PolicyNotice>
           <strong className="text-foreground">개정 안내</strong><br />
           배우 페이지 공개, 기획사/제작사의 관심 배우 저장, PDF로 채우기 기능을 더하면서 관련 용어와 제7조의2·제7조의3을 추가했습니다. 이 약관(1.1)은 2026-10-29에 공고하고 2026-11-05부터 시행하며, 그 전까지는 <Link href="/terms/v1.0" className="font-semibold text-brand hover:underline">이전 약관(1.0)</Link>이 적용됩니다.
         </PolicyNotice>
@@ -196,7 +201,7 @@ export default function TermsPage() {
         <ul className="list-disc space-y-2 pl-5 marker:text-brand">
           <li>운영 주체: 예술in 프로젝트팀</li>
           <li>대표자: 강민준</li>
-          <li>개인정보 보호 담당자: 강민준</li>
+          <li>개인정보 보호 담당자: 이동건</li>
           <li>이메일: <a href="mailto:contact@yesulin.art" className="text-brand hover:underline">contact@yesulin.art</a></li>
         </ul>
       </PolicySection>
