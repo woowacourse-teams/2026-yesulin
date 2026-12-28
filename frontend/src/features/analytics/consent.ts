@@ -5,6 +5,7 @@ export const ANALYTICS_CONSENT_STORAGE_KEY = "yesulin:analytics-consent:v1";
  * 꺼져 있어 보내지 못한 화면 조회 이벤트는 이 신호를 받아 한 번 더 시도한다.
  */
 export const ANALYTICS_READY_EVENT = "yesulin:analytics-ready";
+export const ANALYTICS_RELOAD_REQUEST = "yesulin:analytics-reload-request";
 export const ANALYTICS_SCRIPT_ID = "yesulin-gtm";
 
 export type AnalyticsConsent = "granted" | "denied";
