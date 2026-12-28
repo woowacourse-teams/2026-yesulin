@@ -326,10 +326,4 @@
   .feedback-launcher { right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 48px; height: 48px; padding: 0; justify-content: center; }
   .feedback-launcher span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-@media (max-width: 1199px) {
-  body:has(.public-show-mobile-action) .feedback-launcher { bottom: calc(92px + env(safe-area-inset-bottom)); }
-}
-@media (max-width: 760px) {
-  .notebook-footer, .community-footer { padding-bottom: 72px; }
-}
 @media print { .feedback-launcher { display: none; } }

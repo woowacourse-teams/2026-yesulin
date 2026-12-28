@@ -85,7 +85,7 @@ export function PublicShowDetail({ show, onReserved, onStale }: {
   }, [show.id, sessionCount]);
 
   return (
-    <PublicScreen backHref={showRoutes.list} backLabel="공연 목록" footerClassName={showsMobileAction ? "pb-[calc(96px+env(safe-area-inset-bottom))] min-[1200px]:pb-0" : ""}>
+    <PublicScreen backHref={showRoutes.list} backLabel="공연 목록">
         <div className="break-keep wrap-break-word min-[1200px]:grid min-[1200px]:grid-cols-[minmax(0,1fr)_300px] min-[1200px]:gap-10">
           <article className="min-w-0">
             <ShowHero show={show} availability={availability} />

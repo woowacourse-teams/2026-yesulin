@@ -7,7 +7,7 @@ import { ScreenError } from "@/components/auditions/screen-status";
 import { getPublicShows } from "@/features/shows/api";
 import { isShowBookingClosed } from "@/features/shows/format";
 import { SHOW_GENRE_LABELS, SHOW_GENRES, type PublicShowSummary, type ShowGenre } from "@/features/shows/types";
-import { SiteFooter } from "@/components/policies/site-footer";
+import { NotebookFooter } from "@/components/landing/notebook-site-layout";
 import { NotebookListHeading, NotebookPageMain } from "@/components/landing/notebook-page-main";
 import { ShowPageHeader } from "./show-page-header";
 import { ShowPosterCard } from "./show-poster-card";
@@ -58,7 +58,7 @@ export function PublicShowList({ initialShows }: { readonly initialShows: readon
           ) : null}
         </div>
       </NotebookPageMain>
-      <SiteFooter notebook />
+      <NotebookFooter />
     </>
   );
 }
