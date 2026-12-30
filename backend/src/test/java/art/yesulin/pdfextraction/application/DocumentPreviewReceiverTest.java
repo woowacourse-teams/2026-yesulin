@@ -2,6 +2,8 @@ package art.yesulin.pdfextraction.application;
 
 import static art.yesulin.pdfextraction.application.PdfExtractionFixtures.MAPPER;
 import static art.yesulin.pdfextraction.application.PdfExtractionFixtures.NOW;
+import static art.yesulin.pdfextraction.domain.PdfExtractionErrorCode.PDF_EXTRACTION_RESULT_CONFLICT;
+import static art.yesulin.pdfextraction.domain.PdfExtractionErrorCode.PDF_PREVIEW_STALE_ATTEMPT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,8 +53,8 @@ class DocumentPreviewReceiverTest {
         assertNotNull(view().sourceUrl());
         assertEquals(ORIGINAL, job.getSourceSha256());
         assertEquals(0, events.size());
-        assertThrows(BusinessException.class, () ->
-                receiver.receive(completion(DocumentPreviewStatus.READY, ORIGINAL)));
+        assertEquals(PDF_EXTRACTION_RESULT_CONFLICT, assertThrows(BusinessException.class, () ->
+                receiver.receive(completion(DocumentPreviewStatus.READY, ORIGINAL))).getErrorCode());
         assertThrows(BusinessException.class, () -> receiver.receive(completion(DocumentPreviewStatus.FAILED, null)));
     }
 
@@ -102,14 +104,27 @@ class DocumentPreviewReceiverTest {
     }
 
     @Test
-    void lateWorkerCannotFailNewAttempt() {
+    void lateWorkerCannotCompleteOrFailNewAttempt() {
         job.confirmUpload(NOW);
         job.startConversion(NOW);
         job.markConversionUnresolved();
         job.retryConversion(0, NOW);
-        assertThrows(BusinessException.class, () -> receiver.receive(completion(DocumentPreviewStatus.FAILED, null)));
+        assertEquals(PDF_PREVIEW_STALE_ATTEMPT, assertThrows(BusinessException.class,
+                () -> receiver.receive(completion(DocumentPreviewStatus.READY, PREVIEW))).getErrorCode());
+        assertEquals(PDF_PREVIEW_STALE_ATTEMPT, assertThrows(BusinessException.class,
+                () -> receiver.receive(completion(DocumentPreviewStatus.FAILED, null))).getErrorCode());
         assertEquals(DocumentPreviewStatus.PENDING, job.previewStatus());
         assertEquals(1, job.getConversionGeneration());
+        assertEquals(List.of(), events);
+    }
+
+    @Test
+    void futureAttemptIsRejected() {
+        DocumentPreviewCompletion future = new DocumentPreviewCompletion(job.getId(), storage.sourceFileKey(job),
+                ORIGINAL, DocumentPreviewStatus.READY, PREVIEW, 1);
+        assertEquals(PDF_EXTRACTION_RESULT_CONFLICT,
+                assertThrows(BusinessException.class, () -> receiver.receive(future)).getErrorCode());
+        assertEquals(DocumentPreviewStatus.PENDING, job.previewStatus());
     }
 
     private PdfExtractionView view() {

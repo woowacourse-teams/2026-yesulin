@@ -46,6 +46,7 @@ class Exchange:
         self.failed = False
         self.race = False
         self.drop_callback = None
+        self.callback_failure = None
         self.metadata = {'originalFileKey': ORIGINAL, 'size': len(SOURCE), 'trackingVersion': 1, 'sourceETag': '"' + ETAG + '"'}
         self.grant_failure = None
         self.find_failure = None
@@ -57,6 +58,9 @@ class Exchange:
             payload = json.loads(req.data)
             self.history.append(payload['status'])
             self.callback_generation = payload.get('generation', 0)
+            if self.callback_failure:
+                status, data = self.callback_failure
+                raise HTTPError(req.full_url, status, 'test', {}, BytesIO(data))
             if self.drop_callback == 'before_commit':
                 raise ConnectionResetError()
             self.ready = payload['status'] == 'READY'
@@ -182,6 +186,26 @@ class TransferChecks(unittest.TestCase):
         self.assertEqual(1, self.exchange.callback_generation)
         self.assertEqual('INPUT_PUBLISHED', self.exchange.history[-1])
         self.convert.assert_called_once()
+
+    def test_stale_completion_acknowledges_message_without_publishing_or_signalling(self):
+        for status, render_effect in [('READY', convert), ('FAILED', InvalidDocument())]:
+            with self.subTest(status=status):
+                exchange = Exchange()
+                exchange.callback_failure = (409, b'{"code":"PDF_PREVIEW_STALE_ATTEMPT"}')
+                self.callback.opener = self.storage.opener = exchange
+                self.convert.side_effect = render_effect
+                self.assertEqual({'batchItemFailures': []}, self.invoke(COMMAND))
+                self.assertEqual(status, exchange.history[-1])
+                self.assertNotIn(JOB.extraction, exchange.objects)
+
+    def test_other_callback_errors_still_fail_the_message(self):
+        for fault in [(409, b'{"code":"PDF_EXTRACTION_RESULT_CONFLICT"}'), (409, b'not json'),
+                      (503, b'{"code":"PDF_PREVIEW_STALE_ATTEMPT"}')]:
+            with self.subTest(fault=fault):
+                self.exchange.callback_failure = fault
+                self.assertEqual({'batchItemFailures': [{'itemIdentifier': 'm1'}]}, self.invoke(COMMAND))
+                self.assertEqual(['READY', 'INTERRUPTED'], self.exchange.history[-2:])
+                self.assertNotIn(JOB.extraction, self.exchange.objects)
 
     def test_lookup_retries_unknown_or_unavailable_and_acknowledges_deleted(self):
         for fault in [(404, b'{}'), (401, b'{}'), (503, b'{}')]:

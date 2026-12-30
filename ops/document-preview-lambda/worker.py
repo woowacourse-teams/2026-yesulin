@@ -15,7 +15,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from renderer import InvalidDocument, MAX_FILE, render
-from signed_storage import DeletedJob, JobStorage, NoRedirect, Transfers
+from signed_storage import DeletedJob, JobStorage, NoRedirect, Transfers, matches_error
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 JOB_KEY = re.compile(rf"({UUID})/({UUID})/source\.(docx|pptx|hwpx|hwp)")
@@ -41,8 +41,10 @@ class Callback:
                 if response.status != 204:
                     raise RuntimeError("PREVIEW_CALLBACK_FAILED")
         except error.HTTPError as exc:
-            if exc.code == 404 and json.loads(exc.read(2048)).get("code") == "PDF_EXTRACTION_NOT_FOUND":
-                return False
+            with exc:
+                if (matches_error(exc, 404, "PDF_EXTRACTION_NOT_FOUND") or
+                        matches_error(exc, 409, "PDF_PREVIEW_STALE_ATTEMPT")):
+                    return False
             raise RuntimeError("PREVIEW_CALLBACK_FAILED") from None
         return True
 
