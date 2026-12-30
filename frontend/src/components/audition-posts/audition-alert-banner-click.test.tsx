@@ -24,7 +24,7 @@ let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime("2026-12-27T23:59:59.900+09:00");
+  vi.setSystemTime("2027-01-03T23:59:59.900+09:00");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   container = document.createElement("div");
@@ -44,21 +44,21 @@ it("이벤트 조회가 실패해도 UNSEEN을 열 수 있고 자정에 기존 �
   vi.mocked(getEventBanners).mockRejectedValueOnce(new Error("조회 실패"));
   await act(async () => root.render(<AuditionAlertBanner initialUnseenVisible />));
   const currentLink = () => container.querySelector(".notebook-banner-slide a")?.getAttribute("href");
-  expect(currentLink()).toBe("https://yesulin.art/posts/482");
+  expect(currentLink()).toBe("https://yesulin.art/posts/551");
   act(() => { vi.advanceTimersByTime(100); });
   expect(container.innerHTML).not.toContain("UNSEEN");
   expect(currentLink()).toContain("open.kakao.com");
 });
 
 it("늦게 읽은 이벤트는 UNSEEN 뒤에 두고 마지막 장 전환 중 마감해도 탐색을 유지한다", async () => {
-  vi.setSystemTime("2026-12-27T23:59:59.350+09:00");
+  vi.setSystemTime("2027-01-03T23:59:59.350+09:00");
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.mocked(getEventBanners).mockResolvedValueOnce([
     { eventId: 7, title: "서포터즈", alt: "서포터즈 모집", desktopImageUrl: "/d.webp", mobileImageUrl: "/m.webp" },
   ]);
   await act(async () => root.render(<AuditionAlertBanner initialUnseenVisible />));
   const link = () => container.querySelector(".notebook-banner-slide:not(.is-outgoing) a")?.getAttribute("href");
-  expect(link()).toBe("https://yesulin.art/posts/482");
+  expect(link()).toBe("https://yesulin.art/posts/551");
   const previous = () => container.querySelector<HTMLButtonElement>('button[aria-label="이전 배너"]')?.click();
   act(previous);
   act(() => { vi.advanceTimersByTime(550); });

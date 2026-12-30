@@ -16,19 +16,19 @@ export type HomeBanner = {
   readonly mobile: BannerImage;
 };
 
-export const UNSEEN_END = Date.parse("2026-12-28T00:00:00+09:00");
+export const UNSEEN_END = Date.parse("2027-01-04T00:00:00+09:00");
 
 export function isUnseenOpen() {
   return Date.now() < UNSEEN_END;
 }
 
 const UNSEEN_BANNER: HomeBanner = {
-  id: "actlas-unseen", title: "UNSEEN 신인 배우 발굴 프로젝트",
-  href: "https://yesulin.art/posts/482", external: false, remote: false,
-  linkLabel: "UNSEEN 〈그곳에 우리가 살았다〉 전 배역 오디션 공고 보기",
-  alt: "액틀라스 UNSEEN 신인 배우 발굴 프로젝트 · 〈그곳에 우리가 살았다〉 전 배역 모집 · 제작 협력 예술in",
-  desktop: { src: "/images/banners/unseen-desktop.webp", width: 2160, height: 675 },
-  mobile: { src: "/images/banners/unseen-mobile.webp", width: 1440, height: 1080 },
+  id: "actlas-unseen-551", title: "UNSEEN 신인 배우 발굴 프로젝트",
+  href: "https://yesulin.art/posts/551", external: false, remote: false,
+  linkLabel: "UNSEEN 〈그곳에 우리가 살았다〉 남자 배우 추가 모집 공고 보기",
+  alt: "액틀라스 UNSEEN 신인 배우 발굴 프로젝트 · 〈그곳에 우리가 살았다〉 남자 배우 추가 모집 · 제작 협력 예술in",
+  desktop: { src: "/images/banners/unseen-551-desktop.webp", width: 2160, height: 675 },
+  mobile: { src: "/images/banners/unseen-551-mobile.webp", width: 1440, height: 1080 },
 };
 
 export const AUDITION_ALERT_BANNER: HomeBanner = {
