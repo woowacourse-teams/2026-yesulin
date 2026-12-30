@@ -57,9 +57,9 @@ describe("홈 배너 노출 순서", () => {
 
   it("UNSEEN은 이벤트와 기존 고정 배너보다 앞에 한 번만 나온다", () => {
     const banners = homeBanners(events, true);
-    expect(banners.map((banner) => banner.id)).toEqual(["actlas-unseen", "event-7", "event-3", "audition-alert", "producer-partnership"]);
-    expect(banners[0]).toMatchObject({ href: "https://yesulin.art/posts/482", external: false, remote: false });
-    expect(homeBanners([], true).map((banner) => banner.id)).toEqual(["actlas-unseen", "audition-alert", "producer-partnership"]);
+    expect(banners.map((banner) => banner.id)).toEqual(["actlas-unseen-551", "event-7", "event-3", "audition-alert", "producer-partnership"]);
+    expect(banners[0]).toMatchObject({ href: "https://yesulin.art/posts/551", external: false, remote: false });
+    expect(homeBanners([], true).map((banner) => banner.id)).toEqual(["actlas-unseen-551", "audition-alert", "producer-partnership"]);
   });
 
   it("마감 후에는 이벤트 상세로 가는 배너가 서버 순서대로 먼저 보인다", () => {
