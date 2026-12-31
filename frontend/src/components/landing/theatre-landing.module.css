@@ -89,10 +89,6 @@
 .finale h2 em { color: #cfb3a5; }
 .finaleCta { display: inline-flex; align-items: center; justify-content: center; background: var(--cream); color: #39282a !important; padding: 16px 28px; font-size: 13px; }
 .finaleCta:hover { background: #fff9ee; }
-.footer { display: flex; align-items: center; gap: 20px; background: #11110f; padding: 28px var(--gutter); color: #c7c3b8; font-size: 11px; }
-.footer .logoImage { width: 86px; }
-.footer > div { display: flex; gap: 24px; margin-left: auto; }
-.footer a:not(.logo) { display: inline-flex; align-items: center; min-height: 44px; }
 
 .teamDialog { position: fixed; margin: auto; padding: 0; border: 1px solid #8e79644a; background: #171712; color: var(--cream); max-width: min(1180px, 95vw); width: 1180px; max-height: 92svh; overflow-y: auto; overscroll-behavior: contain; }
 .teamDialog::backdrop { background: #050504df; backdrop-filter: blur(12px); }
@@ -163,8 +159,6 @@
   .finale { padding: 75px 24px; }
   .finale h2 { font-size: 31px; }
   .finaleCta { font-size: 12px; }
-  .footer { padding: 24px; flex-wrap: wrap; font-size: 10px; }
-  .footer > div { flex-basis: 100%; margin-left: 0; gap: 22px; }
   .teamDialog .dialogClose { top: 10px; right: 10px; }
   .teamPhoto { height: 270px; }
   .teamPhoto > img { transform: scale(1.65); }

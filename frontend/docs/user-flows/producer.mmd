@@ -1,4 +1,8 @@
 flowchart TD
+    INTRO["기획사·제작사 서비스<br>/producer-service"] -->|무료로 시작하기| SIGNUP
+    INTRO -->|로그인| LOGIN_FORM
+    INTRO --> DEMO["예시 공고·지원서·심사 체험<br>첫 화면과 단계별 예시에 판정 공유, 저장·전송 없음"]
+    DEMO -->|되돌리기 또는 다시 체험| DEMO
     RETIRED_OTR["기존 /producers/otr-auditions/** 주소"] --> DASHBOARD
     SIGNUP["POST /api/v1/producers<br>PENDING + 6자리 인증번호 메일"] --> AUTO_LOGIN["가입 후 자동 로그인<br>POST /api/v1/sessions"]
     AUTO_LOGIN --> CODE_INPUT["인증 대기 화면<br>6자리 입력/재전송/상태 확인"]

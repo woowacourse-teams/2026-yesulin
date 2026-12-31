@@ -8,8 +8,9 @@ vi.mock("./notebook-site-layout", () => ({ NotebookHeader: () => null, NotebookF
 describe("공연사 서비스 랜딩", () => {
   const html = renderToStaticMarkup(<ProducerMarketingLanding />);
 
-  it("아직 열리지 않은 메일 지원서 가져오기는 곧 열려요로 표시한다", () => {
-    expect(html).toContain("곧 열려요");
+  it("공고 없이 메일로 받은 PDF를 직접 올리는 흐름을 안내한다", () => {
+    expect(html).toContain("메일로 받은 PDF 파일을 직접 올리면");
+    expect(html).toContain("각 배우에게는 담당자가 직접 안내해 주세요");
     expect(html).not.toContain("메일로 온 지원서까지 자동으로 정리돼요");
   });
 
@@ -32,6 +33,7 @@ describe("공연사 서비스 랜딩", () => {
   });
 
   it("예시 지원자 세 명 모두 얼굴 사진을 쓴다", () => {
+    expect(html).toContain("kim-harin-profile.png");
     expect(html).toContain("park-doyun-profile.jpg");
     expect(html).toContain("lee-seoyeon-profile.jpg");
   });
@@ -41,18 +43,23 @@ describe("공연사 서비스 랜딩", () => {
     expect(html).toContain("포스터 움직임 멈추기");
   });
 
-  it("조회 수를 먼저 표시하고 하단 설명 없이 각 지표의 최종 수를 제공한다", () => {
-    expect(html).toContain("30일간 공고 상세 조회");
-    expect(html).toContain('<time dateTime="2026-11-06">11.06</time>–<time dateTime="2026-12-05">12.05</time>');
-    expect(html).toContain('<time dateTime="2026-12-06">2026.12.06</time> 기준');
-    expect(html).not.toContain("조회 기간");
-    expect(html).not.toContain("마감 공고를 포함해요");
-    expect(html).not.toContain("data-count-up");
-    expect(html).not.toContain(" · ");
+  it("활성 사용자를 첫 지표로 두고 집계 기간과 최종 수를 제공한다", () => {
+    for (const day of ["2026-11-27", "2026-12-26", "2026-12-27"]) {
+      expect(html).toContain('dateTime="' + day + '"');
+    }
     for (const { label, value } of producerStats) {
       expect(html).toContain(label);
       expect(html).toContain(value.toLocaleString("ko-KR") + "+");
     }
-    expect(html.indexOf("8,000+")).toBeLessThan(html.indexOf("700+"));
+    expect(html.indexOf("3,000+")).toBeLessThan(html.indexOf("13,000+"));
+    expect(html).toContain("마감 포함");
+  });
+
+  it("체험용 심사와 새 제목, 기획사 전용 FAQ를 포함한다", () => {
+    expect(html).toContain("체험 결과는 저장되거나 전송되지 않아요.");
+    expect(html).toContain("배우 모집과 서류 심사,");
+    expect(html).toContain("이렇게 진행해요");
+    expect(html).toContain('id="faq"');
+    expect(html.match(/<details /g)).toHaveLength(4);
   });
 });

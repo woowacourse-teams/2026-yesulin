@@ -1,54 +1,43 @@
 export const PRODUCER_KAKAO_CHAT_URL = "https://pf.kakao.com/_pbTBX/chat";
 
-export type SampleApplicant = {
-  name: string;
-  color: string;
-  photo?: string;
-};
-
-export const sampleApplicants = {
-  kim: { name: "김하린", color: "#2272eb", photo: "/images/applicants/kim-harin-profile.png" },
-  park: { name: "박도윤", color: "#6a5bc4", photo: "/images/applicants/park-doyun-profile.jpg" },
-  lee: { name: "이서연", color: "#19b48a", photo: "/images/applicants/lee-seoyeon-profile.jpg" },
-  jung: { name: "정우진", color: "#ff8f4a" },
-} satisfies Record<string, SampleApplicant>;
-
-export const kimHarinShots = [
-  "/images/applicants/kim-harin-profile.png",
-  "/images/applicants/kim-harin-extra-1.jpg",
-  "/images/applicants/kim-harin-extra-2.jpg",
+export const sampleApplicants = [
+  { name: "김하린", role: "앨리스 역", credit: "연극 〈푸른 방〉 외 2편", photo: "/images/applicants/kim-harin-profile.png" },
+  { name: "박도윤", role: "앙상블", credit: "뮤지컬 〈첫눈〉 외 3편", photo: "/images/applicants/park-doyun-profile.jpg" },
+  { name: "이서연", role: "앨리스 역", credit: "연극 〈여름 정원〉 외 1편", photo: "/images/applicants/lee-seoyeon-profile.jpg" },
 ];
 
-export const PRODUCER_STATS_AS_OF_DATE = "2026-12-06";
+export const PRODUCER_STATS_AS_OF_DATE = "2026-12-27";
+export const PRODUCER_STATS_PERIOD = { from: "2026-11-27", to: "2026-12-26" };
 
 export const producerStats = [
-  {
-    value: 8000,
-    unit: "회",
-    label: "30일간 공고 상세 조회",
-    period: { from: "2026-11-06", to: "2026-12-05" },
-  },
-  { value: 700, unit: "명", label: "오픈채팅 배우" },
-  { value: 100, unit: "곳", label: "함께하는 공연사" },
-  { value: 260, unit: "건", label: "누적 공개 공고" },
-];
-
-export const producerPerks = [
-  { title: "PDF 지원서 자동 정리", description: "메일로 받은 PDF를 올리면 프로필과 경력을 뽑아 정리해요. 공고 없이도 쓸 수 있어요.", soon: "메일에서 바로 가져오기" },
-  { title: "배우 오픈채팅에 공유", description: "올린 공고는 운영팀이 배우 오픈채팅에 공유해요." },
-  { title: "한 명씩 빠른 심사", description: "사진과 영상을 보며 합격, 보류, 불합격을 바로 남겨요." },
+  { value: 3000, unit: "명", period: "30일간", label: "활성 사용자" },
+  { value: 13000, unit: "회", period: "30일간", label: "공고 상세 조회" },
+  { value: 1000, unit: "명", period: "30일간", label: "오픈채팅 링크 유입" },
+  { value: 330, unit: "건", period: "마감 포함", label: "공개 공고" },
 ];
 
 export const betaIncludes = [
   "오디션 공고 게시",
-  "PDF 지원서 자동 정리",
-  "전형별 심사와 결과 기록",
-  "배우 오픈채팅 공유",
+  "배우 오픈채팅에 공고 공유",
+  "PDF 지원서 검토와 심사 결과 기록",
+  "합격자 명단 관리와 일정 배정",
 ];
 
 export const producerFaqs = [
-  { question: "정말 무료인가요?", answer: "지금은 베타 기간이라 모든 기능이 무료예요. 요금제가 생기면 미리 알려 드려요." },
-  { question: "가입하면 바로 공고를 올릴 수 있나요?", answer: "네. 가입 후 이메일로 받은 인증번호를 입력하면 바로 올릴 수 있어요." },
-  { question: "메일로 받은 지원서도 정리되나요?", answer: "메일로 받은 PDF를 심사함에 올리면 정리해 드려요. 메일에서 바로 가져오는 기능은 곧 열려요." },
-  { question: "지원자 개인정보는 안전한가요?", answer: "사이트로 받은 지원서는 그 공연을 등록한 공연사만, PDF 지원서는 심사함을 만든 공연사 계정에서만 볼 수 있어요." },
+  {
+    question: "가입하면 바로 공고를 올릴 수 있나요?",
+    answer: "네. 기획사·제작사 계정을 만든 뒤 이메일로 받은 인증번호를 입력하면 공고를 올릴 수 있어요.",
+  },
+  {
+    question: "메일로 받은 지원서도 심사할 수 있나요?",
+    answer: "네. 예술in에 공고를 올리지 않아도 돼요. PDF 심사함을 만들고 메일로 받은 PDF 파일을 직접 올리면 원본을 보며 메모와 심사 결과를 남길 수 있어요.",
+  },
+  {
+    question: "올린 PDF 지원서는 누가 볼 수 있나요?",
+    answer: "심사함을 만든 기획사·제작사 계정에서만 지원서를 확인할 수 있어요.",
+  },
+  {
+    question: "합격자에게 일정이 자동으로 전달되나요?",
+    answer: "아니요. 심사함에서 합격자를 골라 날짜와 시간을 배정한 뒤, 각 배우에게는 담당자가 직접 안내해 주세요.",
+  },
 ];

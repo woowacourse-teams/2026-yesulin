@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { NotebookFooter } from "./notebook-site-layout";
 import { landingPosters } from "./landing-posters";
 import { BackstageTechnology } from "./backstage-technology";
 import { ServiceGuide } from "./service-guide";
@@ -22,8 +23,8 @@ function Arrow() {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" strokeWidth="1.4" /></svg>;
 }
 
-function Logo({ priority = false }: { priority?: boolean }) {
-  return <Image src="/images/yesulin-logo-transparent.png" alt="예술in" width={104} height={61} priority={priority} className={styles.logoImage} />;
+function Logo() {
+  return <Image src="/images/yesulin-logo-transparent.png" alt="예술in" width={104} height={61} priority className={styles.logoImage} />;
 }
 
 function clampProgress(value: number) {
@@ -129,10 +130,10 @@ export function TheatreLanding() {
   }, []);
 
   return (
-    <div className={styles.landing} ref={rootRef} id="landing-top">
+    <><div className={styles.landing} ref={rootRef} id="landing-top">
       <a className={styles.skipLink} href="#our-stage">서비스 소개로 건너뛰기</a>
       <header className={styles.header}>
-        <Link href="/" className={styles.logo} aria-label="예술in 메인으로"><Logo priority /></Link>
+        <Link href="/" className={styles.logo} aria-label="예술in 메인으로"><Logo /></Link>
         <nav aria-label="랜딩페이지 메뉴" className={styles.nav}><a href="#our-stage">우리의 무대</a><a href="#opportunities">오디션</a><a href="#how-to">이용 방법</a><a href="#backstage">무대 뒤의 기술</a></nav>
         <Link className={styles.headerCta} href="/">예술in 시작하기</Link>
       </header>
@@ -174,13 +175,12 @@ export function TheatreLanding() {
         <section className={styles.finale} aria-labelledby="finale-title"><h2 id="finale-title" data-reveal>준비한 마음이<br /><em>무대에 닿는 순간까지</em></h2><Link href="/" className={styles.finaleCta}>예술in에서 시작하기</Link></section>
       </main>
 
-      <footer className={styles.footer}><Link href="/" className={styles.logo}><Logo /></Link><div><Link href="/privacy">개인정보처리방침</Link><Link href="/terms">이용약관</Link><a href="#landing-top">맨 위로</a></div></footer>
-
       <dialog ref={teamDialogRef} className={styles.teamDialog} aria-labelledby="team-title" onClick={(event) => { if (event.target === event.currentTarget) teamDialogRef.current?.close(); }} onClose={() => teamButtonRef.current?.focus()}>
         <button className={styles.dialogClose} onClick={() => teamDialogRef.current?.close()} aria-label="팀 소개 닫기">×</button>
         <div className={styles.teamPhoto}><Image src={STAGE_IMAGE} alt="어두운 객석에서 다음 무대를 준비하는 예술in 팀 다섯 명을 표현한 이미지" fill sizes="(max-width: 760px) 95vw, 1180px" unoptimized /></div>
         <div className={styles.teamWords}><div className={styles.teamHeading}><h2 id="team-title">무대 뒤의 예술in</h2><span className={styles.achievement}>모두의 창업 2차 1라운드 진출</span></div><ul className={styles.teamMembers}>{team.map((member) => <li key={member.nickname}><span className={styles.memberNickname}>{member.nickname}{member.representative && <small>팀 대표</small>}</span><span className={styles.memberName}>{member.name}</span></li>)}</ul></div>
       </dialog>
     </div>
+    <NotebookFooter service="about" /></>
   );
 }

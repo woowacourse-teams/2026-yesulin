@@ -1,6 +1,4 @@
 import { NotebookFooter, NotebookHeader } from "@/components/landing/notebook-site-layout";
-export { PolicyLinks } from "./policy-links";
-
 
 export type PolicyNavigationItem = {
   readonly href: string;

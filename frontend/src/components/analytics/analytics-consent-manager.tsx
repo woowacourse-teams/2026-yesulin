@@ -8,6 +8,7 @@ import { PrimaryButton, SecondaryButton } from "@/components/ui/controls";
 import {
   ANALYTICS_CONSENT_STORAGE_KEY,
   ANALYTICS_READY_EVENT,
+  ANALYTICS_RELOAD_REQUEST,
   ANALYTICS_SCRIPT_ID,
   clearGoogleAnalyticsCookies,
   isAnalyticsEnabled,
@@ -86,14 +87,10 @@ export function AnalyticsConsentManager({ gtmId }: { readonly gtmId?: string }) 
     const onStorage = (event: StorageEvent) => {
       if (event.key !== ANALYTICS_CONSENT_STORAGE_KEY) return;
       const next = readAnalyticsConsent();
-      if (consent !== undefined && isAnalyticsEnabled(consent) && !isAnalyticsEnabled(next)) {
-        resetProductAnalytics();
-        clearLoginAnalyticsState();
-        clearGoogleAnalyticsCookies();
-        window.location.reload();
-        return;
-      }
       setConsent(next);
+      if (consent === undefined || !isAnalyticsEnabled(consent) || isAnalyticsEnabled(next)) return;
+      setSettingsOpen(false);
+      stopAnalytics(true);
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -106,16 +103,7 @@ export function AnalyticsConsentManager({ gtmId }: { readonly gtmId?: string }) 
     const saved = writeAnalyticsConsent(next);
     setConsent(readAnalyticsConsent());
     setSettingsOpen(false);
-    if (!revoking) return;
-    resetProductAnalytics();
-    clearLoginAnalyticsState();
-    clearGoogleAnalyticsCookies();
-    if (saved) {
-      window.location.reload();
-      return;
-    }
-    // 거부를 저장하지 못했으니 새로고침하면 다시 켜진다. 이 페이지에 이미 불러온 GTM의 분석 저장만 끈다.
-    pushGoogleConsent("consent", "update", { analytics_storage: "denied" });
+    if (revoking) stopAnalytics(saved);
   };
 
   const enabled = isAnalyticsEnabled(consent);
@@ -149,6 +137,16 @@ const pushGoogleConsent = function () {
   // eslint-disable-next-line prefer-rest-params
   window.dataLayer?.push(arguments);
 } as (...command: unknown[]) => void;
+
+function stopAnalytics(saved: boolean) {
+  resetProductAnalytics();
+  clearLoginAnalyticsState();
+  pushGoogleConsent("consent", "update", { analytics_storage: "denied" });
+  clearGoogleAnalyticsCookies();
+  if (!saved) return;
+  const request = new Event(ANALYTICS_RELOAD_REQUEST, { cancelable: true });
+  if (window.dispatchEvent(request)) window.location.reload();
+}
 
 function ConsentDetails({ enabled, googleAnalyticsEnabled }: { readonly enabled: boolean; readonly googleAnalyticsEnabled: boolean }) {
   return <div className="space-y-4 px-5 py-6 text-sm leading-6 text-muted-strong md:px-6">
