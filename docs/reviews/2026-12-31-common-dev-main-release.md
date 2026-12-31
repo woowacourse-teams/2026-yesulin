@@ -42,3 +42,5 @@
 - 필수 PASS 6 / FAIL 0 / UNVERIFIED 1 / N/A 1 · 검증률 6/7
 - 신규 발견 1 / 해결 1 / 미해결 0 · P0 0 / P1 0 / P2 0 / P3 1
 - PRECHECK 0 / INDEPENDENT_REVIEW 1 / POST_FIX_CHECK 0 / EXTERNAL 0 · 오탐 0 · 미확인 1
+
+최초 기록 PR 연결 · 2026-12-31-common-dev-main-release-F01의 E01·E02에 기재한 PENDING은 [#706](https://github.com/woowacourse-teams/2026-yesulin/pull/706)으로 확정했다.

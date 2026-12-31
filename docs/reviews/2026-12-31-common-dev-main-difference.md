@@ -38,3 +38,5 @@
 | E02 | 2026-12-31-common-dev-main-difference-F01 | FIXED | 2026-12-31T09:04:35+09:00 | main의 renderedAt과 dev의 551 링크 및 종료일을 보존했다. 관련 25건과 전체 1,728건, 브라우저 정각 검증 통과. | PENDING |
 
 [릴리스 검증](2026-12-31-common-dev-main-release.md) 기준 누적 발견 1 / 해결 1 / 미해결 0. 최초 기록 PR은 이 파일을 처음 포함한 릴리스 PR이며 E01은 당시의 상태로 보존한다.
+
+최초 기록 PR 연결 · 2026-12-31-common-dev-main-difference-F01의 E01·E02에 기재한 PENDING은 [#706](https://github.com/woowacourse-teams/2026-yesulin/pull/706)으로 확정했다.
