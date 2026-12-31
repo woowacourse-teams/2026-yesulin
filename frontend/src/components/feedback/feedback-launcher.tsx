@@ -9,7 +9,7 @@ import { FeedbackImageField, useFeedbackImages } from "./feedback-images";
 
 type Status = "editing" | "sending" | "sent";
 
-/** 공개 화면 오른쪽 아래의 의견 보내기 버튼과 작성 창. 로그인하지 않아도 보낼 수 있다. 요청 모듈은 보낼 때 불러온다. */
+/** 공개 화면의 의견 보내기 버튼과 작성 창. 로그인하지 않아도 보낼 수 있다. 요청 모듈은 보낼 때 불러온다. */
 export function FeedbackLauncher() {
   const [open, setOpen] = useState(false);
   return (

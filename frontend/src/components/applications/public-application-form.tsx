@@ -12,7 +12,7 @@ import { PublicApplicationExitDialog } from "./public-application-exit-dialog";
 import { PublicApplicationMedia } from "./public-application-media";
 import { PublicApplicationProvider, usePublicApplication } from "./public-application-context";
 import { PublicSubmissionReceipt } from "./public-submission-receipt";
-import { SiteFooter } from "@/components/policies/site-footer";
+import { NotebookFooter } from "@/components/landing/notebook-site-layout";
 import { PublicApplicationReview } from "./public-application-review";
 import { PublicApplicationSaveBadge, PublicApplicationSaveNotice } from "./public-application-save-status";
 import type { PostingId } from "@/features/auditions/types";
@@ -48,9 +48,11 @@ function PublicApplicationContent() {
   if (state.draftSaveStatus === "RESTORING") return <DraftRestoring />;
   if (meta.steps.length === 0) return <FormEmpty />;
   if (state.receipt) return <PublicSubmissionReceipt />;
-  // 작성 중에도 분석 설정에 들어갈 수 있게 정책 링크를 둔다. 모바일 하단 다음 버튼 높이만큼 푸터 아래 여백을 둔다.
-  if (state.reviewing) return <><PublicApplicationReview /><SiteFooter /></>;
-  return <><ApplicationStepScreen /><SiteFooter className="pb-[calc(148px+env(safe-area-inset-bottom))] md:pb-0" /></>;
+  return <>
+    {state.reviewing && <PublicApplicationReview />}
+    {!state.reviewing && <ApplicationStepScreen />}
+    <NotebookFooter includeConsent keepPageOpen={state.hasUnsavedChanges} />
+  </>;
 }
 
 function ApplicationStepScreen() {
@@ -236,7 +238,7 @@ function ApplicantStickyAction({ label }: { label: string }) {
     return () => viewport.removeEventListener("resize", updateKeyboardState);
   }, []);
   if (keyboardOpen) return null;
-  return <div className="glass-surface fixed inset-x-0 bottom-0 z-20 border-x-0 border-b-0 md:hidden"><div className="mx-auto flex max-w-[880px] flex-wrap items-center gap-3 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span className="min-w-0 basis-full text-xs leading-5 text-muted-strong min-[400px]:basis-0 min-[400px]:flex-1">{Object.keys(state.fieldErrors).length ? `확인이 필요한 항목이 ${Object.keys(state.fieldErrors).length}개 있어요.` : `현재 ${state.stepIndex + 1} / ${state.stepProgress.length} 단계`}</span>{state.stepIndex > 0 ? <PreviousButton /> : null}<NextButton label={label} /></div></div>;
+  return <div className="public-application-mobile-action glass-surface fixed inset-x-0 bottom-0 z-20 border-x-0 border-b-0 md:hidden"><div className="mx-auto flex max-w-[880px] flex-wrap items-center gap-3 px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span className="min-w-0 basis-full text-xs leading-5 text-muted-strong min-[400px]:basis-0 min-[400px]:flex-1">{Object.keys(state.fieldErrors).length ? `확인이 필요한 항목이 ${Object.keys(state.fieldErrors).length}개 있어요.` : `현재 ${state.stepIndex + 1} / ${state.stepProgress.length} 단계`}</span>{state.stepIndex > 0 ? <PreviousButton /> : null}<NextButton label={label} /></div></div>;
 }
 
 function FormEmpty() {

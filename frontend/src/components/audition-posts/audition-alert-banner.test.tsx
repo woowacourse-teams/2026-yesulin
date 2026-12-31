@@ -32,11 +32,11 @@ describe("홈 홍보 배너", () => {
       { eventId: 7, title: "서포터즈", alt: "서포터즈 모집", desktopImageUrl: "https://cdn.test/d.webp", mobileImageUrl: "https://cdn.test/m.webp" },
     ]} />);
     const slide = html.split("</a>")[0];
-    expect(slide).toContain('href="https://yesulin.art/posts/482"');
+    expect(slide).toContain('href="https://yesulin.art/posts/551"');
     expect(slide).not.toContain('target="_blank"');
-    expect(slide).toContain('aria-label="UNSEEN 〈그곳에 우리가 살았다〉 전 배역 오디션 공고 보기"');
-    expect(slide).toMatch(/<source media="\(max-width: 640px\)"[^>]*unseen-mobile.webp/);
-    expect(slide).toMatch(/<img[^>]*unseen-desktop.webp/);
+    expect(slide).toContain('aria-label="UNSEEN 〈그곳에 우리가 살았다〉 남자 배우 추가 모집 공고 보기"');
+    expect(slide).toMatch(/<source media="\(max-width: 640px\)"[^>]*unseen-551-mobile.webp/);
+    expect(slide).toMatch(/<img[^>]*unseen-551-desktop.webp/);
     expect(slide).toContain('alt="액틀라스 UNSEEN');
     expect(html).toContain('aria-label="이전 배너"');
     expect(html).toContain('aria-label="다음 배너"');

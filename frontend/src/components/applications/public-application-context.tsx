@@ -12,6 +12,7 @@ import { deletePublicApplicationDraft } from "@/features/applications/public-app
 import { buildTypedApplicationAuthReturnTo } from "@/features/auth/return-to";
 import { reportError } from "@/features/monitoring/report-error";
 
+import { ANALYTICS_RELOAD_REQUEST } from "@/features/analytics/consent";
 import { trackAnalyticsEvent } from "@/features/analytics/events";
 import type { EditableSection, PublicApplicationActions, PublicApplicationContextValue, PublicApplicationProviderProps, PublicApplicationState, SubmissionReceipt } from "./public-application-context-types";
 import { usePublicApplicationDraft } from "./use-public-application-draft";
@@ -77,8 +78,13 @@ export function PublicApplicationProvider({
       event.preventDefault();
       event.returnValue = "";
     };
+    const keepDraft = (event: Event) => event.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    window.addEventListener(ANALYTICS_RELOAD_REQUEST, keepDraft);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      window.removeEventListener(ANALYTICS_RELOAD_REQUEST, keepDraft);
+    };
   }, [draft.hasUnsavedChanges]);
 
   const validationIssue = (index: number) => applicationStepIssue({

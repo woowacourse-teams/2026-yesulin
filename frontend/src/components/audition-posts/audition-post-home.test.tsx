@@ -22,12 +22,12 @@ const renderedAt = Date.parse("2026-11-10T14:58:00Z");
 vi.mock("@/components/auth/auth-session", () => ({ useAuthSession: () => ({ session: null }) }));
 
 describe("메인과 오디션 전용 목록", () => {
-  it("서버 첫 화면에서 한국 시각 12월 28일 0시부터 UNSEEN을 제외한다", () => {
+  it("서버 첫 화면에서 한국 시각 1월 4일 0시부터 UNSEEN을 제외한다", () => {
     const home = () => renderToStaticMarkup(<AuditionPostHome renderedAt={Date.now()} initialEventBanners={[]} />);
     vi.useFakeTimers();
     try {
-      vi.setSystemTime("2026-12-27T14:59:59.999Z");
-      expect(home()).toContain('href="https://yesulin.art/posts/482"');
+      vi.setSystemTime("2027-01-03T14:59:59.999Z");
+      expect(home()).toContain('href="https://yesulin.art/posts/551"');
       vi.advanceTimersByTime(1);
       expect(home()).not.toContain("UNSEEN");
     } finally {
